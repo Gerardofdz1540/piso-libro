@@ -690,8 +690,12 @@ assert(buildSearchCandidates(null).length === 0, "cand: null -> []");
   assert(deepEq(s6.targetIdxs, [1]) && s6.ageRejected.length === 0 && s6.matchedHeader === "SOTO MEDINA JUAN PABLO ANDRES" && s6.partialMatch === false,
     "completo + parcial: el parcial no compite ni como homónimo; el completo se acepta como registro único (igual que antes)");
   const s7 = selectTargetRows([hdr("SOTO MEDINA", "JUAN PABLO ANDRES", "12/05/1960"), rep("1"), hdr("SOTO MEDINA", "JUAN PABLO", "12/05/1960"), rep("2")], pac, { today: TODAY });
-  assert(deepEq(s7.targetIdxs, [1]) && deepEq(s7.seenNames, ["SOTO MEDINA, JUAN PABLO ANDRES", "SOTO MEDINA, JUAN PABLO"]),
-    "completo + parcial con la misma edad: solo los reportes del completo; seenNames lista ambos");
+  // 1 dic 2026: con la MISMA fecha de nacimiento, mismos apellidos y sexo, el parcial es el mismo paciente con el nombre
+  // capturado distinto en WinLab (regla «mismo paciente, nombre distinto», cama 3-152): sus reportes también son del objetivo,
+  // pero «encontrado como» y partialMatch siguen siendo los del bloque completo.
+  assert(deepEq(s7.targetIdxs, [1, 3]) && s7.nombreDistinto.length === 1 && s7.matchedHeader === "SOTO MEDINA JUAN PABLO ANDRES" && s7.partialMatch === false
+    && deepEq(s7.seenNames, ["SOTO MEDINA, JUAN PABLO ANDRES", "SOTO MEDINA, JUAN PABLO"]),
+    "completo + parcial con la misma fecha de nacimiento: mismo paciente con nombre distinto en WinLab; seenNames lista ambos");
   // Dos bloques PARCIALES con distinta fecha de nacimiento (dos personas posibles): la edad elige.
   const s8 = selectTargetRows([hdr("SOTO MEDINA", "JUAN PABLO", "19/06/2001"), rep("1"), hdr("SOTO MEDINA", "JUAN PABLO", "12/05/1960"), rep("2")], pac, { today: TODAY });
   assert(deepEq(s8.targetIdxs, [3]) && s8.ageRejected.length === 1 && s8.partialMatch === true, "dos parciales (otro día/mes): la edad elige al de 66");
@@ -929,6 +933,38 @@ assert(buildSearchCandidates(null).length === 0, "cand: null -> []");
   const c = firmaFilaLabs({ cama: "3-302", esp: "CG", reportes: rep });
   const d = firmaFilaLabs({ cama: "3-301", esp: "CG", reportes: [{ ...rep[0], valores: [{ estudio: "HEMOGLOBINA", valor: "11.0" }] }] });
   assert(a === b && a !== c && a !== d, "firmaFilaLabs: misma fila sin cambios aunque cambien run_id, contadores y encabezados; un valor o la cama nuevos sí cambian la firma");
+}
+
+// ── Mismo paciente, nombre de pila distinto en WinLab (1 dic 2026, cama 3-152; datos ficticios) ──
+{
+  const TODAY = new Date(2026, 10, 30);   // 30 nov 2026
+  const hdr = (ap, no, sexo, fnac) => ({ __cells: ["", "", "", ap, no, sexo, fnac], __hasLink: false });
+  const rep = (orden, valida) => ({ __cells: ["", "", orden, "29/11/2026 08:36", valida, "CIRUGIA GENERAL"], __hasLink: true });
+  const pac = { nombre: "ANA LUISA TORRES VEGA", edad: "60" };
+  // Forma real: el registro con el nombre mal capturado va PRIMERO (labs del día) y el bueno después.
+  const rows = [hdr("TORRES VEGA", "ANA. SOFIA", "FEMENINO", "04/09/1966"), rep("9100000001", "29/11/2026 12:19"), rep("9100000001", "29/11/2026 10:10"),
+    hdr("TORRES VEGA", "ANA LUISA", "FEMENINO", "04/09/1966"), rep("9100000002", "26/11/2026 11:07")];
+  const sel = selectTargetRows(rows, pac, { ageTolerance: 2, today: TODAY });
+  assert(JSON.stringify(sel.targetIdxs) === "[1,2,4]", "nombre distinto: mismos apellidos, fecha de nacimiento y sexo que el objetivo → sus reportes son del objetivo (" + JSON.stringify(sel.targetIdxs) + ")");
+  assert((sel.nombreDistinto || []).length === 1 && sel.nombreDistinto[0].idx === 0 && sel.nombreDistinto[0].reportes === 2, "nombre distinto: queda registrado (bloque y número de reportes) para la bitácora");
+  assert(/TORRES VEGA ANA LUISA/.test(sel.matchedHeader), "nombre distinto: «encontrado como» sigue siendo el encabezado que coincide por nombre");
+  const solo = (h) => selectTargetRows([h, rep("9100000001", "29/11/2026 12:19"), hdr("TORRES VEGA", "ANA LUISA", "FEMENINO", "04/09/1966"), rep("9100000002", "26/11/2026 11:07")], pac, { ageTolerance: 2, today: TODAY }).targetIdxs;
+  assert(JSON.stringify(solo(hdr("TORRES VEGA", "ANA SOFIA", "FEMENINO", "05/09/1966"))) === "[3]", "nombre distinto: otra fecha de nacimiento → NO (homónimo de apellidos)");
+  assert(JSON.stringify(solo(hdr("TORRES VEGA", "ANA SOFIA", "FEMENINO", ""))) === "[3]", "nombre distinto: sin fecha de nacimiento → NO");
+  assert(JSON.stringify(solo(hdr("TORRES VEGA", "ANA SOFIA", "MASCULINO", "04/09/1966"))) === "[3]", "nombre distinto: otro sexo → NO");
+  assert(JSON.stringify(solo(hdr("TORRES VEGAS", "ANA SOFIA", "FEMENINO", "04/09/1966"))) === "[3]", "nombre distinto: apellidos no idénticos → NO");
+  assert(JSON.stringify(solo(hdr("TORRES", "VEGA ANA", "FEMENINO", "04/09/1966"))) === "[3]", "nombre distinto: apellidos partidos distinto → NO");
+  // Edad del censo incompatible o desconocida → no se acepta (la fecha de nacimiento debe cuadrar con el censo).
+  const r2 = [hdr("TORRES VEGA", "ANA SOFIA", "FEMENINO", "04/09/1966"), rep("9100000001", "29/11/2026 12:19"), hdr("TORRES VEGA", "ANA LUISA", "FEMENINO", "04/09/1966"), rep("9100000002", "26/11/2026 11:07")];
+  assert(JSON.stringify(selectTargetRows(r2, { ...pac, edad: "45" }, { ageTolerance: 2, today: TODAY }).targetIdxs) === "[3]", "nombre distinto: edad del censo incompatible → NO (el objetivo por nombre sí, regla #434)");
+  assert(JSON.stringify(selectTargetRows(r2, { ...pac, edad: "" }, { ageTolerance: 2, today: TODAY }).targetIdxs) === "[3]", "nombre distinto: censo sin edad → NO");
+  // Sin un encabezado identificado por nombre no hay ancla: nada se acepta.
+  assert(selectTargetRows([r2[0], r2[1]], pac, { ageTolerance: 2, today: TODAY }).targetIdxs.length === 0, "nombre distinto: sin objetivo identificado por nombre → nada");
+  // Comodín 01/01 de fecha desconocida no identifica.
+  const r3 = [hdr("TORRES VEGA", "ANA SOFIA", "FEMENINO", "01/01/1966"), rep("9100000001", "29/11/2026 12:19"), hdr("TORRES VEGA", "ANA LUISA", "FEMENINO", "01/01/1966"), rep("9100000002", "26/11/2026 11:07")];
+  assert(JSON.stringify(selectTargetRows(r3, pac, { ageTolerance: 2, today: TODAY }).targetIdxs) === "[3]", "nombre distinto: fecha comodín 01/01 → NO");
+  const src = fs.readFileSync(new URL("./scraper.js", import.meta.url), "utf8");
+  assert(/mismo paciente, nombre distinto en WinLab: \$\{iniciales\(r\.hdrName\)\}/.test(src) && /sel\.nombreDistinto/.test(src), "nombre distinto: la bitácora lo registra con iniciales");
 }
 
 console.log(`\n${pass} pass · ${fail} fail`);

@@ -8,7 +8,7 @@ import { dirname, join } from "path";
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const scraperSource = readFileSync(join(__dirname, "scraper.js"), "utf8");
 const pdfExtractSource = readFileSync(join(__dirname, "pdf-extract.js"), "utf8");
-import { orderDrillCandidates, isPendingCulture, isPendingReport, isCultureInProcess, DRILL_EXTRA_CULTIVOS, DRILL_REVISAR_CULTIVOS, CULTIVO_REVISAR_DIAS } from "./drill-order.js";
+import { orderDrillCandidates, isPendingCulture, isPendingReport, isCultureInProcess, textoCultivoEnProceso, DRILL_EXTRA_CULTIVOS, DRILL_REVISAR_CULTIVOS, CULTIVO_REVISAR_DIAS } from "./drill-order.js";
 import { looksLikeCultureReport } from "./lib.js";
 
 let pass = 0, fail = 0;
@@ -348,6 +348,39 @@ function assert(cond, name) {
   assert(/isCultureInProcess\(result\.rows\[i\]\)/.test(scraperSource), "en proceso: el log del scraper cuenta los que se vuelven a revisar");
   // Al volver a abrirlo, el resultado nuevo REEMPLAZA cultivo y texto (no se acumula): mismo espacio en la base.
   assert(/row\.cultivo = rep\.cultivo;\s*row\.cultivo_texto = rep\.text \|\| "";/.test(scraperSource), "en proceso: el drill reemplaza cultivo/cultivo_texto (no agrega)");
+}
+
+// ── 10. Preliminares ya reemplazados y «en proceso» fuera del cultivo (1 dic 2026) ──
+// WinLab publica cada validación de una orden como un renglón nuevo (misma __cells[2], otra __cells[4]); el preliminar
+// viejo nunca cambia. Caso ficticio con la forma de la cama 2-049: urocultivo con dos preliminares y la final, secreción
+// con preliminar y versión posterior, y un hemocultivo pendiente de verdad que se quedaba sin lugar en el cupo de 4.
+{
+  const deepEq = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  const HOY = Date.UTC(2026, 10, 30, 12);   // 30/11/2026
+  const pend = { v: 9, resultado: "PENDIENTE", pendiente: true, secciones: [{ nombre: "Urocultivo", resultado: "PENDIENTE" }] };
+  const neg = { v: 9, resultado: "NEGATIVO", pendiente: false, secciones: [{ nombre: "Urocultivo", resultado: "NEGATIVO" }] };
+  const ref = (orden, toma, valida, texto, cultivo) => ({ __cells: ["", "", orden, toma, valida, "MEDICINA INTERNA"], __hasLink: true, __target: true,
+    valores: [{ estudio: "CULTIVO", valor: "X" }], cultivo_texto: texto, cultivo });
+  const rs = [
+    ref("9000000003", "29/11/2026 07:00", "29/11/2026 11:17", "CULTIVO DE SECRECIONES En proceso", pend),       // 0 versión más nueva, sigue en proceso
+    ref("9000000002", "27/11/2026 17:00", "28/11/2026 13:40", "UROCULTIVO SIN DESARROLLO", neg),                // 1 final
+    ref("9000000002", "27/11/2026 17:00", "27/11/2026 18:14", "UROCULTIVO En proceso", pend),                   // 2 preliminar superado
+    ref("9000000002", "27/11/2026 17:00", "27/11/2026 17:44", "UROCULTIVO En proceso", pend),                   // 3 preliminar superado
+    ref("9000000003", "26/11/2026 13:00", "26/11/2026 13:04", "CULTIVO DE SECRECIONES En proceso", pend),       // 4 preliminar superado
+    ref("9000000004", "25/11/2026 06:00", "25/11/2026 10:00", "HEMOCULTIVO PERIFERICO 1 En proceso", pend),     // 5 pendiente de verdad
+  ];
+  const o10 = orderDrillCandidates(rs, rs.map((_, i) => i), { max: 12, looksLikeCultureReport, hoy: HOY });
+  assert(deepEq(o10, [0, 5]), "superadas: los preliminares con una validación posterior de la misma orden no se reabren (" + JSON.stringify(o10) + ")");
+  // La versión posterior debe ser del OBJETIVO: un renglón de la misma orden fuera de targetIdxs no cuenta.
+  assert(deepEq(orderDrillCandidates(rs, [2, 3], { max: 12, looksLikeCultureReport, hoy: HOY }), [2]), "superadas: solo se compara contra renglones del objetivo (el más nuevo de ellos sí se revisa)");
+  // Misma orden y misma hora (duplicado exacto): ninguno se considera superado.
+  const dup = [ref("9000000005", "28/11/2026 07:00", "28/11/2026 09:00", "UROCULTIVO En proceso", pend), ref("9000000005", "28/11/2026 07:00", "28/11/2026 09:00", "UROCULTIVO En proceso", pend)];
+  assert(deepEq(orderDrillCandidates(dup, [0, 1], { max: 12, looksLikeCultureReport, hoy: HOY }), [0, 1]), "superadas: misma validación → no se descarta ninguno");
+  // «En proceso» de química en el mismo PDF ya no basta: solo cuenta en una línea de cultivo.
+  const qs = ref("9000000006", "28/11/2026 07:00", "28/11/2026 09:00", "UROCULTIVO SIN DESARROLLO\nMETODOLOGIA: ESPECTROFOTOMETRIA AUTOMATIZADA En proceso", neg);
+  assert(isCultureInProcess(qs, HOY) === false, "en proceso: «METODOLOGIA… En proceso» de química no reabre un cultivo final");
+  assert(isCultureInProcess(ref("9000000007", "28/11/2026 07:00", "28/11/2026 09:00", "QUIMICA\nHEMOCULTIVO CENTRAL En proceso", neg), HOY) === true, "en proceso: «HEMOCULTIVO CENTRAL En proceso» sí cuenta");
+  assert(textoCultivoEnProceso("CULTIVO DE LIQUIDO En proceso") && textoCultivoEnProceso("Antibiograma PENDIENTE") && !textoCultivoEnProceso("FLUORESCENTE En proceso"), "en proceso: regex limitada a líneas de cultivo/antibiograma");
 }
 
 console.log(`\n${pass} pass · ${fail} fail`);
