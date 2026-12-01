@@ -11,7 +11,7 @@ import {
   todayISO, reportKey, indexParsedReportes, mergeReportesPreservingValores,
   normNameTokens, expandNomeAbbrev,
   isGarbageCell, looksLikeReportLinkRow, patientHeaderMatchKind,
-  conTope, esNavegacionPasajera, esNavegadorCaido, iniciales, expOculto, sanearLog, instalarLogSeguro, parseObjetivo, firmaFilaLabs,
+  conTope, esNavegacionPasajera, esNavegadorCaido, iniciales, expOculto, sanearLog, instalarLogSeguro, parseObjetivo, firmaFilaLabs, nombresPilaParecidos,
 } from "./lib.js";
 import fs from "node:fs";
 
@@ -887,7 +887,7 @@ assert(buildSearchCandidates(null).length === 0, "cand: null -> []");
   const s6 = selectTargetRows([comp[2], comp[3]], { nombre: "DIAZ DE LEON LOPEZ ANDRES", edad: "30", alias: "DIAZ DE LEON LOPEZ" }, { today: TODAY });
   assert(JSON.stringify(s5.targetIdxs) === "[1]" && s6.targetIdxs.length === 0, "alias de apellidos compuestos: solo el paciente; si WinLab solo lista al hermano, nada :: " + JSON.stringify([s5.targetIdxs, s6.targetIdxs]));
   // Alias sin coma con el nombre completo (censo con error de dedo): sigue identificando al paciente, no al hermano.
-  const s7 = selectTargetRows([hdr("LOPEZ DIAS", "ANA MARIA", "FEMENINO", "01/01/1960"), rep("1"), hdr("LOPEZ DIAS", "ANA SOFIA", "FEMENINO", "01/01/1990"), rep("2")],
+  const s7 = selectTargetRows([hdr("LOPEZ DIAS", "ANA MARIA", "FEMENINO", "01/01/1960"), rep("1"), hdr("LOPEZ DIAS", "ANA VIRGINIA", "FEMENINO", "01/01/1990"), rep("2")],
     { nombre: "ANA MARIA LOPEZ DIAZ", edad: "", alias: "LOPEZ DIAS ANA MARIA" }, { today: TODAY });
   assert(JSON.stringify(s7.targetIdxs) === "[1]", "alias sin coma con el nombre completo: identifica al paciente y no a la hermana :: " + JSON.stringify(s7.targetIdxs));
   // «como apellidos» solo si el censo trae un nombre de pila además de esos apellidos.
@@ -940,29 +940,41 @@ assert(buildSearchCandidates(null).length === 0, "cand: null -> []");
   const TODAY = new Date(2026, 10, 30);   // 30 nov 2026
   const hdr = (ap, no, sexo, fnac) => ({ __cells: ["", "", "", ap, no, sexo, fnac], __hasLink: false });
   const rep = (orden, valida) => ({ __cells: ["", "", orden, "29/11/2026 08:36", valida, "CIRUGIA GENERAL"], __hasLink: true });
-  const pac = { nombre: "ANA LUISA TORRES VEGA", edad: "60" };
+  const pac = { nombre: "ANA VICTORIA TORRES VEGA", edad: "60" };
   // Forma real: el registro con el nombre mal capturado va PRIMERO (labs del día) y el bueno después.
-  const rows = [hdr("TORRES VEGA", "ANA. SOFIA", "FEMENINO", "04/09/1966"), rep("9100000001", "29/11/2026 12:19"), rep("9100000001", "29/11/2026 10:10"),
-    hdr("TORRES VEGA", "ANA LUISA", "FEMENINO", "04/09/1966"), rep("9100000002", "26/11/2026 11:07")];
+  const rows = [hdr("TORRES VEGA", "ANA. VIRGINIA", "FEMENINO", "04/09/1966"), rep("9100000001", "29/11/2026 12:19"), rep("9100000001", "29/11/2026 10:10"),
+    hdr("TORRES VEGA", "ANA VICTORIA", "FEMENINO", "04/09/1966"), rep("9100000002", "26/11/2026 11:07")];
   const sel = selectTargetRows(rows, pac, { ageTolerance: 2, today: TODAY });
   assert(JSON.stringify(sel.targetIdxs) === "[1,2,4]", "nombre distinto: mismos apellidos, fecha de nacimiento y sexo que el objetivo → sus reportes son del objetivo (" + JSON.stringify(sel.targetIdxs) + ")");
   assert((sel.nombreDistinto || []).length === 1 && sel.nombreDistinto[0].idx === 0 && sel.nombreDistinto[0].reportes === 2, "nombre distinto: queda registrado (bloque y número de reportes) para la bitácora");
-  assert(/TORRES VEGA ANA LUISA/.test(sel.matchedHeader), "nombre distinto: «encontrado como» sigue siendo el encabezado que coincide por nombre");
-  const solo = (h) => selectTargetRows([h, rep("9100000001", "29/11/2026 12:19"), hdr("TORRES VEGA", "ANA LUISA", "FEMENINO", "04/09/1966"), rep("9100000002", "26/11/2026 11:07")], pac, { ageTolerance: 2, today: TODAY }).targetIdxs;
-  assert(JSON.stringify(solo(hdr("TORRES VEGA", "ANA SOFIA", "FEMENINO", "05/09/1966"))) === "[3]", "nombre distinto: otra fecha de nacimiento → NO (homónimo de apellidos)");
-  assert(JSON.stringify(solo(hdr("TORRES VEGA", "ANA SOFIA", "FEMENINO", ""))) === "[3]", "nombre distinto: sin fecha de nacimiento → NO");
-  assert(JSON.stringify(solo(hdr("TORRES VEGA", "ANA SOFIA", "MASCULINO", "04/09/1966"))) === "[3]", "nombre distinto: otro sexo → NO");
-  assert(JSON.stringify(solo(hdr("TORRES VEGAS", "ANA SOFIA", "FEMENINO", "04/09/1966"))) === "[3]", "nombre distinto: apellidos no idénticos → NO");
+  assert(/TORRES VEGA ANA VICTORIA/.test(sel.matchedHeader), "nombre distinto: «encontrado como» sigue siendo el encabezado que coincide por nombre");
+  const solo = (h) => selectTargetRows([h, rep("9100000001", "29/11/2026 12:19"), hdr("TORRES VEGA", "ANA VICTORIA", "FEMENINO", "04/09/1966"), rep("9100000002", "26/11/2026 11:07")], pac, { ageTolerance: 2, today: TODAY }).targetIdxs;
+  assert(JSON.stringify(solo(hdr("TORRES VEGA", "ANA VIRGINIA", "FEMENINO", "05/09/1966"))) === "[3]", "nombre distinto: otra fecha de nacimiento → NO (homónimo de apellidos)");
+  assert(JSON.stringify(solo(hdr("TORRES VEGA", "ANA VIRGINIA", "FEMENINO", ""))) === "[3]", "nombre distinto: sin fecha de nacimiento → NO");
+  assert(JSON.stringify(solo(hdr("TORRES VEGA", "ANA VIRGINIA", "MASCULINO", "04/09/1966"))) === "[3]", "nombre distinto: otro sexo → NO");
+  assert(JSON.stringify(solo(hdr("TORRES VEGAS", "ANA VIRGINIA", "FEMENINO", "04/09/1966"))) === "[3]", "nombre distinto: apellidos no idénticos → NO");
   assert(JSON.stringify(solo(hdr("TORRES", "VEGA ANA", "FEMENINO", "04/09/1966"))) === "[3]", "nombre distinto: apellidos partidos distinto → NO");
   // Edad del censo incompatible o desconocida → no se acepta (la fecha de nacimiento debe cuadrar con el censo).
-  const r2 = [hdr("TORRES VEGA", "ANA SOFIA", "FEMENINO", "04/09/1966"), rep("9100000001", "29/11/2026 12:19"), hdr("TORRES VEGA", "ANA LUISA", "FEMENINO", "04/09/1966"), rep("9100000002", "26/11/2026 11:07")];
+  const r2 = [hdr("TORRES VEGA", "ANA VIRGINIA", "FEMENINO", "04/09/1966"), rep("9100000001", "29/11/2026 12:19"), hdr("TORRES VEGA", "ANA VICTORIA", "FEMENINO", "04/09/1966"), rep("9100000002", "26/11/2026 11:07")];
   assert(JSON.stringify(selectTargetRows(r2, { ...pac, edad: "45" }, { ageTolerance: 2, today: TODAY }).targetIdxs) === "[3]", "nombre distinto: edad del censo incompatible → NO (el objetivo por nombre sí, regla #434)");
   assert(JSON.stringify(selectTargetRows(r2, { ...pac, edad: "" }, { ageTolerance: 2, today: TODAY }).targetIdxs) === "[3]", "nombre distinto: censo sin edad → NO");
   // Sin un encabezado identificado por nombre no hay ancla: nada se acepta.
   assert(selectTargetRows([r2[0], r2[1]], pac, { ageTolerance: 2, today: TODAY }).targetIdxs.length === 0, "nombre distinto: sin objetivo identificado por nombre → nada");
   // Comodín 01/01 de fecha desconocida no identifica.
-  const r3 = [hdr("TORRES VEGA", "ANA SOFIA", "FEMENINO", "01/01/1966"), rep("9100000001", "29/11/2026 12:19"), hdr("TORRES VEGA", "ANA LUISA", "FEMENINO", "01/01/1966"), rep("9100000002", "26/11/2026 11:07")];
+  const r3 = [hdr("TORRES VEGA", "ANA VIRGINIA", "FEMENINO", "01/01/1966"), rep("9100000001", "29/11/2026 12:19"), hdr("TORRES VEGA", "ANA VICTORIA", "FEMENINO", "01/01/1966"), rep("9100000002", "26/11/2026 11:07")];
   assert(JSON.stringify(selectTargetRows(r3, pac, { ageTolerance: 2, today: TODAY }).targetIdxs) === "[3]", "nombre distinto: fecha comodín 01/01 → NO");
+  // Salvaguarda contra gemelos del mismo sexo (1 dic 2026): el nombre de pila debe parecerse (nombresPilaParecidos).
+  const casos = [["MA. VICTORIA", "MA. VIRGINIA", true], ["GRACIELA", "GABRIELA", true], ["CECILIO", "CEALIO", true], ["BRANDON", "BRANDO YISHAR", true],
+    ["MARIA JOSE", "MARIA FERNANDA", false], ["JUAN", "PEDRO", false], ["ANA SOFIA", "ANA LUISA", false], ["MARIA", "MARIA JOSE", false],
+    ["ANTONIO", "ANTONIA", false], ["JUAN CARLOS", "JUAN PABLO", false], ["JOSE LUIS", "LUIS", true], ["", "PEDRO", false]];
+  const malos = casos.filter(([a, b, esp]) => nombresPilaParecidos(a, b) !== esp || nombresPilaParecidos(b, a) !== esp);
+  assert(!malos.length, "nombresPilaParecidos: casos de la regla (simétrica) " + JSON.stringify(malos));
+  const gem = (a, b) => selectTargetRows([hdr("TORRES VEGA", b, "FEMENINO", "04/09/1966"), rep("9100000001", "29/11/2026 12:19"), hdr("TORRES VEGA", a, "FEMENINO", "04/09/1966"), rep("9100000002", "26/11/2026 11:07")],
+    { nombre: a + " TORRES VEGA", edad: "60" }, { ageTolerance: 2, today: TODAY }).targetIdxs;
+  assert(JSON.stringify(gem("MA. VICTORIA", "MA. VIRGINIA")) === "[1,3]" && JSON.stringify(gem("GRACIELA", "GABRIELA")) === "[1,3]",
+    "nombre distinto: nombre de pila parecido (MA. VICTORIA/MA. VIRGINIA, GRACIELA/GABRIELA) → sí");
+  assert(JSON.stringify(gem("MARIA JOSE", "MARIA FERNANDA")) === "[3]" && JSON.stringify(gem("ANA SOFIA", "ANA LUISA")) === "[3]",
+    "nombre distinto: gemelas del mismo sexo con otro nombre de pila (MARIA JOSE/MARIA FERNANDA, ANA SOFIA/ANA LUISA) → NO");
   const src = fs.readFileSync(new URL("./scraper.js", import.meta.url), "utf8");
   assert(/mismo paciente, nombre distinto en WinLab: \$\{iniciales\(r\.hdrName\)\}/.test(src) && /sel\.nombreDistinto/.test(src), "nombre distinto: la bitácora lo registra con iniciales");
 }

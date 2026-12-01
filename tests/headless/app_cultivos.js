@@ -8,8 +8,18 @@
 //   «Antibiograma no capturado por el scraper».
 // · Un cultivo que solo viene en una fila anterior del robot (se cayó de la página 1 de WinLab) sigue en la tarjeta,
 //   sin consultas nuevas a Supabase.
+// Segunda vuelta (1 dic 2026):
+// · K1e-g: por orden + toma gana la validación más reciente ENTRE las que traen rep.cultivo; una versión sin cultivo solo
+//   gana si ninguna lo trae o si ella sola da un resultado (cama 3-161: la versión nueva solo traía el citoquímico).
+// · K1b: el respaldo solo descarta una sección pendiente con resultado de la MISMA orden y la MISMA toma.
+// · K6: de filas anteriores solo cultivos con toma de los últimos 45 días; la fecha de ingreso del censo (llegada al
+//   servicio) no corta: un cultivo de Urgencias/UCI de la misma hospitalización sí entra.
+// · K7: «mismo paciente, nombre distinto en WinLab» (cama 3-152): la app acepta el bloque con la MISMA regla del robot;
+//   homónimo con otra fecha de nacimiento, otro sexo o gemela con otro nombre de pila siguen fuera.
+// · K8: _plNombresPilaParecidos (app) responde igual que nombresPilaParecidos (rpa/lib.js).
 // Pacientes y datos ficticios.   node tests/headless/app_cultivos.js   (ver run_all.sh)
 const { launch } = require('./_browser');
+const path = require('path'); const { pathToFileURL } = require('url');
 const BASE_URL = process.env.PL_BASE_URL || 'http://127.0.0.1:8771';
 const MOCK = `(() => {
   try{ navigator.serviceWorker.register=function(){ return Promise.resolve({}); }; }catch(_){}
@@ -31,7 +41,11 @@ const PTS = [
   { id: 'c3', cama: '3-403', exp: '26-92003', nombre: 'CARLA FICTICIA MUESTRA', esp: 'CG', edad: '40', sexo: 'F', estado: 'ESTABLE', dx: 'DX FICTICIO', ingreso: ymd(dias(30)) },
   { id: 'c4', cama: '3-404', exp: '26-92004', nombre: 'DIEGO FICTICIO SIMULADO', esp: 'CG', edad: '70', sexo: 'M', estado: 'ESTABLE', dx: 'DX FICTICIO', ingreso: ymd(dias(30)) },
   { id: 'c5', cama: '3-405', exp: '26-92005', nombre: 'ELENA FICTICIA INVENTADA', esp: 'CG', edad: '35', sexo: 'F', estado: 'ESTABLE', dx: 'DX FICTICIO', ingreso: ymd(dias(30)) },
+  { id: 'c6', cama: '3-406', exp: '26-92006', nombre: 'FABIOLA FICTICIA ENSAYO', esp: 'CG', edad: '44', sexo: 'F', estado: 'ESTABLE', dx: 'DX FICTICIO', ingreso: ymd(dias(30)) },
+  { id: 'c7', cama: '3-407', exp: '26-92007', nombre: 'GERARDO FICTICIO PRUEBAS', esp: 'CG', edad: '58', sexo: 'M', estado: 'ESTABLE', dx: 'DX FICTICIO', ingreso: ymd(dias(5)) },
+  { id: 'c8', cama: '3-408', exp: '26-92008', nombre: 'MA. VICTORIA FICTICIA EJEMPLAR', esp: 'CG', edad: '60', sexo: 'F', estado: 'ESTABLE', dx: 'DX FICTICIO', ingreso: ymd(dias(30)) },
 ];
+const NPTS = PTS.length;
 // Vista vieja winlab_cultivos: una fila por día de corrida (como en producción) para 3-401 y una positiva para 3-404.
 const VISTA = [
   { exp: '26-92001', cama: '3-401', nombre: PTS[0].nombre, fecha: ymd(dias(0)), tipo: 'Hemocultivo', germen: '', resultado: 'Negativo', texto_origen: '', busqueda: null },
@@ -55,14 +69,15 @@ const VISTA = [
   await page.addInitScript(MOCK);
   let pass = 0, fail = 0; const check = (n, c, x) => { if (c) { pass++; console.log('PASS ' + n); } else { fail++; console.log('FAIL ' + n + (x ? ' :: ' + x : '')); } };
   await page.goto(BASE_URL + '/index.html', { waitUntil: 'load', timeout: 90000 });
-  await page.waitForFunction(() => typeof patients !== 'undefined' && patients.length === 5, null, { timeout: 30000 });
+  await page.waitForFunction((n) => typeof patients !== 'undefined' && patients.length === n, NPTS, { timeout: 30000 });
   await page.waitForTimeout(1500);
   // La vista vieja (cuadro «🧫 Cultivos (lab)») ya cargada
   await page.evaluate(() => window.__plLoadCultivos && window.__plLoadCultivos());
   const getsAntes = JSON.stringify(gets);
 
   const F = {};
-  [0, 1, 2, 3, 5, 23, 28].forEach(n => { F['d' + n] = dmy(dias(n)); F['i' + n] = ymd(dias(n)); });
+  [0, 1, 2, 3, 4, 5, 6, 12, 23, 28, 35, 40, 50, 55].forEach(n => { F['d' + n] = dmy(dias(n)); F['i' + n] = ymd(dias(n)); });
+  F.fnac60 = '15/03/' + (d0.getFullYear() - 60); F.fnacOtra = '16/03/' + (d0.getFullYear() - 60);
   const res = await page.evaluate(async (F) => {
     const out = {};
     const hdr = (ap, nom, sx, fnac) => ({ '': '', 'CODIGO PACIENTE': '1', 'APELLIDOS COMPLETOS': ap, NOMBRE: nom, SEXO: sx, 'FECHA DE NAC.': fnac, __cells: ['', '', '1', ap, nom, sx, fnac], __hasLink: false });
@@ -98,10 +113,42 @@ const VISTA = [
     const H5 = hdr('FICTICIA INVENTADA', 'ELENA', 'FEMENINO', '05/05/1991');
     const soloViejo = rep('2611000030', F.d5 + ' 08:00', F.d2 + ' 08:30', [], cult([sec('Cultivo de herida', 'POSITIVO', [['Pseudomonas aeruginosa']])], 'POSITIVO'));
 
+    // ── 3-406: versiones con y sin rep.cultivo (K1e-g) ─────────────────────────────────────────────────────────────
+    const H6 = hdr('FICTICIA ENSAYO', 'FABIOLA', 'FEMENINO', '06/06/1982');
+    // K1e: la vieja trae el PDF (Urocultivo E. coli BLEE); la nueva, solo la tabla «CULTIVO=POSITIVO», sin rep.cultivo.
+    const uroViejaPdf = rep('2611000040', F.d4 + ' 08:00', F.d2 + ' 09:00', [{ estudio: 'CULTIVO', valor: 'POSITIVO', unidad: '', referencia: 'Sin desarrollo' }],
+      { cultivo: { v: 3, tipo: 'Urocultivo', resultado: 'POSITIVO', germenes: [], antibiograma: [], secciones: [sec('Urocultivo', 'POSITIVO', [['Escherichia coli', ['BLEE']]])] }, cultivo_texto: 'UROCULTIVO FICTICIO' });
+    const uroNuevaSinPdf = rep('2611000040', F.d4 + ' 08:00', F.d1 + ' 10:00', [{ estudio: 'CULTIVO', valor: 'POSITIVO', unidad: '', referencia: 'Sin desarrollo' }]);
+    // K1f (forma de 3-161): la vieja trae el cultivo PENDIENTE; la nueva solo el citoquímico (sin cultivo).
+    const hemoPend = rep('2611000041', F.d3 + ' 23:00', F.d3 + ' 23:48', [], cult([sec('Cultivo de líquido peritoneal', 'PENDIENTE')], 'PENDIENTE'));
+    const citoNuevo = rep('2611000041', F.d3 + ' 23:00', F.d2 + ' 01:02', [{ estudio: 'GLUCOSA EN LIQUIDO', valor: '80', unidad: 'mg/dL', referencia: '' }, { estudio: 'PROTEINAS EN LIQUIDO', valor: '2.1', unidad: 'g/dL', referencia: '' }]);
+    // K1g: la vieja con rep.cultivo PENDIENTE; la nueva sin rep.cultivo pero con resultado en la tabla → gana la nueva.
+    const liqPend = rep('2611000042', F.d5 + ' 08:00', F.d4 + ' 09:00', [], cult([sec('Cultivo de líquido pleural', 'PENDIENTE')], 'PENDIENTE'));
+    const liqNuevoValores = rep('2611000042', F.d5 + ' 08:00', F.d1 + ' 09:00', [{ estudio: 'CULTIVO', valor: 'NO DESARROLLO', unidad: '', referencia: 'SIN DESARROLLO' }]);
+    // ── 3-407 (ingreso hace 5 d): respaldo por orden + toma (K1b) y ventana de filas anteriores (K6) ───────────────────
+    const H7 = hdr('FICTICIO PRUEBAS', 'GERARDO', 'MASCULINO', '07/07/1968');
+    const viejo40 = rep('2611000052', F.d55 + ' 08:00', F.d50 + ' 09:00', [], cult([sec('Cultivo de herida', 'POSITIVO', [['Serratia marcescens']])], 'POSITIVO'));
+    const otroInternamiento = rep('2611000053', F.d12 + ' 08:00', F.d6 + ' 09:00', [], cult([sec('Cultivo de herida', 'POSITIVO', [['Proteus vulgaris']])], 'POSITIVO'));
+    const dentroVentana = rep('2611000054', F.d3 + ' 08:00', F.d2 + ' 09:00', [], cult([sec('Cultivo de herida', 'POSITIVO', [['Enterobacter cloacae']])], 'POSITIVO'));
+    // ── 3-408: mismo paciente con otro nombre de pila en WinLab (K7) ─────────────────────────────────────────────────
+    const H8mal = hdr('FICTICIA EJEMPLAR', 'MA VIRGINIA', 'FEMENINO', F.fnac60);
+    const H8ok = hdr('FICTICIA EJEMPLAR', 'MA. VICTORIA', 'FEMENINO', F.fnac60);
+    const H8otraFnac = hdr('FICTICIA EJEMPLAR', 'MA. VIRGINIA', 'FEMENINO', F.fnacOtra);
+    const H8otroSexo = hdr('FICTICIA EJEMPLAR', 'MA. VIRGINIA', 'MASCULINO', F.fnac60);
+    const H8gemela = hdr('FICTICIA EJEMPLAR', 'MARIA FERNANDA', 'FEMENINO', F.fnac60);
+    const cultMal = rep('2611000060', F.d1 + ' 08:36', F.d1 + ' 12:19', [], cult([sec('Urocultivo', 'POSITIVO', [['Klebsiella pneumoniae']])], 'POSITIVO'));
+    const cultOtraFnac = rep('2611000062', F.d1 + ' 09:00', F.d1 + ' 13:00', [], cult([sec('Cultivo de herida', 'POSITIVO', [['Acinetobacter baumannii']])], 'POSITIVO'));
+    const cultOtroSexo = rep('2611000063', F.d1 + ' 09:10', F.d1 + ' 13:10', [], cult([sec('Cultivo de herida', 'POSITIVO', [['Morganella morganii']])], 'POSITIVO'));
+    const cultGemela = rep('2611000064', F.d1 + ' 09:20', F.d1 + ' 13:20', [], cult([sec('Cultivo de herida', 'POSITIVO', [['Stenotrophomonas maltophilia']])], 'POSITIVO'));
+
     const rows = [
       // 3-401: la fila de antier solo traía la parcial; la de hoy, las dos versiones (lista de WinLab: validación más nueva arriba)
-      row('26-92001', P('3-401').nombre, [H1, rep('2611000003', F.d2 + ' 06:00', F.d2 + ' 07:00', BH), parcial, parcialOtraToma], F.i2, 48),
-      row('26-92001', P('3-401').nombre, [H1, rep('2611000004', F.d0 + ' 06:00', F.d0 + ' 07:00', BH), finalOtraToma, final, parcialOtraToma, parcial], F.i0, 1),
+      row('26-92001', P('3-401').nombre, [H1, rep('2611000003', F.d2 + ' 06:00', F.d2 + ' 07:00', BH), parcial], F.i2, 48),
+      row('26-92001', P('3-401').nombre, [H1, rep('2611000004', F.d0 + ' 06:00', F.d0 + ' 07:00', BH), final, parcial], F.i0, 1),
+      row('26-92006', P('3-406').nombre, [H6, rep('2611000049', F.d0 + ' 06:00', F.d0 + ' 07:00', BH), uroNuevaSinPdf, citoNuevo, liqNuevoValores, uroViejaPdf, hemoPend, liqPend], F.i0, 1),
+      row('26-92007', P('3-407').nombre, [H7, rep('2611000050', F.d2 + ' 06:00', F.d2 + ' 07:00', BH), viejo40, otroInternamiento, dentroVentana], F.i2, 48),
+      row('26-92007', P('3-407').nombre, [H7, rep('2611000051', F.d0 + ' 06:00', F.d0 + ' 07:00', BH), finalOtraToma, parcialOtraToma], F.i0, 1),
+      row('26-92008', P('3-408').nombre, [H8mal, cultMal, H8ok, rep('2611000061', F.d0 + ' 06:00', F.d0 + ' 07:00', BH), H8otraFnac, cultOtraFnac, H8otroSexo, cultOtroSexo, H8gemela, cultGemela], F.i0, 1),
       row('26-92002', P('3-402').nombre, [H2, rep('2611000011', F.d0 + ' 06:00', F.d0 + ' 07:00', BH), sinValores], F.i0, 1),
       row('26-92003', P('3-403').nombre, [H3, rep('2611000023', F.d0 + ' 06:00', F.d0 + ' 07:00', BH), negNuevo, posViejo, negViejo], F.i0, 1),
       row('26-92004', P('3-404').nombre, [H4, rep('2611000025', F.d0 + ' 06:00', F.d0 + ' 07:00', BH)], F.i0, 1),
@@ -112,8 +159,10 @@ const VISTA = [
     rows.forEach(r => { latest[r.exp] = r; (all[r.exp] = all[r.exp] || []).push(r); });
     winlabByExp = latest; winlabRowsByExp = all; _winlabExpIndex = null;
     await applyWinlabSyncToPatients({ verbose: false });
-    const C = (cama) => (_winlabCultByK[pid(P(cama))] || []).map(c => ({ f: c.fecha, t: c.tipo, o: c.organismo, pos: !!c.positivo, pend: !!c.pendiente }));
-    ['3-401', '3-402', '3-403', '3-404', '3-405'].forEach(c => { out[c] = C(c); });
+    const C = (cama) => (_winlabCultByK[pid(P(cama))] || []).map(c => ({ f: c.fecha, t: c.tipo, o: c.organismo, pos: !!c.positivo, pend: !!c.pendiente, pdf: !!c.pdf }));
+    ['3-401', '3-402', '3-403', '3-404', '3-405', '3-406', '3-407', '3-408'].forEach(c => { out[c] = C(c); });
+    // K7e: misma fila, censo sin edad → el bloque con otro nombre de pila no entra
+    { const id8 = _wlIdent(P('3-408')); id8.edad = ''; const f8 = _wlReportFilter(rows.find(r => r.exp === '26-92008'), id8); let vio = false; rows.find(r => r.exp === '26-92008').data.reportes.forEach(r => { const u = f8(r); if (r === cultMal) vio = u; }); out.k7SinEdad = vio; }
     const p3 = P('3-403');
     try { out.nota = _plneBuild(p3, noteData[pid(p3)]); } catch (e) { out.nota = 'ERR ' + e.message; }
     try { out.entrega = _egCultivos(p3, noteData[pid(p3)]); } catch (e) { out.entrega = ['ERR ' + e.message]; }
@@ -128,8 +177,29 @@ const VISTA = [
   const c1 = res['3-401'];
   check('K1 dos versiones de la misma orden (parcial «en proceso» + final positiva): un solo resultado final, sin «en proceso»',
     c1.some(c => c.t === 'Hemocultivo central' && c.pos && /Burkholderia cepacia/.test(c.o)) && c1.some(c => c.t === 'Hemocultivo periférico 1' && !c.pos && !c.pend) && !c1.some(c => c.pend) && c1.filter(c => /^Hemocultivo/.test(c.t)).length === 2, JSON.stringify(c1));
-  check('K1b respaldo: la sección pendiente de otra toma de la misma orden se descarta si una versión posterior ya trae resultado',
-    c1.filter(c => c.t === 'Urocultivo').length === 1 && c1.some(c => c.t === 'Urocultivo' && !c.pend), JSON.stringify(c1));
+  const c7 = res['3-407'];
+  check('K1b respaldo: la sección pendiente de OTRA toma de la misma orden se conserva (solo la misma orden + toma la descarta)',
+    c7.filter(c => c.t === 'Urocultivo').length === 2 && c7.some(c => c.t === 'Urocultivo' && c.pend) && c7.some(c => c.t === 'Urocultivo' && !c.pend), JSON.stringify(c7));
+  // ── versiones con y sin rep.cultivo ───────────────────────────────────────────────────────────────────────────
+  const c6 = res['3-406'];
+  check('K1e versión vieja con PDF (Urocultivo E. coli BLEE) + nueva sin cultivo (CULTIVO=POSITIVO): se conservan tipo, germen y BLEE',
+    c6.filter(c => c.f === F.i4).length === 1 && c6.some(c => c.f === F.i4 && c.t === 'Urocultivo' && c.pos && c.pdf && /Escherichia coli \(BLEE\)/.test(c.o)), JSON.stringify(c6));
+  check('K1f versión vieja con cultivo PENDIENTE + nueva solo con citoquímico (forma de 3-161): el cultivo sigue «en proceso»',
+    c6.some(c => c.f === F.i3 && /peritoneal/.test(c.t) && c.pend), JSON.stringify(c6));
+  check('K1g versión vieja con cultivo PENDIENTE + nueva sin cultivo con resultado en la tabla: gana la nueva (sin «en proceso»)',
+    c6.filter(c => c.f === F.i5).length === 1 && c6.some(c => c.f === F.i5 && !c.pend && /Sin desarrollo/.test(c.o)), JSON.stringify(c6));
+  // ── filas anteriores: ventana de 30 días y del internamiento ─────────────────────────────────────────────────
+  check('K6 fila anterior: el cultivo con toma de hace 55 d (fuera de la ventana de 45 d) no entra', !c7.some(c => /Serratia/.test(c.o)), JSON.stringify(c7));
+  check('K6b fila anterior: un cultivo tomado ANTES del ingreso al servicio (Urgencias/UCI, misma hospitalización) sí entra', c7.some(c => /Proteus vulgaris/.test(c.o)), JSON.stringify(c7));
+  check('K6c fila anterior: el cultivo con toma dentro del internamiento sí entra', c7.some(c => /Enterobacter cloacae/.test(c.o)), JSON.stringify(c7));
+  // ── mismo paciente, nombre distinto en WinLab ─────────────────────────────────────────────────────────────────
+  const c8 = res['3-408'];
+  check('K7 encabezado con otro nombre de pila (MA VIRGINIA) y mismos apellidos, fecha de nacimiento y sexo que el aceptado (MA. VICTORIA): sus reportes entran',
+    c8.some(c => /Klebsiella pneumoniae/.test(c.o)), JSON.stringify(c8));
+  check('K7b homónimo de apellidos con otra fecha de nacimiento: fuera aunque el robot lo marcara', !c8.some(c => /Acinetobacter/.test(c.o)), JSON.stringify(c8));
+  check('K7c otro sexo: fuera', !c8.some(c => /Morganella/.test(c.o)), JSON.stringify(c8));
+  check('K7d gemela del mismo sexo con otro nombre de pila (MARIA FERNANDA): fuera', !c8.some(c => /Stenotrophomonas/.test(c.o)), JSON.stringify(c8));
+  check('K7e la regla no se aplica si el censo no tiene edad', res.k7SinEdad === false, String(res.k7SinEdad));
   check('K1c nota y entrega de 3-401 sin «en proceso»', !/EN PROCESO/.test(res.nota1) && !res.entrega1.some(s => /en proceso/i.test(s)) && /BURKHOLDERIA CEPACIA/i.test(res.nota1), JSON.stringify(res.entrega1));
   // ── (2) cultivo del PDF sin valores ───────────────────────────────────────────────────────────────────────────
   const c2 = res['3-402'];
@@ -147,6 +217,19 @@ const VISTA = [
   const c5 = res['3-405'];
   check('K5 cultivo que solo viene en una fila anterior del robot sigue en memoria', c5.some(c => c.pos && /Pseudomonas aeruginosa/.test(c.o)), JSON.stringify(c5));
   check('K5b sin consultas nuevas a Supabase al juntar filas', getsAntes === getsDespues, getsAntes + ' → ' + getsDespues);
+
+  // ── K8: _plNombresPilaParecidos (app) = nombresPilaParecidos (robot) ─────────────────────────────────────────────
+  const lib = await import(pathToFileURL(path.join(__dirname, '..', '..', 'rpa', 'lib.js')).href);
+  const nombres = ['MA. VICTORIA', 'MA VIRGINIA', 'MARIA VICTORIA', 'GRACIELA', 'GABRIELA', 'CECILIO', 'CEALIO', 'BRANDON', 'BRANDO YISHAR', 'MARIA JOSE', 'MARIA FERNANDA',
+    'JUAN', 'PEDRO', 'ANA SOFIA', 'ANA LUISA', 'ANTONIO', 'ANTONIA', 'JUAN CARLOS', 'JUAN PABLO', 'JOSE LUIS', 'LUIS', 'MA. GPE.', 'GUADALUPE', 'J. JESUS', 'JESÚS', 'ÁNGELES',
+    'ANGELES', 'DEL CARMEN', 'MARIA DEL CARMEN', 'CARMEN', 'MIGUEL', 'MANUEL', 'ROSA', 'ROSARIO', 'FCO. JAVIER', 'FRANCISCO JAVIER', '', 'X', 'LUZ', 'LUZ MARIA', 'ELSA', 'ELENA'];
+  const pares = []; nombres.forEach(a => nombres.forEach(b => pares.push([a, b])));
+  const enApp = await page.evaluate((pp) => pp.map(([a, b]) => _plNombresPilaParecidos(a, b)), pares);
+  const difs = pares.filter((pr, i) => lib.nombresPilaParecidos(pr[0], pr[1]) !== enApp[i]);
+  check('K8 _plNombresPilaParecidos (app) responde EXACTAMENTE igual que nombresPilaParecidos (robot) en ' + pares.length + ' pares', difs.length === 0, JSON.stringify(difs.slice(0, 5)));
+  const esperados = [['MA. VICTORIA', 'MA. VIRGINIA', true], ['GRACIELA', 'GABRIELA', true], ['CECILIO', 'CEALIO', true], ['BRANDON', 'BRANDO YISHAR', true], ['MARIA JOSE', 'MARIA FERNANDA', false], ['JUAN', 'PEDRO', false]];
+  const malE = await page.evaluate((ee) => ee.filter(([a, b, e]) => _plNombresPilaParecidos(a, b) !== e), esperados);
+  check('K8b casos de la regla en la app (VICTORIA/VIRGINIA, GRACIELA/GABRIELA, CECILIO/CEALIO, BRANDON/BRANDO YISHAR sí; MARIA JOSE/MARIA FERNANDA, JUAN/PEDRO no)', malE.length === 0, JSON.stringify(malE));
 
   // ── Tarjetas ──────────────────────────────────────────────────────────────────────────────────────────────────
   const tarjeta = async (cama) => {
