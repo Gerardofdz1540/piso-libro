@@ -695,6 +695,25 @@ export function aliasIdentificaA(alias, nombre) {
   if (!a) return false;
   return aliasIdentifica(a) || aliasMismoNombre(a, nombre);
 }
+// ¿Dos nombres de pila pueden ser el MISMO nombre mal capturado? Salvaguarda de la regla «mismo paciente, nombre distinto»
+// (1 dic 2026) contra gemelos o hermanos del mismo sexo, que comparten apellidos, fecha de nacimiento y sexo. Regla:
+//   1) palabras de cada nombre de pila (_nameWordsAll) de 3+ letras, SIN las genéricas que llevan muchísimas personas
+//      (MARIA/MA, JOSE/J, JUAN, ANA, GUADALUPE/GPE y las partículas DEL/LAS/LOS): «MARIA JOSE» y «MARIA FERNANDA» quedan
+//      en «» y «FERNANDA»;
+//   2) si a alguno no le queda ninguna palabra → NO (solo nombres genéricos: no hay con qué comparar);
+//   3) SÍ cuando comparten una palabra idéntica, o un par de palabras de 4+ letras con Jaro-Winkler ≥ 0.80 que no sea la
+//      variante A/O (ANTONIO/ANTONIA). Palabra por palabra y no sobre el nombre completo: con el nombre completo «MARIA …»
+//      inflaba cualquier par (MARIA JOSE/MARIA FERNANDA 0.84, JUAN CARLOS/JUAN PABLO 0.90).
+// Casos: MA. VICTORIA/MA. VIRGINIA (cama 3-152, 0.80) sí; GRACIELA/GABRIELA (0.88) sí; CECILIO/CEALIO (0.83) sí;
+// BRANDON/BRANDO YISHAR (0.97) sí; MARIA JOSE/MARIA FERNANDA no; JUAN/PEDRO no; ANA SOFIA/ANA LUISA (0.60) no.
+// Copia exacta en la app: _plNombresPilaParecidos (index.html); tests/headless/app_cultivos.js compara las dos.
+const _NOMBRES_GENERICOS = new Set(["MARIA", "JOSE", "JUAN", "ANA", "GUADALUPE", "DEL", "LAS", "LOS"]);
+export function nombresPilaParecidos(a, b) {
+  const pa = _nameWordsAll(a).filter((w) => w.length >= 3 && !_NOMBRES_GENERICOS.has(w));
+  const pb = _nameWordsAll(b).filter((w) => w.length >= 3 && !_NOMBRES_GENERICOS.has(w));
+  if (!pa.length || !pb.length) return false;
+  return pa.some((x) => pb.some((y) => x === y || (x.length >= 4 && y.length >= 4 && !_isGenderVariant(x, y) && jaroWinkler(x, y) >= 0.7999)));
+}
 export function selectTargetRows(rows, paciente, opts = {}) {
   const tolerance = Number.isFinite(opts.ageTolerance) ? opts.ageTolerance : 2;
   const today = opts.today || new Date();
@@ -719,7 +738,8 @@ export function selectTargetRows(rows, paciente, opts = {}) {
       const fnac = extractHeaderBirthDate(row.__cells);
       const hdrAge = nameOk && censusAge != null ? ageFromBirthDate(fnac, today) : null;
       // partial: coincide solo por la regla (b) (encabezado ⊆ censo, a WinLab le falta algún nombre del censo).
-      cur = { idx: i, hdrName, label: seenLabel.toUpperCase(), fnac, hdrAge, nameOk, partial: nameOk && !full, ageOk: !(nameOk && hdrAge != null && Math.abs(hdrAge - censusAge) > tolerance), links: [] };
+      cur = { idx: i, hdrName, label: seenLabel.toUpperCase(), fnac, hdrAge, nameOk, partial: nameOk && !full, ageOk: !(nameOk && hdrAge != null && Math.abs(hdrAge - censusAge) > tolerance), links: [],
+        apellidos: sxi >= 2 ? String(row.__cells[sxi - 2] || "") : "", nombrePila: sxi >= 2 ? String(row.__cells[sxi - 1] || "") : "", sexo: sxi >= 0 ? sexoClave(row.__cells[sxi]) : "" };
       blocks.push(cur);
     }
     if (row.__hasLink) {
@@ -761,9 +781,33 @@ export function selectTargetRows(rows, paciente, opts = {}) {
     const twin = accepted.find((a) => a.label === b.label && sameBirthdayOtherYear(a.fnac, b.fnac));
     if (twin) { b.ageOk = true; ageRescued.push({ idx: b.idx, headerAge: b.hdrAge, censusAge, twinAge: twin.hdrAge, fnac: b.fnac, twinFnac: twin.fnac }); }
   }
+  // MISMO PACIENTE, NOMBRE DISTINTO EN WINLAB (1 dic 2026, cama 3-152): el laboratorio capturó a la paciente otra vez con
+  // otro nombre de pila (mismos apellidos, sexo y fecha de nacimiento que el registro ya identificado) y sus labs del día
+  // quedaban fuera. Un bloque que NO coincide por nombre se acepta solo si: sus APELLIDOS son exactamente los de un bloque
+  // ya aceptado como objetivo en esta misma búsqueda, tiene la MISMA fecha de nacimiento (completa, no el comodín 01/01),
+  // el mismo sexo, y la edad cuadra con el censo (±tolerance; sin edad en el censo no se acepta). Otra fecha de nacimiento
+  // (homónimo de apellidos, como en 3-170) o sin fecha → fuera. No encadena: el ancla es un bloque aceptado por nombre.
+  // Salvaguarda contra gemelos del mismo sexo (1 dic 2026): además, el nombre de pila debe parecerse al del ancla
+  // (nombresPilaParecidos: MA. VICTORIA/MA. VIRGINIA sí; MARIA JOSE/MARIA FERNANDA no).
+  const anclas = blocks.filter((b) => b.nameOk && b.ageOk);
+  const nombreDistinto = [];
+  for (const b of blocks) {
+    if (b.nameOk || censusAge == null) continue;
+    if (!/^\d{2}\/\d{2}\/\d{4}$/.test(b.fnac) || b.fnac.startsWith("01/01/") || !b.sexo) continue;
+    const ap = _nameWordsAll(b.apellidos).join(" ");
+    if (!ap) continue;
+    const edad = ageFromBirthDate(b.fnac, today);
+    if (edad == null || Math.abs(edad - censusAge) > tolerance) continue;
+    const ancla = anclas.find((a) => a.fnac === b.fnac && a.sexo === b.sexo && _nameWordsAll(a.apellidos).join(" ") === ap
+      && nombresPilaParecidos(a.nombrePila, b.nombrePila));
+    if (!ancla) continue;
+    b.mismoPaciente = true;
+    nombreDistinto.push({ idx: b.idx, hdrName: b.hdrName, anclaHeader: ancla.hdrName, fnac: b.fnac, reportes: b.links.length });
+  }
   const targetIdxs = [], ageRejected = [];
   let matchedHeader = "", partialMatch = false;
   for (const b of blocks) {
+    if (b.mismoPaciente) { for (const i of b.links) targetIdxs.push(i); continue; }
     if (!b.nameOk) continue;
     if (b.ageOk) { for (const i of b.links) targetIdxs.push(i); if (!matchedHeader) { matchedHeader = b.hdrName; partialMatch = !!b.partial; } }
     else ageRejected.push({ idx: b.idx, headerAge: b.hdrAge, censusAge });
@@ -774,7 +818,14 @@ export function selectTargetRows(rows, paciente, opts = {}) {
   const edadNoCuadra = blocks.filter((b) => b.nameOk && b.ageOk && b.hdrAge != null && censusAge != null && Math.abs(b.hdrAge - censusAge) > tolerance
     && !ageRescued.some((r) => r.idx === b.idx)).map((b) => ({ headerAge: b.hdrAge, censusAge }));
   // partialMatch: el objetivo se identificó por coincidencia PARCIAL (WinLab lista menos nombres que el censo).
-  return { targetIdxs, linkIdxs, ageRejected, ageRescued, censusAge, tolerance, seenNames: seenNames.slice(0, 8), matchedHeader, partialMatch, edadNoCuadra };
+  return { targetIdxs, linkIdxs, ageRejected, ageRescued, censusAge, tolerance, seenNames: seenNames.slice(0, 8), matchedHeader, partialMatch, edadNoCuadra, nombreDistinto };
+}
+// Sexo del encabezado como «F»/«M» (ES/IT/EN, palabra completa o letra); "" si no se reconoce. MUJER antes que la «M».
+export function sexoClave(c) {
+  const s = String(c || "").toUpperCase().trim();
+  if (/^(FEM|DONNA|MUJER)/.test(s) || s === "F") return "F";
+  if (/^(MASC|MALE|UOMO|HOMBRE)/.test(s) || s === "M") return "M";
+  return "";
 }
 
 // Expediente normalizado para comparar objetivos (WL_TARGET_EXP) con el censo: "26-00001",

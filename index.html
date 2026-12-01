@@ -9723,7 +9723,8 @@ function plExportBackup() {
       // contra un encabezado que es exactamente ese nombre (_plAliasMismoNombre).
       return { names: [toSafeString(p.nombre).trim(), _plAliasIdentifica(alias) ? alias : ""].filter(Boolean),
         aliasLibre: alias && alias.indexOf(",") < 0 ? alias : "",
-        twins: _plExpTwins(p).map(function (q) { return toSafeString(q.nombre).trim(); }).filter(Boolean) };
+        twins: _plExpTwins(p).map(function (q) { return toSafeString(q.nombre).trim(); }).filter(Boolean),
+        edad: toSafeString(p.edad).trim() };
     }
     // ¿Este encabezado es del paciente? "full"/"partial"/false. Con expediente repetido, un encabezado que también
     // encaja con el otro paciente no es de nadie (precisión > recall).
@@ -9735,13 +9736,70 @@ function plExportBackup() {
       if (best && ident && ident.twins.some(function (t) { return !!_winlabHeaderKindByName(t, hName) && _winlabNormalizeName(t).length; })) return false;
       return best;
     }
+    // ── Mismo paciente, nombre distinto en WinLab (1 dic 2026, segunda vuelta; cama 3-152) ─────────────────────────────
+    // El laboratorio capturó a la paciente otra vez con otro nombre de pila (mismos apellidos, sexo y fecha de nacimiento).
+    // El robot ya marca esos reportes (__target) con la regla de selectTargetRows (rpa/lib.js), pero la app los tiraba
+    // porque el encabezado no coincide por nombre. La app no confía a ciegas en __target: aplica la MISMA regla.
+    // _plNombresPilaParecidos: copia EXACTA de nombresPilaParecidos (rpa/lib.js); app_cultivos compara las dos.
+    const _PL_NOMBRES_GENERICOS = new Set(["MARIA", "JOSE", "JUAN", "ANA", "GUADALUPE", "DEL", "LAS", "LOS"]);
+    function _plNombresPilaParecidos(a, b) {
+      const pa = _plNombrePalabras(a).filter(function (w) { return w.length >= 3 && !_PL_NOMBRES_GENERICOS.has(w); });
+      const pb = _plNombrePalabras(b).filter(function (w) { return w.length >= 3 && !_PL_NOMBRES_GENERICOS.has(w); });
+      if (!pa.length || !pb.length) return false;
+      return pa.some(function (x) { return pb.some(function (y) { return x === y || (x.length >= 4 && y.length >= 4 && !_winlabGenderVariant(x, y) && _winlabJaroWinkler(x, y) >= 0.7999); }); });
+    }
+    window._plNombresPilaParecidos = _plNombresPilaParecidos;
+    // Sexo «F»/«M» de la celda del encabezado (copia de sexoClave, rpa/lib.js).
+    function _plSexoClave(c) {
+      const s = String(c || "").toUpperCase().trim();
+      if (/^(FEM|DONNA|MUJER)/.test(s) || s === "F") return "F";
+      if (/^(MASC|MALE|UOMO|HOMBRE)/.test(s) || s === "M") return "M";
+      return "";
+    }
+    // Edad en años desde «dd/mm/aaaa» (copia de ageFromBirthDate) y edad del censo en años (copia de parseCensusAge).
+    function _plEdadDeFnac(fnac, hoy) {
+      const m = String(fnac || "").match(/^(\d{2})\/(\d{2})\/(\d{4})/); if (!m) return null;
+      const d = +m[1], mo = +m[2], y = +m[3];
+      if (mo < 1 || mo > 12 || d < 1 || d > 31 || y < 1900) return null;
+      hoy = hoy || new Date();
+      let e = hoy.getFullYear() - y;
+      if (hoy.getMonth() + 1 < mo || (hoy.getMonth() + 1 === mo && hoy.getDate() < d)) e--;
+      return e >= 0 && e <= 120 ? e : null;
+    }
+    function _plEdadCenso(edad) {
+      const s = String(edad == null ? "" : edad).trim().toUpperCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+      const m = s.match(/^(\d{1,3})\s*(A|ANOS|ANO|Y)?\.?$/);
+      return m ? parseInt(m[1], 10) : null;
+    }
+    // Datos de un encabezado: apellidos, nombre de pila, sexo y fecha de nacimiento (por la celda de sexo, como el robot).
+    function _wlHeaderDatos(rep) {
+      const c = Array.isArray(rep && rep.__cells) ? rep.__cells : [], sx = _wlFindSexIdx(c);
+      if (sx >= 2) return { apellidos: String(c[sx - 2] || ""), nombre: String(c[sx - 1] || ""), sexo: _plSexoClave(c[sx]), fnac: ((String(c[sx + 1] || "").match(/\d{2}\/\d{2}\/\d{4}/) || [""])[0]) };
+      return { apellidos: String((rep && rep["APELLIDOS COMPLETOS"]) || ""), nombre: String((rep && rep.NOMBRE) || ""), sexo: _plSexoClave(rep && rep.SEXO),
+        fnac: ((String((rep && rep["FECHA DE NAC."]) || "").match(/\d{2}\/\d{2}\/\d{4}/) || [""])[0]) };
+    }
+    // ¿El encabezado `b` (que no coincide por nombre) es el mismo paciente que el ancla `a` (aceptada por nombre en la
+    // misma fila)? Mismos apellidos (palabras idénticas), misma fecha de nacimiento completa (no el comodín 01/01), mismo
+    // sexo, edad compatible con el censo (±2; sin edad en el censo, no) y nombre de pila parecido (_plNombresPilaParecidos).
+    function _wlMismoPacienteNombreDistinto(b, a, edadCenso) {
+      if (edadCenso == null || !a || !b) return false;
+      if (!/^\d{2}\/\d{2}\/\d{4}$/.test(b.fnac) || b.fnac.indexOf("01/01/") === 0 || !b.sexo) return false;
+      const ap = _plNombrePalabras(b.apellidos).join(" ");
+      if (!ap || ap !== _plNombrePalabras(a.apellidos).join(" ")) return false;
+      if (a.fnac !== b.fnac || a.sexo !== b.sexo) return false;
+      const e = _plEdadDeFnac(b.fnac);
+      if (e == null || Math.abs(e - edadCenso) > 2) return false;
+      return _plNombresPilaParecidos(a.nombre, b.nombre);
+    }
     // Reglas comunes de atribución de una fila del robot (labs y cultivos). Devuelve una función rep → ¿usar?:
     //  · encabezado (cualquier idioma) → decide el bloque que sigue;
     //  · el encabezado debe ser del paciente (nombre del censo o «nombre en WinLab»), aunque el robot lo haya marcado:
     //    otra persona con los mismos apellidos nunca entra;
     //  · si la fila trae __target (robot ≥ 9 oct: nombre + edad validados), además solo cuentan esos reportes;
     //  · coincidencia parcial de nombre exige __target;
-    //  · expediente repetido sin encabezados: solo la fila que es de una sola persona.
+    //  · expediente repetido sin encabezados: solo la fila que es de una sola persona;
+    //  · encabezado con otro nombre de pila pero mismo paciente (_wlMismoPacienteNombreDistinto contra un encabezado de la
+    //    misma fila aceptado por nombre, esté antes o después): cuenta como «partial», o sea, solo sus reportes con __target.
     function _wlReportFilter(winlabRow, ident) {
       const reportes = Array.isArray(winlabRow.data.reportes) ? winlabRow.data.reportes : [];
       const hasHeaders = reportes.some(function (r) { return !!_wlHeaderName(r); });
@@ -9752,9 +9810,24 @@ function plExportBackup() {
       const twins = !!(ident && ident.twins.length);
       let cur = !hasHeaders || !hasTarget;
       if (!hasHeaders && twins) cur = aliases.length <= 1;
+      // Tipo de cada encabezado, decidido antes de recorrer: el registro con el nombre mal capturado puede venir ANTES
+      // del que coincide por nombre (forma real de 3-152).
+      const kinds = new Map();
+      if (hasHeaders) {
+        const hs = [];
+        reportes.forEach(function (r) { const h = _wlHeaderName(r); if (h) { const k = _wlHeaderKindFor(h, ident, winlabRow.paciente); kinds.set(r, k); hs.push({ r: r, h: h, k: k }); } });
+        const edadCenso = ident ? _plEdadCenso(ident.edad) : null;
+        const anclas = hs.filter(function (x) { return !!x.k; }).map(function (x) { return _wlHeaderDatos(x.r); });
+        if (anclas.length && edadCenso != null) hs.forEach(function (x) {
+          if (x.k) return;
+          if (ident && ident.twins.some(function (t) { return !!_winlabHeaderKindByName(t, x.h) && _winlabNormalizeName(t).length; })) return;
+          const d = _wlHeaderDatos(x.r);
+          if (anclas.some(function (a) { return _wlMismoPacienteNombreDistinto(d, a, edadCenso); })) kinds.set(x.r, "partial");
+        });
+      }
       const f = function (rep) {
         const h = _wlHeaderName(rep);
-        if (hasHeaders && h) { cur = _wlHeaderKindFor(h, ident, winlabRow.paciente); return false; }
+        if (hasHeaders && h) { cur = kinds.has(rep) ? kinds.get(rep) : _wlHeaderKindFor(h, ident, winlabRow.paciente); return false; }
         if (!cur) return false;
         if (anyTarget && rep.__target !== true) return false;
         if (cur === "partial" && rep.__target !== true) return false;
@@ -9763,38 +9836,159 @@ function plExportBackup() {
       f.namePositive = (hasHeaders && hasTarget) || anyTarget;
       return f;
     }
-    function buildWinlabCultures(winlabRow, ident) {
-      if (!winlabRow || !winlabRow.data) return [];
-      var reportes = Array.isArray(winlabRow.data.reportes) ? winlabRow.data.reportes : [];
-      var fallbackFecha = winlabRow.fecha || (winlabRow.scraped_at ? String(winlabRow.scraped_at).slice(0, 10) : "");
-      var usar = _wlReportFilter(winlabRow, ident || null);   // mismas reglas que buildWinlabLabSnapshots
+    // ── Versiones de un mismo cultivo (1 dic 2026) ─────────────────────────────────────────────────────────────
+    // WinLab publica cada validación de una orden como un renglón aparte: misma orden (__cells[2]) y toma (__cells[3]),
+    // otra fecha y hora de validación (__cells[4]). La parcial («RESULTADOS: INCOMPLETOS», sección PENDIENTE) no cambia
+    // cuando llega la final, así que antes salían las dos («Hemocultivo central en proceso» junto al positivo, en la
+    // tarjeta, la nota y la entrega). Ahora, por orden + toma, gana la validación más reciente (con empate, la que tiene
+    // menos secciones pendientes; luego la de la fila más nueva). Igual que «la más nueva gana» de buildWinlabOtros.
+    function _wlValTs(rep) {
+      const c = Array.isArray(rep && rep.__cells) ? rep.__cells : [];
+      const m = String(c[4] || "").match(/^(\d{1,2})[/\-](\d{1,2})[/\-](\d{4})(?:\s+(\d{1,2}):(\d{2}))?/);
+      return m ? Date.UTC(+m[3], +m[2] - 1, +m[1], m[4] ? +m[4] : 0, m[5] ? +m[5] : 0) : -Infinity;
+    }
+    function _wlCultPendientes(rep) {
+      const c = rep && rep.cultivo; if (!c || typeof c !== "object") return 0;
+      const secs = Array.isArray(c.secciones) && c.secciones.length ? c.secciones : [c];
+      return secs.filter(function (s) { return s && s.resultado === "PENDIENTE"; }).length;
+    }
+    // ¿Es un referto de cultivo (o con identificación rápida)? Solo para juntar refertos de filas anteriores.
+    function _wlEsRepCultivo(rep) {
+      if (!rep) return false;
+      if (rep.cultivo && typeof rep.cultivo === "object") return true;
+      if (Array.isArray(rep.antigenos) && rep.antigenos.some(function (a) { return a && /HEMOCULTIVO|IDENTIFICACI|BCID/i.test(String(a.seccion || "")); })) return true;
+      return Array.isArray(rep.valores) && rep.valores.length > 0 && !!extractWinlabCulture(rep);
+    }
+    // Días desde la toma (fecha AAAA-MM-DD) hasta hoy, en hora local; null sin fecha.
+    function _cultDiasToma(c) {
+      const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String((c && c.fecha) || "")); if (!m) return null;
+      const h = new Date(); h.setHours(0, 0, 0, 0);
+      return Math.round((h.getTime() - new Date(+m[1], +m[2] - 1, +m[3]).getTime()) / 86400000);
+    }
+    // Nota y Entrega (1 dic 2026): el robot trae ~30 días de WinLab y cada día se repetían los hemocultivos negativos de
+    // hace semanas como si fueran del día. Los no positivos con toma de hace más de 14 días ya no salen ahí (siguen en la
+    // caja 🦠 Cultivos de la tarjeta); los positivos sí, con su antigüedad.
+    function _cultParaNota(c) { const d = _cultDiasToma(c); return !!c && (!!c.positivo || d === null || d <= 14); }
+    // «hace N d» cuando la toma es de hace más de 2 días; "" si es reciente o no hay fecha.
+    function _cultHace(c) { const d = _cultDiasToma(c); return d !== null && d > 2 ? "hace " + d + " d" : ""; }
+    // ¿La versión trae algún resultado de cultivo? Con rep.cultivo: alguna sección que no esté PENDIENTE ni SIN MUESTRA.
+    // Sin rep.cultivo: la tabla de `valores` sola da un cultivo (germen, POSITIVO o negativo explícito).
+    function _wlCultConResultado(rep) {
+      const c = rep && rep.cultivo;
+      if (c && typeof c === "object") {
+        const secs = Array.isArray(c.secciones) && c.secciones.length ? c.secciones : [c];
+        return secs.some(function (s) { return s && s.resultado && s.resultado !== "PENDIENTE" && s.resultado !== "SIN MUESTRA"; });
+      }
+      return Array.isArray(rep && rep.valores) && rep.valores.length > 0 && !!extractWinlabCulture(rep);
+    }
+    function _wlTieneCultivoPdf(rep) { return !!(rep && rep.cultivo && typeof rep.cultivo === "object"); }
+    // Elige UNA versión entre las validaciones de la misma orden + toma (1 dic 2026, segunda vuelta). Antes ganaba siempre
+    // la validación más reciente, y WinLab a veces publica después una versión SIN cultivo (solo el citoquímico, o la tabla
+    // con «CULTIVO=POSITIVO» sin el PDF): el cultivo desaparecía o perdía tipo, germen y BLEE (cama 3-161, orden 2611271491:
+    // 27/11 23:48 con el cultivo PENDIENTE y 28/11 01:02 solo con citoquímico; también exp 26-23107, 26-24640, 26-26899).
+    // Regla: gana la validación más reciente ENTRE las versiones que traen rep.cultivo (con empate, menos secciones
+    // pendientes; luego la fila más nueva). Una versión sin rep.cultivo solo gana si ninguna lo trae, o si ella sola da un
+    // cultivo con resultado (la mejor con rep.cultivo sigue toda pendiente).
+    function _wlElegirVersion(lista) {
+      const mejor = function (arr) {
+        return arr.reduce(function (a, x) { return !a || x.val > a.val || (x.val === a.val && (x.pend < a.pend || (x.pend === a.pend && x.fi >= a.fi))) ? x : a; }, null);
+      };
+      const conC = lista.filter(function (x) { return _wlTieneCultivoPdf(x.rep); });
+      if (!conC.length) return mejor(lista);
+      const bc = mejor(conC);
+      if (_wlCultConResultado(bc.rep)) return bc;
+      const sinCRes = lista.filter(function (x) { return !_wlTieneCultivoPdf(x.rep) && _wlCultConResultado(x.rep); });
+      return sinCRes.length ? mejor(sinCRes) : bc;
+    }
+    // Ventana de los refertos de cultivo que se toman de filas ANTERIORES del robot (1 dic 2026, tercera vuelta): toma de
+    // los últimos 45 días. NO se corta por la fecha de ingreso del censo: es la llegada al SERVICIO, no al hospital, y
+    // quitaba cultivos de la misma hospitalización tomados en Urgencias o UCI (3-182: hemocultivos del 17/11 con ingreso
+    // al piso el 25/11), y 30 días escondían positivos de estancias largas (3-150: Acinetobacter del 27/10). Los viejos
+    // salen con su antigüedad («hace N d») y los negativos de más de 14 días no van a la nota ni a la entrega.
+    // _cultPisoIngreso se conserva (sin uso en la ventana) por si se quiere marcar «internamiento anterior».
+    function _cultPisoIngreso(ingreso) {
+      const t = String(ingreso || "").trim();
+      let m = /^(\d{4})-(\d{2})-(\d{2})/.exec(t), d = null;
+      if (m) d = new Date(+m[1], +m[2] - 1, +m[3]);
+      else if ((m = /^(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{2,4})$/.exec(t))) d = new Date(m[3].length === 2 ? 2000 + +m[3] : +m[3], +m[2] - 1, +m[1]);
+      if (!d || isNaN(d.getTime())) return null;
+      d.setDate(d.getDate() - 2);
+      return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+    }
+    function _cultEnVentanaFilaVieja(rep, pisoIngreso) {
+      const f = extractReportDate(rep);   // la fecha más temprana del renglón = la toma
+      if (!f) return false;
+      const h = new Date(); h.setHours(0, 0, 0, 0); h.setDate(h.getDate() - 45);
+      const piso45 = h.getFullYear() + "-" + String(h.getMonth() + 1).padStart(2, "0") + "-" + String(h.getDate()).padStart(2, "0");
+      return f >= piso45;   // pisoIngreso ya no corta (ver arriba)
+    }
+    // winlabRow: la fila más reciente del robot, o un arreglo de filas del paciente (más vieja → más nueva; 1 dic 2026).
+    // Con varias filas, los refertos de cultivo de las anteriores también cuentan: el robot solo lee la página 1 de
+    // WinLab (20 renglones) y un cultivo cuya validación quedó más abajo desaparecía de la tarjeta. De las filas
+    // anteriores solo se toman refertos de cultivo (los labs siguen por buildWinlabLabSnapshots) con toma dentro de la
+    // ventana de _cultEnVentanaFilaVieja. opts.ingreso: fecha de ingreso del paciente (piso de esa ventana).
+    function buildWinlabCultures(winlabRow, ident, opts) {
+      var filas = (Array.isArray(winlabRow) ? winlabRow : [winlabRow]).filter(function (r) { return r && r.data; });
+      if (!filas.length) return [];
+      var pisoIngreso = _cultPisoIngreso(opts && opts.ingreso);
+      // 1) Refertos atribuidos al paciente, de todas las filas, agrupados por orden + toma.
+      var porRid = new Map(), sueltos = [];
+      filas.forEach(function (row, fi) {
+        var reportes = Array.isArray(row.data.reportes) ? row.data.reportes : [];
+        var fallbackFecha = row.fecha || (row.scraped_at ? String(row.scraped_at).slice(0, 10) : "");
+        var usar = _wlReportFilter(row, ident || null);   // mismas reglas que buildWinlabLabSnapshots
+        var ultima = fi === filas.length - 1;
+        for (var i = 0; i < reportes.length; i++) {
+          var rep = reportes[i];
+          if (!rep) continue;
+          if (!usar(rep)) continue;   // encabezado, o reporte de OTRA persona
+          if (!ultima && (!_wlEsRepCultivo(rep) || !_cultEnVentanaFilaVieja(rep, pisoIngreso))) continue;
+          var x = { rep: rep, fallback: fallbackFecha, fi: fi, val: _wlValTs(rep), pend: _wlCultPendientes(rep), rid: "" };
+          var c = Array.isArray(rep.__cells) ? rep.__cells : [];
+          if (c.length < 4 || !String(c[2] || "").trim()) { sueltos.push({ x: x, grupo: [x] }); continue; }   // formato viejo sin orden
+          x.rid = _wloRid(rep);
+          if (!porRid.has(x.rid)) porRid.set(x.rid, []);
+          porRid.get(x.rid).push(x);
+        }
+      });
+      var elegidos = Array.from(porRid.values()).map(function (g) { return { x: _wlElegirVersion(g), grupo: g }; }).concat(sueltos);
       var out = [], seen = {};
-      for (var i = 0; i < reportes.length; i++) {
-        var rep = reportes[i];
-        if (!rep) continue;
-        if (!usar(rep)) continue;   // encabezado, o reporte de OTRA persona
+      elegidos.forEach(function (el) {
+        var x = el.x, rep = x.rep, orden = String((Array.isArray(rep.__cells) && rep.__cells[2]) || "");
         // Identificación rápida en hemocultivo (panel por PCR): el robot guarda los blancos con nombre de germen en
-        // `antigenos` (19 nov 2026). Un germen DETECTADO de ese panel sí es un hemocultivo POSITIVO.
-        var _agPos = (Array.isArray(rep.antigenos) ? rep.antigenos : []).filter(function (a) {
-          return a && /HEMOCULTIVO|IDENTIFICACI|BCID/i.test(String(a.seccion || "")) && /^(DETECTAD|POSITIV)/i.test(String(a.valor || "").trim());
-        });
-        if (_agPos.length) {
-          var _fAg = extractReportDate(rep) || fallbackFecha || "";
+        // `antigenos` (19 nov 2026). Un germen DETECTADO de ese panel sí es un hemocultivo POSITIVO. Se lee de TODAS las
+        // versiones de la orden + toma: la elegida para el cultivo puede ser otra.
+        el.grupo.forEach(function (gx) {
+          var _agPos = (Array.isArray(gx.rep.antigenos) ? gx.rep.antigenos : []).filter(function (a) {
+            return a && /HEMOCULTIVO|IDENTIFICACI|BCID/i.test(String(a.seccion || "")) && /^(DETECTAD|POSITIV)/i.test(String(a.valor || "").trim());
+          });
+          if (!_agPos.length) return;
+          var _fAg = extractReportDate(gx.rep) || gx.fallback || "";
           var _org = _agPos.map(function (a) { return toSafeString(a.estudio || a.nombre).trim(); }).filter(Boolean).join(" + ");
           var _kAg = _fAg + "|Hemocultivo (identificación rápida)|" + _org;
-          if (!seen[_kAg]) { seen[_kAg] = 1; out.push({ fecha: _fAg, tipo: "Hemocultivo (identificación rápida)", organismo: _org, muestra: "", positivo: true, pendiente: false, detalle: "panel de identificación", germenes: [], sensibles: [], intermedios: [], resistentes: [], ufc: "", texto: "", pdf: false }); }
-        }
-        if (!Array.isArray(rep.valores) || !rep.valores.length) continue;
+          if (!seen[_kAg]) { seen[_kAg] = 1; out.push({ fecha: _fAg, tipo: "Hemocultivo (identificación rápida)", organismo: _org, muestra: "", positivo: true, pendiente: false, detalle: "panel de identificación", germenes: [], sensibles: [], intermedios: [], resistentes: [], ufc: "", texto: "", pdf: false, _orden: orden, _rid: gx.rid, _val: gx.val }); }
+        });
+        // Un cultivo leído del PDF (rep.cultivo) no necesita `valores` (1 dic 2026): un positivo con Citrobacter +
+        // Klebsiella BLEE llegaba con valores=[] y no salía en la tarjeta.
+        if (!rep.cultivo && (!Array.isArray(rep.valores) || !rep.valores.length)) return;
         var cultRes = extractWinlabCulture(rep);
-        if (!cultRes) continue;
-        var fecha = extractReportDate(rep) || fallbackFecha || "";
+        if (!cultRes) return;
+        var fecha = extractReportDate(rep) || x.fallback || "";
         (Array.isArray(cultRes) ? cultRes : [cultRes]).forEach(function (cult) {
           var key = fecha + "|" + cult.tipo + "|" + cult.organismo;
           if (seen[key]) return; seen[key] = 1;
           out.push({ fecha: fecha, tipo: cult.tipo, organismo: cult.organismo, muestra: cult.muestra, positivo: cult.positivo, pendiente: !!cult.pendiente, detalle: cult.detalle || "",
-            germenes: cult.germenes || [], sensibles: cult.sensibles || [], intermedios: cult.intermedios || [], resistentes: cult.resistentes || [], ufc: cult.ufc || "", texto: cult.texto || "", pdf: !!cult.pdf });
+            germenes: cult.germenes || [], sensibles: cult.sensibles || [], intermedios: cult.intermedios || [], resistentes: cult.resistentes || [], ufc: cult.ufc || "", texto: cult.texto || "", pdf: !!cult.pdf, _orden: orden, _rid: x.rid, _val: x.val });
         });
-      }
+      });
+      // 2) Respaldo: una sección «en proceso» se descarta solo si otra entrada de la MISMA orden y la MISMA toma (mismo
+      //    orden|toma), del mismo tipo y validada igual o después, ya trae resultado. Otra toma de la misma orden es otra
+      //    muestra (p. ej. un segundo frasco minutos después) y su pendiente se conserva (1 dic 2026, segunda vuelta).
+      out = out.filter(function (c) {
+        if (!c.pendiente || !c._rid) return true;
+        return !out.some(function (o) { return o !== c && !o.pendiente && o._rid === c._rid && o.tipo === c.tipo && o._val >= c._val; });
+      });
+      out.forEach(function (c) { ["_orden", "_rid", "_val"].forEach(function (k) { Object.defineProperty(c, k, { enumerable: false }); }); });
       out.sort(function (a, b) { return String(b.fecha).localeCompare(String(a.fecha)); });
       return out;
     }
@@ -10692,8 +10886,12 @@ function plExportBackup() {
           }
           // CULTIVOS-WINLAB-v56: cultivos del paciente (ya pasó exp + _winlabCensoNameOk;
           // buildWinlabCultures re-aplica el guard de nombre por encabezado internamente).
+          // Con TODAS las filas del robot de este paciente que ya están en memoria (1 dic 2026): un cultivo que se cayó de
+          // la página 1 de WinLab sigue en la tarjeta. Sin consultas nuevas a Supabase; la fila `wl` va al final (gana).
           try {
-            _winlabCultByK[pid(p)] = buildWinlabCultures(wl, _wlIdent(p));
+            const _cRows = _winlabAllRowsForPatient(p, wl).filter(function (r) { return r && r !== wl && r.data && _winlabCensoNameOk(p, r); });
+            _cRows.push(wl);
+            _winlabCultByK[pid(p)] = buildWinlabCultures(_cRows, _wlIdent(p), { ingreso: p.ingreso });
           } catch (_) {}
           // Cambio mayo 2026: ahora procesamos MÚLTIPLES snapshots (uno por fecha)
           // para soportar 3 días previos del scraper.
@@ -11645,9 +11843,11 @@ function plExportBackup() {
       if(ck.cur_necesita||ck.cur_realizada) mx.push("CURACIÓN DIARIA DE HERIDA QUIRÚRGICA");
       var cults=[];
       var wlC=(typeof _winlabCultByK!=="undefined"&&_winlabCultByK[pid(p)])?_winlabCultByK[pid(p)]:[];
-      wlC.forEach(function(c){
-        if(c.pendiente) { cults.push(c.tipo.toUpperCase()+" DEL "+_plneFechaPunto(c.fecha)+" EN PROCESO"); return; }
-        cults.push(c.tipo.toUpperCase()+" DEL "+_plneFechaPunto(c.fecha)+" "+(c.positivo ? _cultTexto(c, true).slice(c.tipo.length+1) : "SIN DESARROLLO"+(c.detalle&&/\d/.test(c.detalle)?" ("+c.detalle+")":"")));
+      // Sin los no positivos con toma de hace más de 14 días; con su antigüedad si la toma es de hace más de 2 (1 dic 2026).
+      wlC.filter(_cultParaNota).forEach(function(c){
+        var hace=_cultHace(c), del=c.tipo.toUpperCase()+" DEL "+_plneFechaPunto(c.fecha)+(hace?" ("+hace.toUpperCase()+")":"");
+        if(c.pendiente) { cults.push(del+" EN PROCESO"); return; }
+        cults.push(del+" "+(c.positivo ? _cultTexto(c, true).slice(c.tipo.length+1) : "SIN DESARROLLO"+(c.detalle&&/\d/.test(c.detalle)?" ("+c.detalle+")":"")));
       });
       (nd.labHistory||[]).forEach(function(sn){ if(sn&&sn.labs&&(sn.labs.micro_tipo_cultivo||sn.labs.micro_organismo)) cults.push(String(sn.labs.micro_tipo_cultivo||"CULTIVO").toUpperCase()+" DEL "+_plneFechaPunto(sn.fecha)+": "+String(sn.labs.micro_organismo||"SIN DESARROLLO").toUpperCase()+(sn.labs.micro_sensibilidades?" (SENSIBLE A "+String(sn.labs.micro_sensibilidades).toUpperCase()+")":"")); });
       _plneLineas(ck.cultivos).forEach(function(l){ cults.push(l); });
@@ -19767,9 +19967,10 @@ function plExportBackup() {
     function _egCultivos(p, nd) {
       const out = [];
       const k = p ? pid(p) : "";
-      const wl = ((k && typeof _winlabCultByK !== "undefined" && _winlabCultByK[k]) || []).filter(Boolean).slice()
+      // Sin los no positivos con toma de hace más de 14 días (siguen en la tarjeta); «hace N d» si la toma es de hace más de 2 (1 dic 2026).
+      const wl = ((k && typeof _winlabCultByK !== "undefined" && _winlabCultByK[k]) || []).filter(Boolean).filter(_cultParaNota).slice()
         .sort(function (a, b) { return String(b.fecha || "").localeCompare(String(a.fecha || "")); });
-      wl.slice(0, 5).forEach(function (c) { out.push((c.fecha ? _egDdMm(c.fecha) + " " : "") + (c.pendiente ? (c.tipo || "Cultivo") + " en proceso" : _egCut(_cultTexto(c, false), 220))); });
+      wl.slice(0, 5).forEach(function (c) { const hace = _cultHace(c); out.push((c.fecha ? _egDdMm(c.fecha) + (hace ? " (" + hace + ")" : "") + " " : "") + (c.pendiente ? (c.tipo || "Cultivo") + " en proceso" : _egCut(_cultTexto(c, false), 220))); });
       if (wl.length > 5) out.push("+" + (wl.length - 5) + " más en la tarjeta");
       (nd.labHistory || []).filter(function (sn) { return sn && sn.labs && (sn.labs.micro_tipo_cultivo || sn.labs.micro_organismo); })
         .sort(function (a, b) { return String(b.fecha || "").localeCompare(String(a.fecha || "")); }).slice(0, 3).forEach(function (sn) {
@@ -32706,7 +32907,7 @@ Esquema exacto a devolver (deja "" si el campo no está en el documento, false p
     // que volvió— se actualiza sola (_plVersionAutoActualizar); si algo no se alcanza a subir, no recarga y queda la barra.
     // Sin red o si version.json falla, nada. En pruebas automatizadas (navigator.webdriver) y en copias
     // locales (localhost, file://) no se revisa nada, salvo con window.__PL_BUILD_TEST__ (tests/headless/app_hotfix_carga.js).
-    const PL_BUILD = "2026.11.26-1";
+    const PL_BUILD = "2026.12.01-1";
     const PL_VER_PRIMERA_MS = 15000, PL_VER_CADA_MS = 3 * 60000, PL_VER_MIN_MS = 60000, PL_VER_SUBIR_MS = 8000;
     // «Actualizar»: espera máxima a que el SW nuevo tome el control y, si la recarga no ocurre, cuándo la barra se rescata.
     const PL_VER_SW_MS = 8000, PL_VER_RESCATE_MS = 15000;
@@ -37683,6 +37884,10 @@ ${nd.pendientes.trim()}` : "⚠️ Plan: (sin registrar)",
   function renderCultivosLabSection(p, nd, k) {
     try {
       if (!p || !p.exp) return "";
+      // 1 dic 2026: si la tarjeta ya tiene cultivos del PDF de WinLab (🦠 Cultivos: fecha de toma, versión final, gérmenes y
+      // antibiograma), este cuadro sobra. La vista winlab_cultivos usa el día de la corrida (repetía el mismo cultivo cada
+      // día), no lee rep.cultivo y marcaba «Negativo» un hemocultivo positivo.
+      try { var _wlc = (typeof _winlabCultByK !== "undefined" && _winlabCultByK) ? _winlabCultByK[k || pid(p)] : null; if (Array.isArray(_wlc) && _wlc.length) return ""; } catch (_) {}
       var rows = cultivosByExp[plNormExp(p.exp)];
       // Solo errores del servidor (cultivosLoaded queda en true); sin red no se avisa en cada tarjeta: ya se reintenta solo.
       if ((!rows || !rows.length) && cultivosError && cultivosLoaded) return "<div data-testid='cultivos-lab-error' style='font-size:11px;color:#92400e;background:#fffbeb;border:1px solid #fcd34d;border-radius:6px;padding:4px 8px;margin:4px 0'>🧫 No se pudieron cargar los cultivos de WinLab" + ((window.__cultivosReintentos || 0) <= 3 ? " (se reintenta en unos minutos)" : "") + ". Los del PDF siguen en 🦠 Cultivos.</div>";
@@ -37726,7 +37931,6 @@ ${nd.pendientes.trim()}` : "⚠️ Plan: (sin registrar)",
         "<div style='font-size:12px;font-weight:700;color:#0f172a;margin-bottom:4px'>🧫 Cultivos (lab)" + badge +
         "<span style='float:right;font-size:10px;font-weight:500;color:#94a3b8'>auto · WinLab</span></div>" +
         items +
-        (hasPos ? "<div style='font-size:10px;color:#b91c1c;margin-top:4px'>⚠️ Antibiograma no capturado por el scraper — abrir reporte WinLab.</div>" : "") +
         "</div>";
     } catch (e) {
       try { console.warn("[v29] renderCultivosLabSection:", e); } catch (_) {}

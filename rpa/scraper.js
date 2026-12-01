@@ -788,6 +788,14 @@ async function doSingleSearchInner(page, searchUrl, paciente, params, deadlineTs
     result.partialMatch = true;
     console.log(`       [targeting] coincidencia PARCIAL con ${iniciales(sel.matchedHeader)} (WinLab lista menos nombres que el censo)`);
   }
+  // Mismo paciente con otro nombre de pila en WinLab (1 dic 2026, cama 3-152): mismos apellidos, sexo y fecha de nacimiento
+  // que el bloque identificado. Sus reportes ya vienen en targetIdxs; queda en la bitácora (iniciales) y en winlab_match.
+  if (targetIdxs.length && (sel.nombreDistinto || []).length) {
+    result.nombreDistinto = true;
+    for (const r of sel.nombreDistinto) {
+      console.log(`       [identidad] mismo paciente, nombre distinto en WinLab: ${iniciales(r.hdrName)} (identificado como ${iniciales(r.anclaHeader)}; mismos apellidos, sexo y fecha de nacimiento) → ${r.reportes} reporte(s) aceptados`);
+    }
+  }
   // Marcar las filas del objetivo: la fusión entre corridas (y la app) solo confían en __target.
   for (const i of targetIdxs) result.rows[i].__target = true;
   // Reutilizar `valores` ya parseados en corridas previas (mismo referto = mismas celdas) para
@@ -1508,7 +1516,8 @@ async function scrapeForCenso(page, searchUrl, censo, supa, opts = {}) {
         exp: String(p.exp).slice(0, 64), cama: p.cama || null, nombre_censo: p.nombre || null, alias: p.alias || null,
         status: matched > 0 ? "ok" : (res.noTarget ? "homonimos" : "sin_registro"),
         buscado: res.tried || [], candidatos: (res.seenNames || []).slice(0, 8), encontrado_como: res.encontradoComo || null,
-        reportes: matched, detalle: [res.edadNoCuadra, res.partialMatch ? "coincidencia parcial: WinLab lista menos nombres de pila que el censo" : ""].filter(Boolean).join(" · ") || null,
+        reportes: matched, detalle: [res.edadNoCuadra, res.partialMatch ? "coincidencia parcial: WinLab lista menos nombres de pila que el censo" : "",
+          res.nombreDistinto ? "mismo paciente, nombre distinto en WinLab (mismos apellidos y fecha de nacimiento)" : ""].filter(Boolean).join(" · ") || null,
         checked_at: new Date().toISOString(), run_id: process.env.GITHUB_RUN_ID || null,
       };
       matchRecords.push(mrec); pendingMatch.push(mrec);

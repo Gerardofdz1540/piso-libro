@@ -38,6 +38,13 @@ export function isPendingCulture(row, looksLikeCultureReport) {
 export const CULTIVO_REVISAR_DIAS = 21;
 export const DRILL_REVISAR_CULTIVOS = 4;   // por paciente y corrida, DESPUÉS de los refertos nuevos (no les quita lugar)
 const EN_PROCESO_RE = /\bEN\s+PROCESO\b|\bEN\s+CURSO\b|\bPRELIMINAR\b|\bPENDIENTES?\b/i;
+// 1 dic 2026: la regex de arriba se probaba contra TODO el texto del PDF y «METODOLOGIA: ESPECTROFOTOMETRIA AUTOMATIZADA
+// En proceso» (química del mismo referto) bastaba para reabrirlo. Ahora solo cuenta en una línea de cultivo (CULTIVO,
+// HEMOCULTIVO, UROCULTIVO…, el antibiograma o el Gram/desarrollo del cultivo).
+const LINEA_CULTIVO_RE = /CULTIVO|ANTIBIOGRAMA|\bGRAM\b|DESARROLLO|AISLAMIENTO/i;
+export function textoCultivoEnProceso(texto) {
+  return String(texto || "").split(/\r?\n/).some((l) => LINEA_CULTIVO_RE.test(l) && EN_PROCESO_RE.test(l));
+}
 export const DRILL_REVISAR_TEXTOS = 2;   // reportes sin valores (solo texto o solo antígenos): por paciente y corrida, después de los cultivos
 function fechaFila(row) {
   for (const c of (row && Array.isArray(row.__cells)) ? row.__cells : []) {
@@ -52,7 +59,7 @@ export function isCultureInProcess(row, hoy = Date.now()) {
   const secs = c && Array.isArray(c.secciones) ? c.secciones : [];
   // «Antibiograma pendiente» también cuenta (EN_PROCESO_RE incluye PENDIENTE, como palabra completa).
   const enProceso = (secs.length ? secs.some((s) => s && s.resultado === "PENDIENTE") : !!(c && c.resultado === "PENDIENTE"))
-    || EN_PROCESO_RE.test(String(row.cultivo_texto));
+    || textoCultivoEnProceso(row.cultivo_texto);
   if (!enProceso) return false;
   const f = fechaFila(row);
   if (f === null) return true;
@@ -91,6 +98,31 @@ export function isPendingReport(row, looksLikeCultureReport, hoy = Date.now()) {
   return isPendingCulture(row, looksLikeCultureReport);
 }
 
+// Validación (__cells[4], «dd/mm/aaaa hh:mm») como número comparable; null si no se entiende.
+function validacionTs(row) {
+  const c = row && Array.isArray(row.__cells) ? row.__cells : [];
+  const m = /^\s*(\d{1,2})\/(\d{1,2})\/(\d{4})(?:\s+(\d{1,2}):(\d{2})(?::(\d{2}))?)?/.exec(String(c[4] || ""));
+  return m ? Date.UTC(+m[3], +m[2] - 1, +m[1], +(m[4] || 0), +(m[5] || 0), +(m[6] || 0)) : null;
+}
+// Versión SUPERADA (1 dic 2026, cama 2-049: 3 de las 4 revisiones de la corrida eran preliminares viejos). WinLab publica
+// cada validación como un renglón nuevo con la misma orden (__cells[2]) y otra hora de validación (__cells[4]); el renglón
+// preliminar nunca cambia, así que volver a abrirlo no trae nada y gasta el cupo de DRILL_REVISAR_CULTIVOS. Devuelve el
+// conjunto de índices (de `idxs`) que tienen otro renglón de la misma orden validado DESPUÉS.
+function versionesSuperadas(list, idxs) {
+  const maxPorOrden = new Map();
+  for (const i of idxs) {
+    const orden = String(((list[i] || {}).__cells || [])[2] || "").trim(), ts = validacionTs(list[i]);
+    if (!orden || ts === null) continue;
+    if (!maxPorOrden.has(orden) || ts > maxPorOrden.get(orden)) maxPorOrden.set(orden, ts);
+  }
+  const out = new Set();
+  for (const i of idxs) {
+    const orden = String(((list[i] || {}).__cells || [])[2] || "").trim(), ts = validacionTs(list[i]);
+    if (orden && ts !== null && ts < maxPorOrden.get(orden)) out.add(i);
+  }
+  return out;
+}
+
 // Devuelve los índices (sobre `rows`) a drillear, en orden: cultivos pendientes primero
 // (orden original entre ellos), luego los demás pendientes por recencia (orden original).
 //   - `max`: tope para los NO-cultivo (WL_DRILLDOWN_MAX). No finito → sin tope.
@@ -108,11 +140,14 @@ export function orderDrillCandidates(rows, targetIdxs, opts = {}) {
   const cultivos = [], otros = [], enProceso = [], textos = [];
   const revisarTextos = Number.isFinite(opts.revisarTextos) ? Math.max(0, Math.floor(opts.revisarTextos)) : DRILL_REVISAR_TEXTOS;
   const seen = new Set();
-  for (const i of Array.isArray(targetIdxs) ? targetIdxs : []) {
-    if (!Number.isInteger(i) || i < 0 || i >= list.length || seen.has(i)) continue;
+  const validos = (Array.isArray(targetIdxs) ? targetIdxs : []).filter((i) => Number.isInteger(i) && i >= 0 && i < list.length);
+  const superadas = versionesSuperadas(list, validos);
+  for (const i of validos) {
+    if (seen.has(i)) continue;
     seen.add(i);
     const row = list[i];
-    if (isCultureInProcess(row, hoy)) { enProceso.push(i); continue; }
+    // Preliminar ya reemplazado por una validación posterior de la misma orden: no se reabre (1 dic 2026).
+    if (isCultureInProcess(row, hoy)) { if (!superadas.has(i)) enProceso.push(i); continue; }
     if (isTextReportInProcess(row, hoy)) { textos.push(i); continue; }
     if (!isPendingReport(row, looksLikeCultureReport, hoy)) continue;
     if (isPendingCulture(row, looksLikeCultureReport)) cultivos.push(i);
