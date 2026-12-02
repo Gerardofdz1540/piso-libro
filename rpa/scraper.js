@@ -464,14 +464,23 @@ async function searchAndScrapeOne(page, searchUrl, paciente, deadlineTs, opts = 
 // variante, nombre de pila igual o parecido) contra un registro ya identificado por nombre; se drillean con tope de
 // WL_VARIANTE_MAX_MS (15 s por defecto, incluida la búsqueda) y se unen a la MISMA fila del paciente (__target).
 // Bitácora: solo iniciales y el costo en ms.
+// Segunda vuelta (2 dic 2026):
+//   · SOLO se dispara si el paciente NO tiene reportes del objetivo con toma en los últimos 2 días (con o sin alias):
+//     ese es el síntoma del registro partido (3-154). Con labs recientes nunca se gasta la búsqueda (los apellidos
+//     comunes con H/Z/V —HERNANDEZ, VAZQUEZ, VEGA— ya no cuestan una búsqueda extra en cada corrida).
+//   · Tope DURO: toda la búsqueda (goto, networkidle, formulario y drill) corre en carrera con WL_VARIANTE_MAX_MS
+//     (Promise.race); si se vence o falla, se devuelven los reportes ya capturados (last) sin error. La página abandonada la
+//     cierra el bucle principal al terminar el paciente. Y solo arranca si quedan ≥ WL_VARIANTE_MAX_MS + 15 s antes del
+//     deadline del paciente, para que el timeout duro por paciente nunca tire lo ya capturado.
 async function buscarVarianteApellido(page, searchUrl, paciente, last, anclas, tried, deadlineTs, opts = {}) {
   if (!WL_VARIANTE || !last || !anclas || !anclas.length) return last;
   // Sin edad en el censo, o sin fecha de nacimiento completa / sexo en el registro identificado, la regla estricta no
   // aceptaría ningún bloque: no se gasta la búsqueda.
   const a0 = anclas[0];
   if (parseCensusAge(paciente.edad) == null || !/^\d{2}\/\d{2}\/\d{4}$/.test(a0.fnac || "") || a0.fnac.startsWith("01/01/") || !a0.sexo) return last;
-  const recientes = hayReportesRecientes(last.rows, 2);
-  const ampliar = !!paciente.alias && !recientes;
+  // Con reportes del objetivo de los últimos 2 días el registro no está partido: no se busca la variante.
+  if (hayReportesRecientes(last.rows, 2)) return last;
+  const ampliar = !!paciente.alias;   // alias y sin reportes recientes (lo de arriba): variantes ampliadas
   const buscados = new Set((tried || []).map((t) => String(t).split(" + ")[0].trim()));
   let variante = null, de = null;
   for (const ap of [anclas[0].apellidos, extractApellidos(paciente.nombre)[0]]) {
@@ -480,22 +489,31 @@ async function buscarVarianteApellido(page, searchUrl, paciente, last, anclas, t
     if (variante) { de = ap; break; }
   }
   if (!variante) return last;
+  // Solo con margen: el tope de la variante + 15 s (un drill en vuelo + guardar) antes del deadline del paciente.
   const restante = deadlineTs ? deadlineTs - Date.now() : Infinity;
-  if (restante < WL_VARIANTE_MAX_MS) {
+  if (restante < WL_VARIANTE_MAX_MS + 15000) {
     console.log(`       [variante] sin presupuesto para buscar ${iniciales(variante)} (quedan ${Math.max(0, Math.round(restante))} ms)`);
     return last;
   }
   const t0 = Date.now();
   const tope = Math.min(deadlineTs || Infinity, t0 + WL_VARIANTE_MAX_MS);
-  const motivo = ampliar ? " (alias sin reportes recientes)" : "";
+  const motivo = ampliar ? " (alias sin reportes recientes)" : " (sin reportes recientes)";
   console.log(`       [variante] apellido ${iniciales(de)} → buscando también ${iniciales(variante)}` + motivo);
   tried.push(variante + " (variante)");
   last.tried = tried.slice();
   try {
-    const extra = await doSingleSearch(page, searchUrl, paciente, {
+    // Carrera con el tope (Promise.race): doSingleSearch respeta `tope` solo en el drill (goto/networkidle/formulario
+    // tienen sus propios timeouts, hasta 45 s); la carrera corta TODO a los WL_VARIANTE_MAX_MS y el catch devuelve `last`
+    // intacto. La búsqueda abandonada sigue sobre la pestaña hasta que el bucle principal la cierra.
+    let reloj = null;
+    const vencido = new Promise((_, rej) => {
+      reloj = setTimeout(() => rej(Object.assign(new Error(`búsqueda con variante: sin respuesta en ${tope - t0} ms`), { atasco: true })), Math.max(1, tope - t0));
+    });
+    const busqueda = doSingleSearch(page, searchUrl, paciente, {
       codice: null, cognome: variante, nome: null, tag: `variante="${iniciales(variante)}"`,
       requireTargetMatch: true, anclasVariante: anclas, parsedMap: opts.parsedMap || null,
     }, tope);
+    const extra = await Promise.race([busqueda, vencido]).finally(() => clearTimeout(reloj));
     const ms = Date.now() - t0;
     const nuevas = extra && !extra.noResults ? filasDelObjetivo(extra.rows) : [];
     const sig = (r) => JSON.stringify(r && (r.__cells || r));
@@ -515,7 +533,8 @@ async function buscarVarianteApellido(page, searchUrl, paciente, last, anclas, t
     console.log(`       [variante] ${iniciales(variante)}: mismo paciente (misma fecha de nacimiento, sexo y edad; nombre parecido) → +${nRep} reporte(s) en la misma fila (${ms} ms)`);
     return out;
   } catch (e) {
-    console.log(`       [variante] error (${Date.now() - t0} ms): ${(e && e.message || String(e)).split("\n")[0]}`);
+    // Tope vencido o error de WinLab: el paciente conserva lo ya capturado. La etiqueta del tope no lleva nombres.
+    console.log(`       [variante] ${e && e.atasco ? "tope vencido" : "error"} (${Date.now() - t0} ms): ${(e && e.message || String(e)).split("\n")[0]}`);
     return last;
   }
 }

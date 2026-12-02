@@ -1077,14 +1077,100 @@ assert(buildSearchCandidates(null).length === 0, "cand: null -> []");
   // bitácora con iniciales y costo en ms; también cuando el alias encontró el registro pero sin reportes.
   const src = fs.readFileSync(new URL("./scraper.js", import.meta.url), "utf8");
   const fn = src.slice(src.indexOf("async function buscarVarianteApellido"), src.indexOf("// Una sola tentativa de busqueda"));
-  assert(fn.length > 0 && (fn.match(/await doSingleSearch\(/g) || []).length === 1, "scraper variante: UNA sola búsqueda extra por paciente");
+  assert(fn.length > 0 && (fn.match(/doSingleSearch\(page/g) || []).length === 1, "scraper variante: UNA sola búsqueda extra por paciente");
   assert(/anclasVariante: anclas/.test(fn) && /requireTargetMatch: true/.test(fn) && /anclasVariante: params\.anclasVariante/.test(src), "scraper variante: la búsqueda pasa las anclas a selectTargetRows (regla estricta) y exige objetivo");
   assert(/Math\.min\(deadlineTs \|\| Infinity, t0 \+ WL_VARIANTE_MAX_MS\)/.test(fn) && /WL_VARIANTE_MAX_MS", "15000"/.test(src), "scraper variante: tope de 15 s (configurable) incluido el drill");
   assert(/filasDelObjetivo\(extra\.rows\)/.test(fn) && /out\.rows = \(out\.rows \|\| \[\]\)\.concat\(add\)/.test(fn), "scraper variante: los reportes se unen a la MISMA fila del paciente");
   assert(/\(\$\{ms\} ms\)/.test(fn) && !/\$\{variante\}|\$\{de\}|\$\{paciente\.nombre\}/.test(fn), "scraper variante: bitácora con costo en ms y sin nombres completos");
-  assert(/ampliar = !!paciente\.alias && !recientes/.test(fn), "scraper variante: con alias y sin reportes recientes se amplían las variantes (3-154)");
+  assert(/if \(hayReportesRecientes\(last\.rows, 2\)\) return last;/.test(fn) && /ampliar = !!paciente\.alias;/.test(fn), "scraper variante: solo sin reportes recientes; con alias además se amplían las variantes (3-154)");
+  assert(/await Promise\.race\(\[busqueda, vencido\]\)/.test(fn) && /restante < WL_VARIANTE_MAX_MS \+ 15000/.test(fn), "scraper variante: carrera con el tope (Promise.race) y margen de 15 s antes del deadline");
   assert((src.match(/await buscarVarianteApellido\(page, searchUrl, paciente, last, anclas/g) || []).length === 2, "scraper variante: se intenta tras encontrar al objetivo y cuando el registro identificado no trajo reportes");
   assert(/res\.variante \? "mismo paciente con el apellido capturado distinto/.test(src), "scraper variante: queda en winlab_match.detalle");
+}
+
+// ── Variante de apellido: tope DURO y disparo solo sin reportes recientes (2 dic 2026, segunda vuelta; datos ficticios) ──
+// Ejecuta el código REAL de buscarVarianteApellido (extraído de scraper.js) con un doSingleSearch simulado y el tiempo a
+// escala (tope 200 ms; el margen fijo de 15 s se simula con deadlines relativos a él). Antes del arreglo, una búsqueda que no respeta el tope (página de WinLab lenta:
+// goto/networkidle tienen sus propios timeouts) colgaba al paciente hasta el timeout duro y perdía lo ya capturado.
+{
+  const src = fs.readFileSync(new URL("./scraper.js", import.meta.url), "utf8");
+  const fnSrc = src.slice(src.indexOf("async function buscarVarianteApellido"), src.indexOf("// Una sola tentativa de busqueda"));
+  const L = await import("./lib.js");
+  const MAX = 200, MARGEN = 15000;
+  const silencio = { log() {}, error() {} };
+  const mk = (doSingleSearch) => new Function("L", "doSingleSearch", "WL_VARIANTE", "WL_VARIANTE_MAX_MS", "console",
+    "const { parseCensusAge, hayReportesRecientes, variantesApellidos, apellidosEquivalentes, extractApellidos, iniciales, filasDelObjetivo } = L;\n"
+    + fnSrc + "\nreturn buscarVarianteApellido;")(L, doSingleSearch, 1, MAX, silencio);
+  const dmyHace = (n) => { const d = new Date(); d.setDate(d.getDate() - n); return `${String(d.getDate()).padStart(2, "0")}/${String(d.getMonth() + 1).padStart(2, "0")}/${d.getFullYear()}`; };
+  const repo = (orden, toma) => ({ __cells: ["", "", orden, toma + " 08:00", toma + " 09:00", "CG"], __hasLink: true, __target: true });
+  const pacV = { nombre: "MARIA SOLEDAD VILLARREAL VENTURA", edad: "86" };
+  const anclaV = [{ apellidos: "VILLARREAL VENTURA", nombrePila: "MARIA SOLEDAD", sexo: "F", fnac: "14/03/1940" }];
+  const pacH = { nombre: "JUAN HERNANDEZ VAZQUEZ", edad: "70" };
+  const anclaH = [{ apellidos: "HERNANDEZ VAZQUEZ", nombrePila: "JUAN", sexo: "M", fnac: "05/06/1956" }];
+  const viejo = () => ({ rows: [repo("9000001", dmyHace(10))], noResults: false });
+  const reciente = () => ({ rows: [repo("9000002", dmyHace(0))], noResults: false });
+  // Contador de llamadas y búsquedas simuladas.
+  const contar = (impl) => { const f = (...a) => { f.n++; f.args = a; return impl(...a); }; f.n = 0; return f; };
+  const nunca = () => new Promise(() => {});                                  // WinLab colgado: ni goto responde
+  const lenta = () => new Promise((r) => setTimeout(() => r({ rows: [], noResults: true }), 35 * MAX));
+  const carrera = (p, ms) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error("timeout duro del paciente")), ms))]);
+
+  // T1: búsqueda colgada → a los ~MAX ms devuelve lo ya capturado, sin error y antes del timeout duro del paciente.
+  for (const [nom, impl] of [["colgada", nunca], ["lenta (35× el tope)", lenta]]) {
+    const s1 = contar(impl), last = viejo(), t0 = Date.now();
+    const r = await carrera(mk(s1)({}, "", pacV, last, anclaV, ["VILLARREAL VENTURA + MARIA SOLEDAD"], Date.now() + MARGEN + 20 * MAX, {}), 5 * MAX).then((x) => x, (e) => e);
+    const ms = Date.now() - t0;
+    assert(s1.n === 1 && !(r instanceof Error) && r === last && r.rows.length === 1 && ms < 3 * MAX,
+      `variante tope DURO: búsqueda ${nom} → devuelve los reportes ya capturados a los ~${MAX} ms (tardó ${ms} ms${r instanceof Error ? "; " + r.message : ""})`);
+  }
+  // T2: la búsqueda que falla devuelve lo capturado sin error.
+  {
+    const s2 = contar(() => Promise.reject(new Error("Navigation failed")));
+    const last = viejo();
+    const r = await mk(s2)({}, "", pacV, last, anclaV, [], Date.now() + MARGEN + 20 * MAX, {}).then((x) => x, (e) => e);
+    assert(s2.n === 1 && r === last && r.rows.length === 1, "variante: un error de WinLab devuelve lo ya capturado (sin error)");
+  }
+  // T3: margen. Con restante < tope + margen no arranca; con restante suficiente sí.
+  {
+    const s3 = contar(nunca);
+    const last = viejo();
+    const r = await carrera(mk(s3)({}, "", pacV, last, anclaV, [], Date.now() + MAX + MARGEN / 2, {}), 5 * MAX).then((x) => x, (e) => e);
+    assert(s3.n === 0 && r === last, "variante: sin margen (restante < WL_VARIANTE_MAX_MS + 15 s) no se arranca la búsqueda");
+    const s3b = contar(() => Promise.resolve({ rows: [], noResults: true }));
+    await mk(s3b)({}, "", pacV, viejo(), anclaV, [], Date.now() + MAX + 2 * MARGEN, {});
+    assert(s3b.n === 1 && s3b.args[4] <= Date.now() + MAX, "variante: con margen suficiente se busca, con soft-deadline = tope");
+  }
+  // T4: disparo SOLO sin reportes recientes del objetivo (con o sin alias).
+  {
+    const casos = [
+      ["VILLARREAL con labs de hoy, sin alias", pacV, anclaV, reciente(), 0],
+      ["VILLARREAL con labs de hoy, con alias", { ...pacV, alias: "VILLARREAL VENTURA, MARIA SOLEDAD" }, anclaV, reciente(), 0],
+      ["HERNANDEZ VAZQUEZ (H/Z) con labs de hoy", pacH, anclaH, reciente(), 0],
+      ["HERNANDEZ VAZQUEZ con labs de ayer", pacH, anclaH, { rows: [repo("9000003", dmyHace(1))], noResults: false }, 0],
+      ["VILLARREAL solo con labs de hace 10 d (registro partido)", pacV, anclaV, viejo(), 1],
+      ["VILLARREAL identificado sin reportes", pacV, anclaV, { rows: [], noResults: true }, 1],
+      ["HERNANDEZ VAZQUEZ solo con labs de hace 10 d", pacH, anclaH, viejo(), 1],
+    ];
+    for (const [nom, pac, an, last, esperado] of casos) {
+      const s4 = contar(() => Promise.resolve({ rows: [], noResults: true }));
+      await mk(s4)({}, "", pac, last, an, [], Date.now() + MARGEN + 20 * MAX, {});
+      assert(s4.n === esperado, `variante disparo: ${nom} → ${esperado ? "UNA búsqueda" : "sin búsqueda"} (hizo ${s4.n})`);
+    }
+    // Varias corridas de un censo con apellidos comunes (H/Z/V) y labs recientes: cero búsquedas extra.
+    const comunes = ["HERNANDEZ LOPEZ", "VAZQUEZ PEREZ", "VEGA RAMIREZ", "GONZALEZ HERRERA", "HUERTA VALDEZ", "ZAVALA SOSA"];
+    const s5 = contar(() => Promise.resolve({ rows: [], noResults: true }));
+    for (let corrida = 0; corrida < 3; corrida++) for (const ap of comunes)
+      await mk(s5)({}, "", { nombre: "PEDRO " + ap, edad: "70" }, reciente(), [{ apellidos: ap, nombrePila: "PEDRO", sexo: "M", fnac: "05/06/1956" }], [], Date.now() + MARGEN + 20 * MAX, {});
+    assert(s5.n === 0, `variante: 3 corridas × ${comunes.length} apellidos comunes con H/Z/V y labs recientes → 0 búsquedas extra (hizo ${s5.n})`);
+  }
+  // T5: dentro del tope, los reportes del registro con la variante se unen a la misma fila.
+  {
+    const nuevo = repo("9000009", dmyHace(1));
+    const s6 = contar(() => Promise.resolve({ rows: [nuevo], noResults: false, reusedValores: 0 }));
+    const last = viejo();
+    const r = await mk(s6)({}, "", pacV, last, anclaV, [], Date.now() + MARGEN + 20 * MAX, {});
+    assert(r.rows.length === 2 && r.rows[1] === nuevo && r.variante && r.variante.reportes === 1, "variante: dentro del tope, +1 reporte en la misma fila");
+  }
 }
 
 console.log(`\n${pass} pass · ${fail} fail`);
