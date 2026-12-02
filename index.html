@@ -9558,10 +9558,16 @@ function plExportBackup() {
     // «0 mg/dL 40.0 - 70.0» → la tarjeta decía «Cultivo LCR POSITIVO a 0 mg/dL 40.0 - 70.0» en un LCR NEGATIVO A 5 DÍAS.
     // Las filas viejas de winlab_labs siguen trayendo ese cultivo: un nombre que empieza con número, que trae una unidad
     // (mg/dL, U/L, mmol/L, células, %…) o un rango de referencia («15.0 - 45.0», «<200») NUNCA es un germen.
-    var _WL_GERM_FALSO_RX = /^[\s<>≤≥=*+\-.,]*\d|\d\s*(?:mg|g|mmol|meq|mosm|u|ui|ml|dl|l|µl|μl|%|c[eé]l)\b|\b(?:mg|g|mmol|meq|u|ui|ng|pg|µg|μg)\s*\/\s*(?:dl|l|ml|µl|μl)\b|\d+(?:[.,]\d+)?\s*-\s*\d+(?:[.,]\d+)?|[<>≤≥]\s*\d|\b10\s*(?:\^|³)|\bC[EÉ]LULAS\b|^\s*%/i;
+    // Regla (revisión 2 dic 2026): es falso solo si, al quitar números, unidades, UFC y nombres de analitos, NO queda
+    // ninguna palabra que pueda ser un organismo. Así «Kluyvera ascorbata > 100 000 UFC/mL» (género fuera de la lista
+    // del parser, con la cuenta en la misma línea) o «Células levaduriformes» siguen siendo gérmenes.
+    var _WL_GERM_NO_ORG = new Set(("MMOL MEQ MOSM MCL MCG UFC CEL CELS CELULA CELULAS CAMPO POR LOS DIAS DIA HORAS "
+      + "GLUCOSA PROTEINA PROTEINAS LEUCOCITOS ERITROCITOS HEMATIES CRISTALES DHL LDH ADA AMILASA LIPASA ALBUMINA "
+      + "CLORO CLORURO SODIO POTASIO DENSIDAD ASPECTO COLOR PMN POLIMORFONUCLEARES MONONUCLEARES LINFOCITOS NEUTROFILOS "
+      + "CUENTA RECUENTO CELULAR TOTAL TOTALES LIQUIDO CEFALORRAQUIDEO NEGATIVO POSITIVO REFERENCIA VALOR").split(" "));
     function _wlGermenFalso(nombre) {
-      var n = String(nombre == null ? "" : nombre).trim();
-      return !n || _WL_GERM_FALSO_RX.test(n);
+      var U = String(nombre == null ? "" : nombre).toUpperCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+      return !U.replace(/[^A-Z]+/g, " ").split(" ").some(function (w) { return w.length >= 3 && !_WL_GERM_NO_ORG.has(w); });
     }
     // Una sección que quedó «POSITIVO» solo por gérmenes falsos y sin antibiograma se vuelve a leer del texto del PDF:
     // «NEGATIVO A n DIAS» / «sin desarrollo» del CULTIVO → negativo; «CULTIVO POSITIVO» → positivo sin germen; si el
@@ -9593,6 +9599,9 @@ function plExportBackup() {
         var s = Object.assign({}, s0, { germenes: gOk });
         var conAb = (Array.isArray(s.antibiograma) && s.antibiograma.length) || gOk.some(function (g) { return Array.isArray(g.antibiograma) && g.antibiograma.length; });
         if (s.resultado === "POSITIVO" && !gOk.length && !conAb) {
+          // El texto del PDF es de TODO el reporte: solo se relee si hay UNA sección. Con varias, el «NEGATIVO A n DÍAS»
+          // podría ser de otra sección; entonces queda POSITIVO sin germen legible (nunca se vuelve negativo).
+          if (secs0.length > 1) { s.detalle = "positivo (germen en el reporte)"; secs.push(s); return; }
           var r = _cultReleerSinGermen(texto);
           if (!r) return;   // citoquímico de un líquido sin cultivo: no es un cultivo
           s.resultado = r.resultado; s.detalle = r.detalle;

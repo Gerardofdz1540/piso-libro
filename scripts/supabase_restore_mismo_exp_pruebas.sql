@@ -54,7 +54,7 @@ end $$;
 
 do $t$
 declare
-  nueva boolean := position('-- 2 dic 2026 (mismo exp)' in pg_get_functiondef('public.restore_note_from_archive(uuid)'::regprocedure)) > 0;
+  nueva boolean := position('-- v2 2 dic 2026 (solo un apellido)' in pg_get_functiondef('public.restore_note_from_archive(uuid)'::regprocedure)) > 0;
   aid uuid; aid2 uuid; pid uuid; s uuid; ok boolean; n int := 0;
 begin
   raise notice 'regla «mismo exp» aplicada: %', nueva;
@@ -67,17 +67,17 @@ begin
   raise notice '(a) caso real (otro apellido, hace 2 s, misma cama y exp): restauró=%', ok;
 
   -- (a2) igual, con espacios alrededor de exp y cama, y archivada hace 14 min
-  aid := pg_temp.t_archivar(' T-0011 ', '9-911 ', 'LOPEZ RUIZ JUAN', 'sheet-sync', '14 minutes');
-  pid := pg_temp.t_ingresar('T-0011', ' 9-911', 'LOPEZ DIAZ JUAN');
+  aid := pg_temp.t_archivar(' T-0011 ', '9-911 ', 'LOPEZ HERNANDES JUAN', 'sheet-sync', '14 minutes');
+  pid := pg_temp.t_ingresar('T-0011', ' 9-911', 'LOPEZ HERNANDEZ JUAN');
   ok := pg_temp.t_restauro(pid, aid);
   assert ok = nueva, format('(a2) btrim/14 min: restauró=%s, esperado=%s', ok, nueva); n := n + 1;
   raise notice '(a2) exp/cama con espacios, hace 14 min: restauró=%', ok;
 
   -- (a3) además la app guardó su copia del mismo paciente 1 s DESPUÉS (patrón visto el 30 oct): se usa la de sheet-sync
   s := gen_random_uuid();
-  aid := pg_temp.t_archivar('T-0012', '9-912', 'SOTO MENA LUIS', 'sheet-sync', '3 seconds', s);
-  aid2 := pg_temp.t_archivar('T-0012', '9-912', 'SOTO MENA LUIS', 'Diego', '2 seconds', s);
-  pid := pg_temp.t_ingresar('T-0012', '9-912', 'SOTO MERA LUIS');
+  aid := pg_temp.t_archivar('T-0012', '9-912', 'SOTO MENDES LUIS', 'sheet-sync', '3 seconds', s);
+  aid2 := pg_temp.t_archivar('T-0012', '9-912', 'SOTO MENDES LUIS', 'Diego', '2 seconds', s);
+  pid := pg_temp.t_ingresar('T-0012', '9-912', 'SOTO MENDEZ LUIS');
   ok := pg_temp.t_restauro(pid, aid);
   assert ok = nueva, format('(a3) con copia de la app: restauró=%s, esperado=%s', ok, nueva); n := n + 1;
   assert (select note_data->>'_restaurado_a' from public.archive where id = aid2) is null, '(a3) la copia de la app no debe marcarse';
@@ -200,10 +200,55 @@ begin
   ok := pg_temp.t_restauro(pid, aid); assert not ok, '(g7) a medio escribir'; n := n + 1;
   raise notice '(g7) nombre a medio escribir: restauró=%', ok;
   -- g8: nombre compuesto con apellido corregido (3 de 4, como la 3-174 real) → sí con la regla
-  aid := pg_temp.t_archivar('T-0039', '9-939', 'VILLA REAL MARIA SOCORRO', 'sheet-sync', '2 seconds');
-  pid := pg_temp.t_ingresar('T-0039', '9-939', 'VILLA RUIZ MARIA SOCORRO');
+  aid := pg_temp.t_archivar('T-0039', '9-939', 'ANA LUISA RODRIGUEZ PAZ', 'sheet-sync', '2 seconds');
+  pid := pg_temp.t_ingresar('T-0039', '9-939', 'ANA LUISA DOMINGUEZ PAZ');
   ok := pg_temp.t_restauro(pid, aid); assert ok = nueva, format('(g8) 3 de 4: restauró=%s, esperado=%s', ok, nueva); n := n + 1;
-  raise notice '(g8) 3 de 4 palabras, misma edad e ingreso: restauró=%', ok;
+  raise notice '(g8) nombre-apellidos, 3.ª de 4 palabras corregida (como la 3-174): restauró=%', ok;
+
+  -- (h) v2 (revisión 2 dic 2026): solo puede cambiar UN apellido; los nombres de pila iguales
+  aid := pg_temp.t_archivar('T-0041', '9-941', 'GARCIA GARCIA MARTA', 'sheet-sync', '2 seconds');
+  pid := pg_temp.t_ingresar('T-0041', '9-941', 'GARCIA LOPEZ JORGE');
+  ok := pg_temp.t_restauro(pid, aid); assert not ok, '(h1) apellido repetido + otro nombre'; n := n + 1;
+  raise notice '(h1) GARCIA GARCIA MARTA → GARCIA LOPEZ JORGE: restauró=%', ok;
+  aid := pg_temp.t_archivar('T-0042', '9-942', 'LOPEZ ANA', 'sheet-sync', '2 seconds');
+  pid := pg_temp.t_ingresar('T-0042', '9-942', 'LOPEZ JUAN');
+  ok := pg_temp.t_restauro(pid, aid); assert not ok, '(h2) dos palabras'; n := n + 1;
+  raise notice '(h2) LOPEZ ANA → LOPEZ JUAN: restauró=%', ok;
+  aid := pg_temp.t_archivar('T-0043', '9-943', 'HERNANDEZ GARCIA ANA', 'sheet-sync', '2 seconds');
+  pid := pg_temp.t_ingresar('T-0043', '9-943', 'HERNANDEZ GARCIA JUAN');
+  ok := pg_temp.t_restauro(pid, aid); assert not ok, '(h3) hermanos'; n := n + 1;
+  raise notice '(h3) hermanos (mismos apellidos, otro nombre): restauró=%', ok;
+  aid := pg_temp.t_archivar('T-0044', '9-944', 'HERRERA SOLIS MARTA ELENA', 'sheet-sync', '2 seconds');
+  pid := pg_temp.t_ingresar('T-0044', '9-944', 'HERRERA SOLIS JORGE LUIS');
+  ok := pg_temp.t_restauro(pid, aid); assert not ok, '(h4) dos nombres de pila distintos'; n := n + 1;
+  raise notice '(h4) HERRERA SOLIS MARTA ELENA → HERRERA SOLIS JORGE LUIS: restauró=%', ok;
+  aid := pg_temp.t_archivar('T-0045', '9-945', 'RUIZ SOTO JOSE LUIS', 'sheet-sync', '2 seconds');
+  pid := pg_temp.t_ingresar('T-0045', '9-945', 'RUIZ SOTO JUAN LUIS');
+  ok := pg_temp.t_restauro(pid, aid); assert not ok, '(h5) primer nombre distinto'; n := n + 1;
+  raise notice '(h5) JOSE LUIS → JUAN LUIS (nombre de pila): restauró=%', ok;
+  aid := pg_temp.t_archivar('T-0046', '9-946', 'GARCIA GARCIA MARTA', 'sheet-sync', '2 seconds');
+  pid := pg_temp.t_ingresar('T-0046', '9-946', 'GARCIA LOPEZ MARTA');
+  ok := pg_temp.t_restauro(pid, aid); assert ok, '(h6) segundo apellido corregido (ya lo cubre pl_same_person)'; n := n + 1;
+  raise notice '(h6) GARCIA GARCIA MARTA → GARCIA LOPEZ MARTA: restauró=%', ok;
+  aid := pg_temp.t_archivar('T-0047', '9-947', 'PERES RODRIGUEZ ANA', 'sheet-sync', '2 seconds');
+  pid := pg_temp.t_ingresar('T-0047', '9-947', 'PEREZ RODRIGUEZ ANA');
+  ok := pg_temp.t_restauro(pid, aid); assert not ok, '(h7) palabra de la orilla (no se sabe si es nombre de pila)'; n := n + 1;
+  raise notice '(h7) PERES → PEREZ en la orilla: no se restaura (seguro; queda en la papelera): restauró=%', ok;
+  aid := pg_temp.t_archivar('T-0048', '9-948', 'PEREZ RODRIGUEZ ANA', 'sheet-sync', '2 seconds');
+  pid := pg_temp.t_ingresar('T-0048', '9-948', 'PERES RODRIGUES ANA');
+  ok := pg_temp.t_restauro(pid, aid); assert not ok, '(h8) los dos apellidos cambian'; n := n + 1;
+  raise notice '(h8) los dos apellidos cambian: restauró=%', ok;
+  aid := pg_temp.t_archivar('T-0049', '9-949', 'GARCIA LOPEZ MARIA', 'sheet-sync', '2 seconds');
+  pid := pg_temp.t_ingresar('T-0049', '9-949', 'GARCIA LOPEZ MARTA');
+  ok := pg_temp.t_restauro(pid, aid); assert not ok, '(h9) hermanas MARIA/MARTA'; n := n + 1;
+  raise notice '(h9) hermanas (MARIA → MARTA, orilla): restauró=%', ok;
+  aid := pg_temp.t_archivar('T-0050', '9-950', 'PEREZ RODRIGUEZ ANA', 'sheet-sync', '2 seconds');
+  pid := pg_temp.t_ingresar('T-0050', '9-950', 'PEREZ ANA RODRIGUEZ');
+  ok := pg_temp.t_restauro(pid, aid); assert ok, '(h10) mismas palabras en otro orden (ya lo cubre pl_same_person)'; n := n + 1;
+  aid := pg_temp.t_archivar('T-0051', '9-951', 'PEREZ RUIZ ANA', 'sheet-sync', '2 seconds');
+  pid := pg_temp.t_ingresar('T-0051', '9-951', 'PEREZ DIAZ ANA');
+  ok := pg_temp.t_restauro(pid, aid); assert not ok, '(h11) apellido por otro que no se parece'; n := n + 1;
+  raise notice '(h11) RUIZ → DIAZ (no se parecen): restauró=%', ok;
 
   -- (e) lo que YA restauraba sigue igual
   -- e1: mismo nombre, archivada por una persona hace 3 días, otra cama
