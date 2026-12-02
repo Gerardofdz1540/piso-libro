@@ -12,6 +12,7 @@ import {
   normNameTokens, expandNomeAbbrev,
   isGarbageCell, looksLikeReportLinkRow, patientHeaderMatchKind,
   conTope, esNavegacionPasajera, esNavegadorCaido, iniciales, expOculto, sanearLog, instalarLogSeguro, parseObjetivo, firmaFilaLabs, nombresPilaParecidos,
+  apellidosCompuestos, variantesApellidos, varianteApellidoProbable, apellidosEquivalentes, mismoPacienteVariante, filasDelObjetivo, hayReportesRecientes,
 } from "./lib.js";
 import fs from "node:fs";
 
@@ -977,6 +978,212 @@ assert(buildSearchCandidates(null).length === 0, "cand: null -> []");
     "nombre distinto: gemelas del mismo sexo con otro nombre de pila (MARIA JOSE/MARIA FERNANDA, ANA SOFIA/ANA LUISA) → NO");
   const src = fs.readFileSync(new URL("./scraper.js", import.meta.url), "utf8");
   assert(/mismo paciente, nombre distinto en WinLab: \$\{iniciales\(r\.hdrName\)\}/.test(src) && /sel\.nombreDistinto/.test(src), "nombre distinto: la bitácora lo registra con iniciales");
+}
+
+// ── Paterno compuesto y variantes de captura del apellido (2 dic 2026, camas 3-164 y 3-154; datos ficticios) ──
+{
+  // 3-164: «NOMBRE NOMBRE MONTES DE OCA MATERNO». La primaria lee «DE OCA RUIZ»; debe existir «MONTES DE OCA RUIZ» + nombre
+  // justo después (retry: exige que el encabezado identifique al objetivo) y el paterno compuesto solo + nombre.
+  const c = buildSearchCandidates("PABLO ESTEBAN MONTES DE OCA RUIZ");
+  assert(c[0].cognome === "DE OCA RUIZ" && !c[0].nome, "compuesto: la primaria no cambia (sin regresión)");
+  assert(c[1].cognome === "MONTES DE OCA RUIZ" && c[1].nome === "PABLO" && c[1].tag === "paterno compuesto + nombre", "compuesto: «MONTES DE OCA RUIZ» + nombre es el 2.º candidato");
+  assert(c.some((x) => x.cognome === "MONTES DE OCA" && x.nome === "PABLO" && x.tag === "paterno compuesto solo + nombre"), "compuesto: paterno compuesto solo + nombre");
+  assert(c.length <= 7 && c[c.length - 1].tag === "materno-solo + nombre", "compuesto: cabe en los 7 intentos y materno-solo sigue al final");
+  assert(patientHeaderMatches("MONTES DE OCA RUIZ PABLO ESTEBAN", "PABLO ESTEBAN MONTES DE OCA RUIZ"), "compuesto: el encabezado de WinLab identifica al objetivo");
+  // Otras formas: PONCE DE LEON, DIAZ DE LA ROSA, SAN JUAN, SANTA ANA; con nombre abreviado; DE JESUS como nombre no cuenta.
+  const tiene = (n, cog, nome) => buildSearchCandidates(n).some((x) => x.cognome === cog && x.nome === nome);
+  assert(tiene("LUIS PONCE DE LEON SOTO", "PONCE DE LEON SOTO", "LUIS"), "compuesto: PONCE DE LEON");
+  assert(tiene("ANA DIAZ DE LA ROSA VEGA", "DIAZ DE LA ROSA VEGA", "ANA"), "compuesto: DIAZ DE LA ROSA (DE + artículo)");
+  assert(tiene("PEDRO SAN JUAN LOPEZ", "SAN JUAN LOPEZ", "PEDRO"), "compuesto: SAN JUAN");
+  assert(tiene("ROSA SANTA ANA LUNA", "SANTA ANA LUNA", "ROSA"), "compuesto: SANTA ANA");
+  assert(tiene("MA. ELENA MONTES DE OCA RUIZ", "MONTES DE OCA RUIZ", "MARIA ELENA"), "compuesto: con nombre abreviado (MA. → MARIA) el nombre son las 2 primeras palabras");
+  assert(tiene("JOSE DE JESUS MONTES DE OCA RUIZ", "MONTES DE OCA RUIZ", "JOSE") && !tiene("JOSE DE JESUS MONTES DE OCA RUIZ", "JOSE DE JESUS MONTES DE OCA RUIZ", null)
+    && !buildSearchCandidates("JOSE DE JESUS MONTES DE OCA RUIZ").some((x) => x.cognome.startsWith("JOSE DE JESUS")), "compuesto: «DE JESUS» del nombre de pila no se toma como apellido");
+  assert(deepEq(apellidosCompuestos("MARIA GARCIA DE LA TORRE"), []), "compuesto: materno con partícula al final (GARCIA DE LA TORRE) no genera lectura extra");
+  assert(deepEq(apellidosCompuestos("JUAN DE LOS SANTOS PEREZ"), []) && buildSearchCandidates("JUAN DE LOS SANTOS PEREZ")[0].cognome === "DE LOS SANTOS PEREZ", "compuesto: partícula al inicio del paterno (DE LOS SANTOS) ya la resuelve la primaria");
+  assert(buildSearchCandidates("ANA DEL VALLE RUIZ")[0].cognome === "DEL VALLE RUIZ" && buildSearchCandidates("JUAN DE LA ROSA PEREZ")[0].cognome === "DE LA ROSA PEREZ", "compuesto: DEL VALLE / DE LA ROSA como paterno, primaria intacta");
+  assert(deepEq(buildSearchCandidates("AGUSTIN JAIME MENDOZA GONZALEZ").map((x) => x.tag).filter((t) => /compuesto/.test(t)), []), "compuesto: nombre sin partículas no gana candidatos");
+  // Alias con coma: los candidatos del alias van primero y los del censo (con el compuesto) después.
+  const ca = buildSearchCandidatesWithAlias("PABLO ESTEBAN MONTES DE OCA RUIZ", "MONTES DE OCA RUIZ, PABLO ESTEBAN");
+  assert(ca[0].alias && ca[0].cognome === "MONTES DE OCA RUIZ" && ca[0].nome === "PABLO ESTEBAN", "compuesto: alias «APELLIDOS, NOMBRE» sigue mandando");
+}
+{
+  // Variantes de captura: la más probable primero; un apellido sin RR/LL/Z interna/V/Y/H/Ñ no dispara búsqueda extra.
+  assert(varianteApellidoProbable("VILLARREAL VENTURA") === "VILLAREAL VENTURA", "variante: VILLARREAL → VILLAREAL (RR→R) es la más probable");
+  const v = variantesApellidos("VILLARREAL VENTURA");
+  assert(v.includes("VILARREAL VENTURA") && v.includes("VILLARREAL BENTURA") && v.includes("VIYARREAL VENTURA"), "variante: LL→L, V→B, LL→Y");
+  assert(variantesApellidos("VAZQUEZ HUERTA").includes("VASQUEZ HUERTA") && variantesApellidos("VAZQUEZ HUERTA").includes("VAZQUEZ UERTA"), "variante: Z interna→S y H inicial muda");
+  assert(variantesApellidos("PEÑA MAYA").includes("PENA MAYA") && variantesApellidos("PEÑA MAYA").includes("PEÑA MALLA"), "variante: Ñ→N y Y→LL entre vocales");
+  assert(deepEq(variantesApellidos("PEREZ LOPEZ"), []) && deepEq(variantesApellidos("GOMEZ DIAZ"), []), "variante: -EZ/-AZ final (medio censo) no dispara búsqueda extra");
+  const amp = variantesApellidos("PEREZ LOPEZ", { ampliar: true });
+  assert(amp.includes("PERES LOPEZ") && amp.includes("PERREZ LOPEZ"), "variante: con «ampliar» (alias sin reportes recientes) Z final→S y R→RR entre vocales");
+  assert(variantesApellidos("MORA DE LA ROSA").every((x) => /DE LA/.test(x)), "variante: las partículas no se tocan");
+  // Equivalencia de apellidos (en orden, palabra por palabra).
+  assert(apellidosEquivalentes("VILLAREAL VENTURA", "VILLARREAL VENTURA") && apellidosEquivalentes("BASQUEZ", "VAZQUEZ") && apellidosEquivalentes("ERRERA LUNA", "HERRERA LUNA")
+    && apellidosEquivalentes("CEBALLOS", "CEBAYOS") && apellidosEquivalentes("NUNEZ", "NUÑEZ") && apellidosEquivalentes("MUÑÓZ", "MUÑOZ"), "equivalentes: RR/R, Z/S+V/B, H muda, LL/Y, Ñ/N, acentos");
+  assert(!apellidosEquivalentes("VENTURA VILLARREAL", "VILLARREAL VENTURA") && !apellidosEquivalentes("VILLARREAL VENEGAS", "VILLARREAL VENTURA")
+    && !apellidosEquivalentes("VILLARREAL", "VILLARREAL VENTURA") && !apellidosEquivalentes("", ""), "equivalentes: otro orden, otro apellido o falta uno → NO");
+}
+{
+  // Regla ESTRICTA de identidad para los bloques de la búsqueda con variante.
+  const TODAY = new Date(2026, 11, 2);   // 2 dic 2026
+  const ancla = { apellidos: "VILLARREAL VENTURA", nombrePila: "MARIA SOLEDAD", sexo: "F", fnac: "14/03/1940" };
+  const ok = { apellidos: "VILLAREAL VENTURA", nombrePila: "MARIA SOLEDAD", sexo: "F", fnac: "14/03/1940" };
+  const o = { today: TODAY };
+  assert(mismoPacienteVariante(ok, ancla, 86, o) === true, "estricta: misma FNAC, sexo, edad, nombre y apellido con otra captura → sí");
+  assert(mismoPacienteVariante({ ...ok, nombrePila: "MA. SOLEDAD" }, ancla, 86, o) === true, "estricta: MA. = MARIA (nombre igual)");
+  assert(mismoPacienteVariante({ ...ok, nombrePila: "SOLEDA" }, ancla, 86, o) === true, "estricta: nombre parecido (nombresPilaParecidos) → sí");
+  assert(mismoPacienteVariante({ ...ok, fnac: "14/03/1941" }, ancla, 86, o) === false, "estricta: otra FNAC (aunque sea solo el año) → NO");
+  assert(mismoPacienteVariante({ ...ok, fnac: "01/01/1940" }, { ...ancla, fnac: "01/01/1940" }, 86, o) === false, "estricta: FNAC comodín 01/01 → NO");
+  assert(mismoPacienteVariante({ ...ok, sexo: "M" }, ancla, 86, o) === false && mismoPacienteVariante({ ...ok, sexo: "" }, ancla, 86, o) === false, "estricta: otro sexo o sin sexo → NO");
+  assert(mismoPacienteVariante(ok, ancla, null, o) === false && mismoPacienteVariante(ok, ancla, 60, o) === false, "estricta: sin edad en el censo o edad incompatible → NO");
+  assert(mismoPacienteVariante({ ...ok, nombrePila: "MARIA FERNANDA" }, ancla, 86, o) === false && mismoPacienteVariante({ ...ok, nombrePila: "ROSA" }, ancla, 86, o) === false, "estricta: otro nombre de pila (gemela) → NO");
+  assert(mismoPacienteVariante({ ...ok, apellidos: "VILLARREAL VENEGAS" }, ancla, 86, o) === false && mismoPacienteVariante({ ...ok, apellidos: "VENTURA VILLARREAL" }, ancla, 86, o) === false, "estricta: otro apellido o apellidos invertidos → NO");
+  // Generico idéntico (MARIA/MARIA) sí cuenta como «igual» aunque nombresPilaParecidos lo rechace.
+  assert(mismoPacienteVariante({ ...ok, nombrePila: "MARIA" }, { ...ancla, nombrePila: "MARIA" }, 86, o) === true && nombresPilaParecidos("MARIA", "MARIA") === false, "estricta: nombre genérico idéntico → sí");
+}
+{
+  // selectTargetRows: (1) devuelve las anclas del bloque aceptado por nombre; (2) con anclasVariante solo entra la regla estricta.
+  const TODAY = new Date(2026, 11, 2);
+  const hdr = (ap, no, sexo, fnac) => ({ __cells: ["", "", "", ap, no, sexo, fnac], __hasLink: false });
+  const rep = (orden, toma) => ({ __cells: ["", "", orden, toma, toma, "CIRUGIA GENERAL"], __hasLink: true });
+  const pac = { nombre: "MARIA SOLEDAD VILLARREAL VENTURA", edad: "86", alias: "VILLARREAL VENTURA" };
+  const principal = selectTargetRows([hdr("VILLARREAL VENTURA", "MARIA SOLEDAD", "FEMENINO", "14/03/1940"), rep("9200000001", "19/11/2026 08:00")], pac, { today: TODAY });
+  assert(deepEq(principal.targetIdxs, [1]) && principal.anclas.length === 1 && principal.anclas[0].fnac === "14/03/1940" && principal.anclas[0].sexo === "F"
+    && principal.anclas[0].apellidos === "VILLARREAL VENTURA", "anclas: identidad del bloque aceptado por nombre (apellidos, sexo, FNAC)");
+  // Lista de la búsqueda «VILLAREAL VENTURA»: el mismo paciente (labs del 27 y 30/11), un homónimo de apellido con otra FNAC y
+  // otro con la misma FNAC pero otro nombre de pila (gemela).
+  const lista = [hdr("VILLAREAL VENTURA", "MARIA SOLEDAD", "FEMENINO", "14/03/1940"), rep("9200000002", "30/11/2026 07:10"), rep("9200000003", "27/11/2026 07:05"),
+    hdr("VILLAREAL VENTURA", "MARIA SOLEDAD", "FEMENINO", "02/06/1975"), rep("9200000004", "29/11/2026 09:00"),
+    hdr("VILLAREAL VENTURA", "ROSA ELENA", "FEMENINO", "14/03/1940"), rep("9200000005", "28/11/2026 09:00")];
+  // Si la lista de la variante solo trae a un homónimo con el mismo nombre (otra FNAC), la regla normal lo aceptaría (registro
+  // único: el nombre manda, #434); la estricta no.
+  const soloHomonimo = [lista[3], lista[4]];
+  assert(deepEq(selectTargetRows(soloHomonimo, pac, { today: TODAY }).targetIdxs, [1]) && deepEq(selectTargetRows(soloHomonimo, pac, { today: TODAY, anclasVariante: principal.anclas }).targetIdxs, []),
+    "variante: un homónimo de nombre con otra FNAC (que la regla normal tomaría por registro único) NO entra con la regla estricta");
+  const v = selectTargetRows(lista, pac, { today: TODAY, anclasVariante: principal.anclas });
+  assert(deepEq(v.targetIdxs, [1, 2]), "variante: con anclasVariante solo entran los reportes del mismo paciente (" + JSON.stringify(v.targetIdxs) + ")");
+  assert(v.variante.length === 1 && v.variante[0].reportes === 2 && v.anclas.length === 0 && v.nombreDistinto.length === 0, "variante: queda registrado (bloque, reportes) y no encadena anclas");
+  assert(deepEq(selectTargetRows(lista, { ...pac, edad: "" }, { today: TODAY, anclasVariante: principal.anclas }).targetIdxs, []), "variante: sin edad en el censo no entra nada");
+  // Filas que se unen a la fila del paciente: encabezado + reportes __target, sin homónimos.
+  const marcadas = lista.map((r, i) => (v.targetIdxs.includes(i) ? { ...r, __target: true } : r));
+  const f = filasDelObjetivo(marcadas);
+  assert(f.length === 3 && f[0] === marcadas[0] && f[1].__target && f[2].__target, "filasDelObjetivo: encabezado del bloque + sus reportes __target, sin los homónimos");
+  assert(hayReportesRecientes(f, 2, TODAY) === true && hayReportesRecientes([{ ...rep("1", "19/11/2026 08:00"), __target: true }], 2, TODAY) === false
+    && hayReportesRecientes([rep("1", "01/12/2026 08:00")], 2, TODAY) === false, "hayReportesRecientes: solo reportes __target de los últimos 2 días");
+}
+{
+  // Integración en scraper.js (sin navegador): una sola búsqueda extra, con tope de tiempo, regla estricta, misma fila,
+  // bitácora con iniciales y costo en ms; también cuando el alias encontró el registro pero sin reportes.
+  const src = fs.readFileSync(new URL("./scraper.js", import.meta.url), "utf8");
+  const fn = src.slice(src.indexOf("async function buscarVarianteApellido"), src.indexOf("// Una sola tentativa de busqueda"));
+  assert(fn.length > 0 && (fn.match(/doSingleSearch\(page/g) || []).length === 1, "scraper variante: UNA sola búsqueda extra por paciente");
+  assert(/anclasVariante: anclas/.test(fn) && /requireTargetMatch: true/.test(fn) && /anclasVariante: params\.anclasVariante/.test(src), "scraper variante: la búsqueda pasa las anclas a selectTargetRows (regla estricta) y exige objetivo");
+  assert(/Math\.min\(deadlineTs \|\| Infinity, t0 \+ WL_VARIANTE_MAX_MS\)/.test(fn) && /WL_VARIANTE_MAX_MS", "15000"/.test(src), "scraper variante: tope de 15 s (configurable) incluido el drill");
+  assert(/filasDelObjetivo\(extra\.rows\)/.test(fn) && /out\.rows = \(out\.rows \|\| \[\]\)\.concat\(add\)/.test(fn), "scraper variante: los reportes se unen a la MISMA fila del paciente");
+  assert(/\(\$\{ms\} ms\)/.test(fn) && !/\$\{variante\}|\$\{de\}|\$\{paciente\.nombre\}/.test(fn), "scraper variante: bitácora con costo en ms y sin nombres completos");
+  assert(/if \(hayReportesRecientes\(last\.rows, 2\)\) return last;/.test(fn) && /ampliar = !!paciente\.alias;/.test(fn), "scraper variante: solo sin reportes recientes; con alias además se amplían las variantes (3-154)");
+  assert(/await Promise\.race\(\[busqueda, vencido\]\)/.test(fn) && /restante < WL_VARIANTE_MAX_MS \+ 15000/.test(fn), "scraper variante: carrera con el tope (Promise.race) y margen de 15 s antes del deadline");
+  assert((src.match(/await buscarVarianteApellido\(page, searchUrl, paciente, last, anclas/g) || []).length === 2, "scraper variante: se intenta tras encontrar al objetivo y cuando el registro identificado no trajo reportes");
+  assert(/res\.variante \? "mismo paciente con el apellido capturado distinto/.test(src), "scraper variante: queda en winlab_match.detalle");
+}
+
+// ── Variante de apellido: tope DURO y disparo solo sin reportes recientes (2 dic 2026, segunda vuelta; datos ficticios) ──
+// Ejecuta el código REAL de buscarVarianteApellido (extraído de scraper.js) con un doSingleSearch simulado y el tiempo a
+// escala (tope 200 ms; el margen fijo de 15 s se simula con deadlines relativos a él). Antes del arreglo, una búsqueda que no respeta el tope (página de WinLab lenta:
+// goto/networkidle tienen sus propios timeouts) colgaba al paciente hasta el timeout duro y perdía lo ya capturado.
+{
+  const src = fs.readFileSync(new URL("./scraper.js", import.meta.url), "utf8");
+  const fnSrc = src.slice(src.indexOf("async function buscarVarianteApellido"), src.indexOf("// Una sola tentativa de busqueda"));
+  const L = await import("./lib.js");
+  const MAX = 200, MARGEN = 15000;
+  const silencio = { log() {}, error() {} };
+  const mk = (doSingleSearch) => new Function("L", "doSingleSearch", "WL_VARIANTE", "WL_VARIANTE_MAX_MS", "console",
+    "const { parseCensusAge, hayReportesRecientes, variantesApellidos, apellidosEquivalentes, extractApellidos, iniciales, filasDelObjetivo } = L;\n"
+    + fnSrc + "\nreturn buscarVarianteApellido;")(L, doSingleSearch, 1, MAX, silencio);
+  const dmyHace = (n) => { const d = new Date(); d.setDate(d.getDate() - n); return `${String(d.getDate()).padStart(2, "0")}/${String(d.getMonth() + 1).padStart(2, "0")}/${d.getFullYear()}`; };
+  const repo = (orden, toma) => ({ __cells: ["", "", orden, toma + " 08:00", toma + " 09:00", "CG"], __hasLink: true, __target: true });
+  const pacV = { nombre: "MARIA SOLEDAD VILLARREAL VENTURA", edad: "86" };
+  const anclaV = [{ apellidos: "VILLARREAL VENTURA", nombrePila: "MARIA SOLEDAD", sexo: "F", fnac: "14/03/1940" }];
+  const pacH = { nombre: "JUAN HERNANDEZ VAZQUEZ", edad: "70" };
+  const anclaH = [{ apellidos: "HERNANDEZ VAZQUEZ", nombrePila: "JUAN", sexo: "M", fnac: "05/06/1956" }];
+  const viejo = () => ({ rows: [repo("9000001", dmyHace(10))], noResults: false });
+  const reciente = () => ({ rows: [repo("9000002", dmyHace(0))], noResults: false });
+  // Contador de llamadas y búsquedas simuladas.
+  const contar = (impl) => { const f = (...a) => { f.n++; f.args = a; return impl(...a); }; f.n = 0; return f; };
+  const nunca = () => new Promise(() => {});                                  // WinLab colgado: ni goto responde
+  const lenta = () => new Promise((r) => setTimeout(() => r({ rows: [], noResults: true }), 35 * MAX));
+  const carrera = (p, ms) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error("timeout duro del paciente")), ms))]);
+
+  // T1: búsqueda colgada → a los ~MAX ms devuelve lo ya capturado, sin error y antes del timeout duro del paciente.
+  for (const [nom, impl] of [["colgada", nunca], ["lenta (35× el tope)", lenta]]) {
+    const s1 = contar(impl), last = viejo(), t0 = Date.now();
+    const r = await carrera(mk(s1)({}, "", pacV, last, anclaV, ["VILLARREAL VENTURA + MARIA SOLEDAD"], Date.now() + MARGEN + 20 * MAX, {}), 5 * MAX).then((x) => x, (e) => e);
+    const ms = Date.now() - t0;
+    assert(s1.n === 1 && !(r instanceof Error) && r === last && r.rows.length === 1 && ms < 3 * MAX,
+      `variante tope DURO: búsqueda ${nom} → devuelve los reportes ya capturados a los ~${MAX} ms (tardó ${ms} ms${r instanceof Error ? "; " + r.message : ""})`);
+  }
+  // T2: la búsqueda que falla devuelve lo capturado sin error.
+  {
+    const s2 = contar(() => Promise.reject(new Error("Navigation failed")));
+    const last = viejo();
+    const r = await mk(s2)({}, "", pacV, last, anclaV, [], Date.now() + MARGEN + 20 * MAX, {}).then((x) => x, (e) => e);
+    assert(s2.n === 1 && r === last && r.rows.length === 1, "variante: un error de WinLab devuelve lo ya capturado (sin error)");
+  }
+  // T3: margen. Con restante < tope + margen no arranca; con restante suficiente sí.
+  {
+    const s3 = contar(nunca);
+    const last = viejo();
+    const r = await carrera(mk(s3)({}, "", pacV, last, anclaV, [], Date.now() + MAX + MARGEN / 2, {}), 5 * MAX).then((x) => x, (e) => e);
+    assert(s3.n === 0 && r === last, "variante: sin margen (restante < WL_VARIANTE_MAX_MS + 15 s) no se arranca la búsqueda");
+    const s3b = contar(() => Promise.resolve({ rows: [], noResults: true }));
+    await mk(s3b)({}, "", pacV, viejo(), anclaV, [], Date.now() + MAX + 2 * MARGEN, {});
+    assert(s3b.n === 1 && s3b.args[4] <= Date.now() + MAX, "variante: con margen suficiente se busca, con soft-deadline = tope");
+  }
+  // T4: disparo SOLO sin reportes recientes del objetivo (con o sin alias).
+  {
+    const casos = [
+      ["VILLARREAL con labs de hoy, sin alias", pacV, anclaV, reciente(), 0],
+      ["VILLARREAL con labs de hoy, con alias", { ...pacV, alias: "VILLARREAL VENTURA, MARIA SOLEDAD" }, anclaV, reciente(), 0],
+      ["HERNANDEZ VAZQUEZ (H/Z) con labs de hoy", pacH, anclaH, reciente(), 0],
+      ["HERNANDEZ VAZQUEZ con labs de ayer", pacH, anclaH, { rows: [repo("9000003", dmyHace(1))], noResults: false }, 0],
+      ["VILLARREAL solo con labs de hace 10 d (registro partido)", pacV, anclaV, viejo(), 1],
+      ["VILLARREAL identificado sin reportes", pacV, anclaV, { rows: [], noResults: true }, 1],
+      ["HERNANDEZ VAZQUEZ solo con labs de hace 10 d", pacH, anclaH, viejo(), 1],
+    ];
+    for (const [nom, pac, an, last, esperado] of casos) {
+      const s4 = contar(() => Promise.resolve({ rows: [], noResults: true }));
+      await mk(s4)({}, "", pac, last, an, [], Date.now() + MARGEN + 20 * MAX, {});
+      assert(s4.n === esperado, `variante disparo: ${nom} → ${esperado ? "UNA búsqueda" : "sin búsqueda"} (hizo ${s4.n})`);
+    }
+    // Varias corridas de un censo con apellidos comunes (H/Z/V) y labs recientes: cero búsquedas extra.
+    const comunes = ["HERNANDEZ LOPEZ", "VAZQUEZ PEREZ", "VEGA RAMIREZ", "GONZALEZ HERRERA", "HUERTA VALDEZ", "ZAVALA SOSA"];
+    const s5 = contar(() => Promise.resolve({ rows: [], noResults: true }));
+    for (let corrida = 0; corrida < 3; corrida++) for (const ap of comunes)
+      await mk(s5)({}, "", { nombre: "PEDRO " + ap, edad: "70" }, reciente(), [{ apellidos: ap, nombrePila: "PEDRO", sexo: "M", fnac: "05/06/1956" }], [], Date.now() + MARGEN + 20 * MAX, {});
+    assert(s5.n === 0, `variante: 3 corridas × ${comunes.length} apellidos comunes con H/Z/V y labs recientes → 0 búsquedas extra (hizo ${s5.n})`);
+  }
+  // T5: dentro del tope, los reportes del registro con la variante se unen a la misma fila.
+  {
+    const nuevo = repo("9000009", dmyHace(1));
+    const s6 = contar(() => Promise.resolve({ rows: [nuevo], noResults: false, reusedValores: 0 }));
+    const last = viejo();
+    const r = await mk(s6)({}, "", pacV, last, anclaV, [], Date.now() + MARGEN + 20 * MAX, {});
+    assert(r.rows.length === 2 && r.rows[1] === nuevo && r.variante && r.variante.reportes === 1, "variante: dentro del tope, +1 reporte en la misma fila");
+  }
+  // T6 (verificación 2 dic 2026): ancla identificada SIN reportes (todo quedó en el registro con la variante). La fila debe
+  // llevar el encabezado del ancla (formato WinLab) antes del bloque de la variante; si no, la app no tiene ancla y lo descarta.
+  {
+    const hdrVar = { "APELLIDOS COMPLETOS": "VILLAREAL VENTURA", NOMBRE: "MARIA SOLEDAD", SEXO: "FEMENINO", "FECHA DE NAC.": "14/03/1940",
+      __cells: ["", "", "1", "VILLAREAL VENTURA", "MARIA SOLEDAD", "FEMENINO", "14/03/1940"], __hasLink: false };
+    const nuevo = repo("9000010", dmyHace(1));
+    const s7 = contar(() => Promise.resolve({ rows: [hdrVar, nuevo], noResults: false, reusedValores: 0 }));
+    const r = await mk(s7)({}, "", pacV, { rows: [], noResults: true }, anclaV, [], Date.now() + MARGEN + 20 * MAX, {});
+    const h0 = r && r.rows && r.rows[0];
+    assert(h0 && h0.__anclaSinReportes === true && h0.__cells[3] === "VILLARREAL VENTURA" && h0.__cells[4] === "MARIA SOLEDAD"
+      && h0.__cells[5] === "FEMENINO" && h0.__cells[6] === "14/03/1940" && r.rows.includes(nuevo) && r.noResults === false,
+      "variante con ancla SIN reportes: la fila lleva el encabezado del ancla (apellidos, nombre, FEMENINO, FNAC) + el bloque de la variante");
+  }
 }
 
 console.log(`\n${pass} pass · ${fail} fail`);

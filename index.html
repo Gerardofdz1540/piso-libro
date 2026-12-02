@@ -9791,6 +9791,42 @@ function plExportBackup() {
       if (e == null || Math.abs(e - edadCenso) > 2) return false;
       return _plNombresPilaParecidos(a.nombre, b.nombre);
     }
+    // ── Mismo paciente con el APELLIDO capturado distinto en WinLab (2 dic 2026, cama 3-154) ─────────────────────────
+    // El robot une a la fila del paciente los reportes de un segundo registro con el apellido tecleado distinto
+    // («VILLARREAL» / «VILLAREAL», misma fecha de nacimiento y sexo) que pasaron su regla ESTRICTA (mismoPacienteVariante,
+    // rpa/lib.js). La app no confía a ciegas en __target: aplica la MISMA regla con estas copias. app_cultivos compara
+    // _plApellidosEquivalentes con apellidosEquivalentes del robot en muchos pares.
+    // _plClavesApellido: copia de _clavesApellido. Las palabras ya vienen de _plNombrePalabras (sin acentos ni Ñ, como
+    // _nameWordsAll del robot), así que el paso de stripAccentsKeepEnie del robot no cambia nada aquí.
+    function _plClavesApellido(w) {
+      const s = String(w || "").toUpperCase().replace(/Ñ/g, "N").replace(/^H(?=[AEIOU])/, "").replace(/Z/g, "S").replace(/V/g, "B");
+      return [s.replace(/([A-Z])\1+/g, "$1"), s.replace(/LL/g, "Y").replace(/([A-Z])\1+/g, "$1")];
+    }
+    // Copia EXACTA de apellidosEquivalentes: mismas palabras EN ORDEN, cada una idéntica o equivalente por clave.
+    function _plApellidosEquivalentes(a, b) {
+      const pa = _plNombrePalabras(a), pb = _plNombrePalabras(b);
+      if (!pa.length || pa.length !== pb.length) return false;
+      return pa.every(function (x, i) {
+        if (x === pb[i]) return true;
+        const ka = _plClavesApellido(x), kb = _plClavesApellido(pb[i]);
+        return ka[0] === kb[0] || ka[1] === kb[1];
+      });
+    }
+    window._plApellidosEquivalentes = _plApellidosEquivalentes;
+    // Copia de mismoPacienteVariante (en la app el nombre de pila del encabezado viene en `nombre`): misma fecha de
+    // nacimiento completa (no el comodín 01/01), mismo sexo, edad compatible con el censo (±2; sin edad, no), apellidos
+    // iguales salvo la variante de captura y nombre de pila igual (mismas palabras) o parecido.
+    function _wlMismoPacienteVariante(b, a, edadCenso) {
+      if (!a || !b || edadCenso == null) return false;
+      if (!/^\d{2}\/\d{2}\/\d{4}$/.test(b.fnac || "") || b.fnac.indexOf("01/01/") === 0 || b.fnac !== a.fnac) return false;
+      if (!b.sexo || b.sexo !== a.sexo) return false;
+      const e = _plEdadDeFnac(b.fnac);
+      if (e == null || Math.abs(e - edadCenso) > 2) return false;
+      if (!_plApellidosEquivalentes(b.apellidos, a.apellidos)) return false;
+      const na = _plNombrePalabras(a.nombre).join(" "), nb = _plNombrePalabras(b.nombre).join(" ");
+      return (!!na && na === nb) || _plNombresPilaParecidos(a.nombre, b.nombre);
+    }
+    window._wlMismoPacienteVariante = _wlMismoPacienteVariante;
     // Reglas comunes de atribución de una fila del robot (labs y cultivos). Devuelve una función rep → ¿usar?:
     //  · encabezado (cualquier idioma) → decide el bloque que sigue;
     //  · el encabezado debe ser del paciente (nombre del censo o «nombre en WinLab»), aunque el robot lo haya marcado:
@@ -9799,7 +9835,9 @@ function plExportBackup() {
     //  · coincidencia parcial de nombre exige __target;
     //  · expediente repetido sin encabezados: solo la fila que es de una sola persona;
     //  · encabezado con otro nombre de pila pero mismo paciente (_wlMismoPacienteNombreDistinto contra un encabezado de la
-    //    misma fila aceptado por nombre, esté antes o después): cuenta como «partial», o sea, solo sus reportes con __target.
+    //    misma fila aceptado por nombre, esté antes o después): cuenta como «partial», o sea, solo sus reportes con __target;
+    //  · encabezado con el apellido capturado distinto (_wlMismoPacienteVariante contra un ancla, 2 dic 2026): igual,
+    //    «partial». En ambos casos los gemelos del expediente quedan fuera y hace falta la edad del censo.
     function _wlReportFilter(winlabRow, ident) {
       const reportes = Array.isArray(winlabRow.data.reportes) ? winlabRow.data.reportes : [];
       const hasHeaders = reportes.some(function (r) { return !!_wlHeaderName(r); });
@@ -9822,7 +9860,7 @@ function plExportBackup() {
           if (x.k) return;
           if (ident && ident.twins.some(function (t) { return !!_winlabHeaderKindByName(t, x.h) && _winlabNormalizeName(t).length; })) return;
           const d = _wlHeaderDatos(x.r);
-          if (anclas.some(function (a) { return _wlMismoPacienteNombreDistinto(d, a, edadCenso); })) kinds.set(x.r, "partial");
+          if (anclas.some(function (a) { return _wlMismoPacienteNombreDistinto(d, a, edadCenso) || _wlMismoPacienteVariante(d, a, edadCenso); })) kinds.set(x.r, "partial");
         });
       }
       const f = function (rep) {
@@ -32907,7 +32945,7 @@ Esquema exacto a devolver (deja "" si el campo no está en el documento, false p
     // que volvió— se actualiza sola (_plVersionAutoActualizar); si algo no se alcanza a subir, no recarga y queda la barra.
     // Sin red o si version.json falla, nada. En pruebas automatizadas (navigator.webdriver) y en copias
     // locales (localhost, file://) no se revisa nada, salvo con window.__PL_BUILD_TEST__ (tests/headless/app_hotfix_carga.js).
-    const PL_BUILD = "2026.12.01-1";
+    const PL_BUILD = "2026.12.02-1";
     const PL_VER_PRIMERA_MS = 15000, PL_VER_CADA_MS = 3 * 60000, PL_VER_MIN_MS = 60000, PL_VER_SUBIR_MS = 8000;
     // «Actualizar»: espera máxima a que el SW nuevo tome el control y, si la recarga no ocurre, cuándo la barra se rescata.
     const PL_VER_SW_MS = 8000, PL_VER_RESCATE_MS = 15000;
