@@ -292,6 +292,66 @@ const VISTA = [
   }, [fnacV, dmy(d0)]);
   check('K12 ancla SIN reportes: con el encabezado del ancla que antepone el robot, los 2 reportes del bloque BEGA RUIZ entran (sin él no)', k12.con[0] === true && k12.con[1] === true && k12.sin[0] === false, JSON.stringify(k12));
 
+  // ── K13 (2 dic 2026, cama 3-180): la glucosa del citoquímico del LCR NO es un germen ────────────────────────────
+  // Filas viejas del robot (parser < v3) guardaron «0 mg/dL 40.0 - 70.0» como germen de un LCR NEGATIVO A 5 DÍAS y la
+  // tarjeta decía «Cultivo LCR POSITIVO a 0 mg/dL 40.0 - 70.0». Formas reales de producción, datos ficticios.
+  const k13 = await page.evaluate((hoyDmy) => {
+    const TX_NEG = 'LIQUIDO CEFALORRAQUIDEO\nTINCION\nGram NO SE OBSERVAN\nBACTERIAS\nNo se observan\nmicroorganismos\nCULTIVO\nCULTIVO DESARROLLO\nNEGATIVO A 5 DIAS\nSin desarrollo\n'
+      + 'GLUCOSA EN LIQUIDO\nCEFALORRAQUIDEO\n40.0 mg/dL 40.0 - 70.0\nPROTEINAS EN LIQUIDO\nCEFALORRAQUIDEO\n35.5 mg/dL 15.0 - 45.0\n';
+    const TX_CITO = 'GLUCOSA EN LIQUIDO\nCEFALORRAQUIDEO\n40.0 mg/dL 40.0 - 70.0\nRECUENTO CELULAR DE LCR\nLEUCOCITOS 0.136 10³/μL 0.000 - 5.000\n';
+    const TX_POS = 'CULTIVO\nCULTIVO POSITIVO Sin desarrollo\nGLUCOSA EN LIQUIDO\nCEFALORRAQUIDEO\n37.0 mg/dL 40.0 - 70.0\n';
+    const g = (n, ab) => ({ ufc: '', flags: [], nombre: n, deteccion: '', antibiograma: ab || [] });
+    const cult = (tipo, germs, ab) => ({ v: 2, tipo, resultado: 'POSITIVO', germenes: germs.map(x => x.nombre), antibiograma: ab || [],
+      secciones: [{ tipo, nombre: '', detalle: '', muestra: '', resultado: 'POSITIVO', germenes: germs, antibiograma: ab || [] }] });
+    const vals = [{ valor: '5', unidad: 'DIAS', estudio: 'NEGATIVO A', referencia: '' }, { valor: '40.0', unidad: 'mg/dL', estudio: 'CEFALORRAQUIDEO', referencia: '40.0 - 70.0' }];
+    const rep = (cod, c, tx, v) => ({ __cells: ['', '', cod, hoyDmy + ' 08:00', hoyDmy + ' 10:00', 'NEUROCIRUGIA'], __hasLink: true, __target: true, cultivo: c, cultivo_texto: tx, valores: v || [] });
+    const ab = [{ cim: '<=4', interp: 'S', antibiotico: 'Amikacina' }];
+    const res = (r) => { const x = extractWinlabCulture(r); return x == null ? null : (Array.isArray(x) ? x : [x]).map(c => ({ t: c.tipo, o: c.organismo, pos: c.positivo, g: (c.germenes || []).map(z => z.nombre) })); };
+    const a = res(rep('3000201', cult('Cultivo LCR', [g('0 mg/dL 40.0 - 70.0')]), TX_NEG, vals));
+    const b = res(rep('3000202', cult('Cultivo LCR', [g('0 mg/dL 40.0 - 70.0'), g('5 mg/dL 15.0 - 45.0')]), TX_NEG));
+    const c = res(rep('3000203', cult('Cultivo líquido peritoneal', [g('0 mg/dL 60.0 - 90.0'), g('0 U/L <200')]), TX_NEG));
+    const d = res(rep('3000204', cult('Cultivo LCR', [g('Klebsiella pneumoniae', ab), g('8 mg/dL 15.0 - 45.0')], ab), TX_NEG));
+    const e = res(rep('3000205', cult('Cultivo LCR', [g('0 mg/dL 40.0 - 70.0')]), TX_CITO, [{ valor: '40.0', unidad: 'mg/dL', estudio: 'CEFALORRAQUIDEO', referencia: '40.0 - 70.0' }]));
+    const f = res(rep('3000206', cult('Cultivo LCR', [g('7 mg/dL 15.0 - 45.0')]), TX_POS));
+    const v1 = res(rep('3000207', { tipo: 'Cultivo LCR', resultado: 'POSITIVO', germenes: ['0 mg/dL 40.0 - 70.0'], antibiograma: [] }, TX_NEG));
+    const v1real = res(rep('3000208', { tipo: 'Urocultivo', resultado: 'POSITIVO', germenes: ['Escherichia coli'], antibiograma: ab }, 'UROCULTIVO DESARROLLO DE: Escherichia coli'));
+    // Por la tubería de la tarjeta (buildWinlabCultures) con la fila del robot
+    const fila = { exp: '26-99180', fecha: new Date().toISOString().slice(0, 10), data: { reportes: [rep('3000209', cult('Cultivo LCR', [g('0 mg/dL 40.0 - 70.0')]), TX_NEG, vals)] } };
+    const tarj = buildWinlabCultures(fila, null).map(x => ({ t: x.tipo, o: x.organismo, pos: x.positivo }));
+    const falsos = ['0 mg/dL 40.0 - 70.0', '5 mg/dL 15.0 - 45.0', '0 U/L <200', '0 mg/dL 60.0 - 90.0', '12 células/μL', '68.30 %', '> 2500.0', '0.136 10³/μL', '1.2 g/dL', '87 mmol/L', '', '40.', 'Glucosa 40 mg/dL', 'LEUCOCITOS 0.136 10³/μL 0.000 - 5.000'];
+    const reales = ['Acinetobacter baumannii', 'Acinetobacter spp', 'Bacillus spp', 'Burkholderia cepacia', 'Candida albicans', 'Candida tropicalis', 'Citrobacter freundii', 'Enterobacter cloacae',
+      'Enterococcus avium', 'Enterococcus faecalis', 'Enterococcus faecium', 'Escherichia coli', 'Klebsiella oxytoca', 'Klebsiella pneumoniae', 'Morganella morganii', 'Proteus mirabilis',
+      'Proteus vulgaris', 'Providencia rettgeri', 'Pseudomonas aeruginosa', 'Salmonella', 'Salmonella enterica', 'Salmonella spp', 'Serratia marcescens', 'Staphylococcus', 'Staphylococcus aureus',
+      'Staphylococcus epidermidis', 'Staphylococcus haemolyticus', 'Staphylococcus hominis', 'Stenotrophomonas maltophilia', 'Streptococcus anginosus', 'Streptococcus constellatus',
+      'Streptococcus pneumoniae', 'Staphylococcus coagulasa negativa', 'Streptococcus grupo B', 'Candida glabrata', 'Klebsiella pneumoniae subsp pneumoniae',
+      'Kluyvera ascorbata > 100 000 UFC/mL', 'Escherichia coli >100,000 UFC/mL', 'Escherichia coli 10^5 UFC/mL', '>100,000 UFC/mL Escherichia coli',
+      'Células levaduriformes', 'Levaduras', 'Bacilo gram negativo', 'Cocos gram positivos', 'E. coli'];
+    // Revisión 2 dic 2026: germen real con la cuenta en la misma línea (género fuera de la lista del parser) y levaduras
+    const j = res(rep('3000210', cult('Urocultivo', [g('Kluyvera ascorbata > 100 000 UFC/mL')]), 'UROCULTIVO\nMicrorganismo\n1. Kluyvera ascorbata > 100 000 UFC/mL\n'));
+    // Varias secciones: el «NEGATIVO A 5 DIAS» de OTRA sección no vuelve negativa a la que perdió su germen
+    const dos = (germ) => ({ v: 2, tipo: 'Hemocultivo', resultado: 'POSITIVO', germenes: [germ], antibiograma: [], secciones: [
+      { tipo: 'Hemocultivo periférico 1', nombre: '', detalle: '', muestra: '', resultado: 'NEGATIVO', germenes: [], antibiograma: [] },
+      { tipo: 'Hemocultivo central', nombre: '', detalle: '', muestra: '', resultado: 'POSITIVO', germenes: [g(germ)], antibiograma: [] }] });
+    const TX_DOS = 'HEMOCULTIVO PERIFERICO 1\nNEGATIVO A 5 DIAS\nHEMOCULTIVO CENTRAL\nCULTIVO POSITIVO\nMicrorganismo\n1. ';
+    const k = res(rep('3000211', dos('Células levaduriformes'), TX_DOS + 'Células levaduriformes'));
+    const l = res(rep('3000212', dos('0 mg/dL 40.0 - 70.0'), TX_DOS + '0 mg/dL 40.0 - 70.0'));
+    const gf = typeof _wlGermenFalso === 'function' ? _wlGermenFalso : null;
+    return { a, b, c, d, e, f, j, k, l, v1, v1real, tarj, falsosMal: gf ? falsos.filter(x => !gf(x)) : ['sin _wlGermenFalso'], realesMal: gf ? reales.filter(x => gf(x)) : [] };
+  }, dmy(d0));
+  const sinUnidad = (arr) => !JSON.stringify(arr || []).match(/mg\/dL|U\/L|\d\s*-\s*\d/);
+  check('K13 LCR «NEGATIVO A 5 DIAS» con germen «0 mg/dL 40.0 - 70.0» → negativo a 5 días, no POSITIVO', k13.a && k13.a.length === 1 && k13.a[0].pos === false && /Sin desarrollo \(negativo a 5 días\)/.test(k13.a[0].o) && sinUnidad(k13.a), JSON.stringify(k13.a));
+  check('K13b dos «gérmenes» numéricos (glucosa y proteínas) → negativo, ninguno como germen', k13.b && k13.b[0].pos === false && k13.b[0].g.length === 0 && sinUnidad(k13.b), JSON.stringify(k13.b));
+  check('K13c peritoneal con «0 mg/dL 60.0 - 90.0» y «0 U/L <200» → negativo', k13.c && k13.c[0].pos === false && sinUnidad(k13.c), JSON.stringify(k13.c));
+  check('K13d germen real + valor numérico: queda solo Klebsiella pneumoniae, POSITIVO', k13.d && k13.d[0].pos === true && k13.d[0].o === 'Klebsiella pneumoniae' && k13.d[0].g.length === 1, JSON.stringify(k13.d));
+  check('K13e citoquímico de LCR sin cultivo en el texto → ningún cultivo POSITIVO', k13.e === null || k13.e.every(x => !x.pos), JSON.stringify(k13.e));
+  check('K13f «CULTIVO POSITIVO» del texto sin germen legible → POSITIVO sin número como germen', k13.f && k13.f[0].pos === true && /^POSITIVO/.test(k13.f[0].o) && sinUnidad(k13.f), JSON.stringify(k13.f));
+  check('K13j germen real con «> 100 000 UFC/mL» en la misma línea (género fuera de la lista) → POSITIVO con su nombre', k13.j && k13.j.length === 1 && k13.j[0].pos === true && /^Kluyvera ascorbata/.test(k13.j[0].o), JSON.stringify(k13.j));
+  check('K13k «Células levaduriformes» en el hemocultivo central sigue POSITIVO aunque el periférico diga NEGATIVO A 5 DIAS', k13.k && k13.k.length === 2 && k13.k[0].pos === false && k13.k[1].pos === true && /levaduriformes/i.test(k13.k[1].o), JSON.stringify(k13.k));
+  check('K13l varias secciones: la que pierde su germen falso NO toma el NEGATIVO de otra (queda POSITIVO sin número)', k13.l && k13.l.length === 2 && k13.l[0].pos === false && k13.l[1].pos === true && sinUnidad([k13.l[1]]), JSON.stringify(k13.l));
+  check('K13g formato v1 (germenes en texto, sin secciones) también se corrige; un germen real v1 sigue', k13.v1 && k13.v1[0].pos === false && sinUnidad(k13.v1) && k13.v1real && k13.v1real[0].pos === true && /Escherichia coli/.test(k13.v1real[0].o), JSON.stringify([k13.v1, k13.v1real]));
+  check('K13h tarjeta (buildWinlabCultures): el LCR sale «Sin desarrollo», no POSITIVO a 0 mg/dL', k13.tarj.length === 1 && k13.tarj[0].pos === false && sinUnidad(k13.tarj), JSON.stringify(k13.tarj));
+  check('K13i _wlGermenFalso: todo valor con unidad/rango es falso; ningún germen real de producción (oct–nov 2026) lo es', k13.falsosMal.length === 0 && k13.realesMal.length === 0, JSON.stringify([k13.falsosMal, k13.realesMal]));
+
   // ── Tarjetas ──────────────────────────────────────────────────────────────────────────────────────────────────
   const tarjeta = async (cama) => {
     await page.evaluate((cama) => { const p = patients.find(x => x.cama === cama); focusGoTo(pid(p)); }, cama);
