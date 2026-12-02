@@ -17,6 +17,9 @@
 // · K7: «mismo paciente, nombre distinto en WinLab» (cama 3-152): la app acepta el bloque con la MISMA regla del robot;
 //   homónimo con otra fecha de nacimiento, otro sexo o gemela con otro nombre de pila siguen fuera.
 // · K8: _plNombresPilaParecidos (app) responde igual que nombresPilaParecidos (rpa/lib.js).
+// · K10 (2 dic 2026, cama 3-154): _plApellidosEquivalentes (app) responde igual que apellidosEquivalentes (robot) en
+//   muchos pares; K11: _wlReportFilter acepta el bloque con el apellido capturado distinto (VEGA/BEGA, misma FNAC y
+//   sexo) como «partial» (solo __target); otra FNAC, otro sexo, gemelo del expediente o censo sin edad → fuera.
 // Pacientes y datos ficticios.   node tests/headless/app_cultivos.js   (ver run_all.sh)
 const { launch } = require('./_browser');
 const path = require('path'); const { pathToFileURL } = require('url');
@@ -230,6 +233,50 @@ const VISTA = [
   const esperados = [['MA. VICTORIA', 'MA. VIRGINIA', true], ['GRACIELA', 'GABRIELA', true], ['CECILIO', 'CEALIO', true], ['BRANDON', 'BRANDO YISHAR', true], ['MARIA JOSE', 'MARIA FERNANDA', false], ['JUAN', 'PEDRO', false]];
   const malE = await page.evaluate((ee) => ee.filter(([a, b, e]) => _plNombresPilaParecidos(a, b) !== e), esperados);
   check('K8b casos de la regla en la app (VICTORIA/VIRGINIA, GRACIELA/GABRIELA, CECILIO/CEALIO, BRANDON/BRANDO YISHAR sí; MARIA JOSE/MARIA FERNANDA, JUAN/PEDRO no)', malE.length === 0, JSON.stringify(malE));
+
+  // ── K10: _plApellidosEquivalentes (app) = apellidosEquivalentes (robot) ─────────────────────────────────────────
+  const apes = ['VILLARREAL VENTURA', 'VILLAREAL VENTURA', 'VENTURA VILLARREAL', 'VILLARREAL', 'VEGA', 'BEGA', 'VEGA RUIZ', 'BEGA RUIZ', 'HERRERA', 'ERRERA',
+    'HERRERA LUNA', 'ERRERA LUNA', 'MUÑOZ', 'MUNOZ', 'MUÑÓZ', 'NUÑEZ', 'NUNEZ', 'VAZQUEZ', 'VASQUEZ', 'BASQUEZ', 'VÁZQUEZ', 'CEBALLOS', 'CEBAYOS', 'VALLE', 'VAYE',
+    'LARA', 'LARRA', 'SOTO', 'SOTA', 'ROSAS', 'ROSA', 'MEJIA', 'MEGIA', 'GARCIA', 'GARSIA', 'GARCIA LOPEZ', 'GARCIA LOPES', 'PEREZ GARCIA', 'GARCIA PEREZ',
+    'DE LA ROSA PEREZ', 'DE LA ROSA PERES', 'DEL VALLE DIAZ', 'DEL BALLE DIAZ', 'HUERTA', 'UERTA', 'ZAVALA', 'SABALA', 'YAÑEZ', 'LLANES', 'ALVAREZ', 'ALBAREZ',
+    'GONZÁLEZ HERNÁNDEZ', 'GONSALEZ ERNANDEZ', 'MA. LOPEZ', '', 'X', 'O', 'DIAZ DE LEON', 'DIAS DE LEON'];
+  const paresAp = []; apes.forEach(a => apes.forEach(b => paresAp.push([a, b])));
+  const enAppAp = await page.evaluate((pp) => pp.map(([a, b]) => _plApellidosEquivalentes(a, b)), paresAp);
+  const difsAp = paresAp.filter((pr, i) => lib.apellidosEquivalentes(pr[0], pr[1]) !== enAppAp[i]);
+  check('K10 _plApellidosEquivalentes (app) responde EXACTAMENTE igual que apellidosEquivalentes (robot) en ' + paresAp.length + ' pares', difsAp.length === 0, JSON.stringify(difsAp.slice(0, 5)));
+  const espAp = [['VEGA RUIZ', 'BEGA RUIZ', true], ['VILLARREAL VENTURA', 'VILLAREAL VENTURA', true], ['HERRERA', 'ERRERA', true], ['VENTURA VILLARREAL', 'VILLARREAL VENTURA', false], ['ROSAS', 'ROSA', false]];
+  const malAp = await page.evaluate((ee) => ee.filter(([a, b, e]) => _plApellidosEquivalentes(a, b) !== e), espAp);
+  check('K10b casos de la regla en la app (VEGA/BEGA, VILLARREAL/VILLAREAL, HERRERA/ERRERA sí; apellidos invertidos, ROSAS/ROSA no)', malAp.length === 0, JSON.stringify(malAp));
+  // _wlMismoPacienteVariante (app) = mismoPacienteVariante (robot) en una rejilla de bloques
+  const hoyY = d0.getFullYear(), fnacV = '15/03/' + (hoyY - 60), fnacV2 = '16/03/' + (hoyY - 60);
+  const anclaV = { apellidos: 'VEGA RUIZ', nombre: 'ROSA ELENA', sexo: 'F', fnac: fnacV };
+  const bloques = [];
+  ['BEGA RUIZ', 'VEGA RUIZ', 'RUIZ BEGA', 'BEGA RUIS', 'VEGA'].forEach(ap => ['ROSA ELENA', 'ROSA ELENA', 'ROSA HELENA', 'MARIA FERNANDA', ''].forEach(no => ['F', 'M', ''].forEach(sx =>
+    [fnacV, fnacV2, '01/01/' + (hoyY - 60), ''].forEach(fn => [60, 61, 64, null].forEach(ed => bloques.push([{ apellidos: ap, nombre: no, sexo: sx, fnac: fn }, ed]))))));
+  const enAppV = await page.evaluate(([bb, an]) => bb.map(([b, ed]) => _wlMismoPacienteVariante(b, an, ed)), [bloques, anclaV]);
+  const difsV = bloques.filter(([b, ed], i) => lib.mismoPacienteVariante({ ...b, nombrePila: b.nombre }, { ...anclaV, nombrePila: anclaV.nombre }, ed) !== enAppV[i]);
+  check('K10c _wlMismoPacienteVariante (app) = mismoPacienteVariante (robot) en ' + bloques.length + ' bloques', difsV.length === 0, JSON.stringify(difsV.slice(0, 3)));
+
+  // ── K11: _wlReportFilter con el apellido capturado distinto (VEGA/BEGA) ─────────────────────────────────────────
+  const k11 = await page.evaluate(([fnacV, fnacV2, hoyDmy]) => {
+    const hdr = (ap, nom, sx, fnac) => ({ 'APELLIDOS COMPLETOS': ap, NOMBRE: nom, SEXO: sx, 'FECHA DE NAC.': fnac, __cells: ['', '', '1', ap, nom, sx, fnac], __hasLink: false });
+    const rep = (orden, target) => ({ __cells: ['', '', orden, hoyDmy + ' 08:00', hoyDmy + ' 09:00', 'CIRUGIA GENERAL'], __hasLink: true, __target: target !== false });
+    const H = { ok: hdr('VEGA RUIZ', 'ROSA ELENA', 'FEMENINO', fnacV), bega: hdr('BEGA RUIZ', 'ROSA ELENA', 'FEMENINO', fnacV),
+      begaNoTarget: hdr('BEGA RUIZ', 'ROSA ELENA', 'FEMENINO', fnacV), otraFnac: hdr('BEGA RUIZ', 'ROSA ELENA', 'FEMENINO', fnacV2),
+      otroSexo: hdr('BEGA RUIZ', 'ROSA ELENA', 'MASCULINO', fnacV), otroNombre: hdr('BEGA RUIZ', 'MARIA FERNANDA', 'FEMENINO', fnacV) };
+    const R = { ok: rep('3000001'), bega: rep('3000002'), begaNoTarget: rep('3000003', false), otraFnac: rep('3000004'), otroSexo: rep('3000005'), otroNombre: rep('3000006') };
+    // El bloque con la variante va ANTES del que coincide por nombre (como en 3-154).
+    const reportes = [H.bega, R.bega, H.begaNoTarget, R.begaNoTarget, H.otraFnac, R.otraFnac, H.otroSexo, R.otroSexo, H.otroNombre, R.otroNombre, H.ok, R.ok];
+    const row = { exp: '26-99154', paciente: 'ROSA ELENA VEGA RUIZ', data: { reportes } };
+    const usa = (ident) => { const f = _wlReportFilter(row, ident); const out = {}; reportes.forEach(r => { const u = f(r); Object.keys(R).forEach(k => { if (R[k] === r) out[k] = u; }); }); return out; };
+    const base = { names: ['ROSA ELENA VEGA RUIZ'], aliasLibre: '', twins: [], edad: '60' };
+    return { normal: usa(base), sinEdad: usa({ ...base, edad: '' }), gemelo: usa({ ...base, twins: ['ROSA ELENA BEGA RUIZ'] }) };
+  }, [fnacV, fnacV2, dmy(d0)]);
+  check('K11 bloque BEGA RUIZ con la misma FNAC, sexo y nombre que el aceptado VEGA RUIZ: su reporte __target entra', k11.normal.bega === true && k11.normal.ok === true, JSON.stringify(k11.normal));
+  check('K11b sigue «partial»: el reporte SIN __target del bloque con la variante queda fuera', k11.normal.begaNoTarget === false, JSON.stringify(k11.normal));
+  check('K11c otra FNAC, otro sexo u otro nombre de pila (MARIA FERNANDA): fuera', k11.normal.otraFnac === false && k11.normal.otroSexo === false && k11.normal.otroNombre === false, JSON.stringify(k11.normal));
+  check('K11d censo sin edad: el bloque con la variante no entra (el aceptado por nombre sí)', k11.sinEdad.bega === false && k11.sinEdad.ok === true, JSON.stringify(k11.sinEdad));
+  check('K11e gemelo del expediente con ese nombre (ROSA ELENA BEGA RUIZ): el bloque queda fuera', k11.gemelo.bega === false, JSON.stringify(k11.gemelo));
 
   // ── Tarjetas ──────────────────────────────────────────────────────────────────────────────────────────────────
   const tarjeta = async (cama) => {
