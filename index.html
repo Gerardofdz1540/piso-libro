@@ -9553,16 +9553,55 @@ function plExportBackup() {
         resistentes: list.filter(function (a) { return a.interp === "R"; }).map(fmt)
       };
     }
+    // ¿El «germen» es en realidad un valor del citoquímico? (2 dic 2026, cama 3-180) El parser viejo del robot (antes de la
+    // v3 del 19 nov) tomaba «40.0 mg/dL 40.0 - 70.0» de la glucosa del LCR como «germen 40.» y guardaba
+    // «0 mg/dL 40.0 - 70.0» → la tarjeta decía «Cultivo LCR POSITIVO a 0 mg/dL 40.0 - 70.0» en un LCR NEGATIVO A 5 DÍAS.
+    // Las filas viejas de winlab_labs siguen trayendo ese cultivo: un nombre que empieza con número, que trae una unidad
+    // (mg/dL, U/L, mmol/L, células, %…) o un rango de referencia («15.0 - 45.0», «<200») NUNCA es un germen.
+    var _WL_GERM_FALSO_RX = /^[\s<>≤≥=*+\-.,]*\d|\d\s*(?:mg|g|mmol|meq|mosm|u|ui|ml|dl|l|µl|μl|%|c[eé]l)\b|\b(?:mg|g|mmol|meq|u|ui|ng|pg|µg|μg)\s*\/\s*(?:dl|l|ml|µl|μl)\b|\d+(?:[.,]\d+)?\s*-\s*\d+(?:[.,]\d+)?|[<>≤≥]\s*\d|\b10\s*(?:\^|³)|\bC[EÉ]LULAS\b|^\s*%/i;
+    function _wlGermenFalso(nombre) {
+      var n = String(nombre == null ? "" : nombre).trim();
+      return !n || _WL_GERM_FALSO_RX.test(n);
+    }
+    // Una sección que quedó «POSITIVO» solo por gérmenes falsos y sin antibiograma se vuelve a leer del texto del PDF:
+    // «NEGATIVO A n DIAS» / «sin desarrollo» del CULTIVO → negativo; «CULTIVO POSITIVO» → positivo sin germen; si el
+    // texto no dice nada del cultivo (citoquímico de un líquido sin cultivo) la sección no se muestra (null).
+    function _cultReleerSinGermen(texto) {
+      var U = String(texto || "").toUpperCase().normalize("NFD").replace(/[̀-ͯ]/g, "");
+      var d = U.match(/NEGATIVO\s+A\s+(?:LOS\s+)?(\d+)\s+DIAS?/);
+      if (d) return { resultado: "NEGATIVO", detalle: "negativo a " + d[1] + " días" };
+      // «CULTIVO POSITIVO Sin desarrollo»: «Sin desarrollo» es la referencia → manda el POSITIVO.
+      if (/CULTIVO\s+POSITIV[OA]/.test(U)) return { resultado: "POSITIVO", detalle: "positivo (germen en el reporte)" };
+      if (/CULTIVO\s+(?:DESARROLLO\s+)?(?:NO|SIN)\s+DESARROLLO|SIN\s+CRECIMIENTO/.test(U)) return { resultado: "NEGATIVO", detalle: "sin desarrollo" };
+      return null;
+    }
     function _cultFromPdf(rep) {
       var c = rep && rep.cultivo; if (!c || typeof c !== "object") return null;
       var texto = toSafeString(rep.cultivo_texto);
-      var secs = Array.isArray(c.secciones) && c.secciones.length ? c.secciones : [{
+      var secs0 = Array.isArray(c.secciones) && c.secciones.length ? c.secciones : [{
         tipo: c.tipo, muestra: c.muestra, resultado: c.resultado, detalle: "",
         germenes: (Array.isArray(c.germenes) ? c.germenes : []).map(function (g) { return { nombre: String(g), flags: [], ufc: c.ufc || "", antibiograma: [] }; }),
         antibiograma: c.antibiograma || []
       }];
+      // Quita los gérmenes falsos (valores del citoquímico) y relee las secciones que eran POSITIVO solo por ellos.
+      var secs = [];
+      secs0.forEach(function (s0) {
+        if (!s0) return;
+        var gs = Array.isArray(s0.germenes) ? s0.germenes : [];
+        var gOk = gs.filter(function (g) { return g && g.nombre && !_wlGermenFalso(g.nombre); });
+        if (gOk.length === gs.filter(function (g) { return g && g.nombre; }).length) { secs.push(s0); return; }
+        var s = Object.assign({}, s0, { germenes: gOk });
+        var conAb = (Array.isArray(s.antibiograma) && s.antibiograma.length) || gOk.some(function (g) { return Array.isArray(g.antibiograma) && g.antibiograma.length; });
+        if (s.resultado === "POSITIVO" && !gOk.length && !conAb) {
+          var r = _cultReleerSinGermen(texto);
+          if (!r) return;   // citoquímico de un líquido sin cultivo: no es un cultivo
+          s.resultado = r.resultado; s.detalle = r.detalle;
+        }
+        secs.push(s);
+      });
+      if (!secs.length) return null;
       return secs.map(function (s) {
-        var germs = (Array.isArray(s.germenes) ? s.germenes : []).filter(function (g) { return g && g.nombre; }).map(function (g) {
+        var germs = (Array.isArray(s.germenes) ? s.germenes : []).filter(function (g) { return g && g.nombre && !_wlGermenFalso(g.nombre); }).map(function (g) {
           var l = _abLists(g.antibiograma);
           return { nombre: g.nombre, flags: Array.isArray(g.flags) ? g.flags : [], ufc: g.ufc || "", deteccion: g.deteccion || "", sensibles: l.sensibles, intermedios: l.intermedios, resistentes: l.resistentes };
         });
@@ -32945,7 +32984,7 @@ Esquema exacto a devolver (deja "" si el campo no está en el documento, false p
     // que volvió— se actualiza sola (_plVersionAutoActualizar); si algo no se alcanza a subir, no recarga y queda la barra.
     // Sin red o si version.json falla, nada. En pruebas automatizadas (navigator.webdriver) y en copias
     // locales (localhost, file://) no se revisa nada, salvo con window.__PL_BUILD_TEST__ (tests/headless/app_hotfix_carga.js).
-    const PL_BUILD = "2026.12.02-1";
+    const PL_BUILD = "2026.12.02-2";
     const PL_VER_PRIMERA_MS = 15000, PL_VER_CADA_MS = 3 * 60000, PL_VER_MIN_MS = 60000, PL_VER_SUBIR_MS = 8000;
     // «Actualizar»: espera máxima a que el SW nuevo tome el control y, si la recarga no ocurre, cuándo la barra se rescata.
     const PL_VER_SW_MS = 8000, PL_VER_RESCATE_MS = 15000;
