@@ -9,7 +9,7 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 const scraperSource = readFileSync(join(__dirname, "scraper.js"), "utf8");
 const pdfExtractSource = readFileSync(join(__dirname, "pdf-extract.js"), "utf8");
 import { orderDrillCandidates, isPendingCulture, isPendingReport, isCultureInProcess, textoCultivoEnProceso, DRILL_EXTRA_CULTIVOS, DRILL_REVISAR_CULTIVOS, CULTIVO_REVISAR_DIAS } from "./drill-order.js";
-import { looksLikeCultureReport } from "./lib.js";
+import { looksLikeCultureReport, selectTargetRows, filasDelObjetivo } from "./lib.js";
 
 let pass = 0, fail = 0;
 function assert(cond, name) {
@@ -381,6 +381,29 @@ function assert(cond, name) {
   assert(isCultureInProcess(qs, HOY) === false, "en proceso: «METODOLOGIA… En proceso» de química no reabre un cultivo final");
   assert(isCultureInProcess(ref("9000000007", "28/11/2026 07:00", "28/11/2026 09:00", "QUIMICA\nHEMOCULTIVO CENTRAL En proceso", neg), HOY) === true, "en proceso: «HEMOCULTIVO CENTRAL En proceso» sí cuenta");
   assert(textoCultivoEnProceso("CULTIVO DE LIQUIDO En proceso") && textoCultivoEnProceso("Antibiograma PENDIENTE") && !textoCultivoEnProceso("FLUORESCENTE En proceso"), "en proceso: regex limitada a líneas de cultivo/antibiograma");
+}
+
+// ── Drill de la búsqueda con VARIANTE de apellido (2 dic 2026, cama 3-154; datos ficticios) ──
+{
+  const deepEq = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  const TODAY = new Date(2026, 11, 2);
+  const hdr = (ap, no, sexo, fnac) => ({ __cells: ["", "", "", ap, no, sexo, fnac], __hasLink: false });
+  const rep = (orden, toma, txt) => ({ __cells: ["", "", orden, toma, toma, "CIRUGIA GENERAL", txt || "BIOMETRIA HEMATICA"], __hasLink: true });
+  const pac = { nombre: "MARIA SOLEDAD VILLARREAL VENTURA", edad: "86", alias: "VILLARREAL VENTURA" };
+  const anclas = [{ apellidos: "VILLARREAL VENTURA", nombrePila: "MARIA SOLEDAD", sexo: "F", fnac: "14/03/1940" }];
+  const lista = [hdr("VILLAREAL VENTURA", "MARIA SOLEDAD", "FEMENINO", "02/06/1975"), rep("9300000001", "01/12/2026 07:00"),
+    hdr("VILLAREAL VENTURA", "MA SOLEDAD", "FEMENINO", "14/03/1940"), rep("9300000002", "30/11/2026 07:10"), rep("9300000003", "27/11/2026 07:05")];
+  const sel = selectTargetRows(lista, pac, { today: TODAY, anclasVariante: anclas });
+  // Solo se drillean los reportes del mismo paciente (el homónimo de 51 años con labs de HOY queda fuera), más reciente primero.
+  const drill = orderDrillCandidates(lista, sel.targetIdxs, { max: 12, looksLikeCultureReport });
+  assert(deepEq(drill, [3, 4]), "variante: el drill abre solo los reportes del mismo paciente (" + JSON.stringify(drill) + "), nunca los del homónimo");
+  const marcadas = lista.map((r, i) => (sel.targetIdxs.includes(i) ? { ...r, __target: true } : r));
+  const f = filasDelObjetivo(marcadas);
+  assert(f.length === 3 && f[0].__cells[3] === "VILLAREAL VENTURA" && f[0].__cells[6] === "14/03/1940" && !f.some((r) => r.__cells[2] === "9300000001"),
+    "variante: a la fila del paciente se une el encabezado del registro con la variante y sus reportes, sin el homónimo");
+  // El drill de la variante pasa por el mismo camino que el del objetivo (targetIdxs) con su propio tope.
+  assert(/anclasVariante: params\.anclasVariante \|\| undefined/.test(scraperSource) && /const tope = Math\.min\(deadlineTs \|\| Infinity, t0 \+ WL_VARIANTE_MAX_MS\)/.test(scraperSource)
+    && /\}, tope\);/.test(scraperSource), "variante: la búsqueda extra drillea con el tope WL_VARIANTE_MAX_MS (soft-deadline del drill)");
 }
 
 console.log(`\n${pass} pass · ${fail} fail`);

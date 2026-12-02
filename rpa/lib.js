@@ -326,6 +326,130 @@ export function expandNomeAbbrev(nome) {
     .map((w) => { const k = w.replace(/\.+$/g, ""); return NOME_ABBREV[k] || k; })
     .join(" ");
 }
+// ── Apellido PATERNO compuesto (2 dic 2026, cama 3-164) ──────────────────────────────────────────────────────────
+// Lecturas alternativas de un nombre «NOMBRE(S) PATERNO MATERNO» cuando el paterno lleva partícula en medio o al
+// inicio: MONTES DE OCA, PONCE DE LEON, DIAZ DE LEON, FERNANDEZ DE LA ROSA, LOPEZ DEL VALLE, SAN JUAN, SANTA ANA…
+//   · PALABRA + DE/DEL [+ LA/LAS/LOS] + PALABRA  → «MONTES DE OCA» (necesita ≥ minNombre palabras de nombre antes);
+//   · SAN/SANTA/SANTO + PALABRA                   → «SAN JUAN».
+// Solo si queda AL MENOS una palabra después para el materno (sin materno extractApellidos ya da «MONTES DE OCA»).
+// Las partículas al inicio del paterno (DE LA ROSA, DEL VALLE, DE LOS SANTOS) y el materno con partícula (GARCIA DE LA
+// TORRE) ya los resuelve extractApellidos; esto solo AÑADE lecturas, no cambia la primaria.
+// Devuelve [{ paterno, materno, nome }] (nome = las palabras de antes, el nombre de pila de esa lectura).
+const _PREP_AP = new Set(["DE", "DEL"]), _ART_AP = new Set(["LA", "LAS", "LOS"]), _SAN_AP = new Set(["SAN", "SANTA", "SANTO"]);
+const _PARTICULA_AP = new Set(["DE", "DEL", "LA", "LAS", "LOS", "Y", "SAN", "SANTA", "SANTO"]);
+export function apellidosCompuestos(words, minNombre = 1) {
+  const w = (Array.isArray(words) ? words : stripAccentsKeepEnie(words).split(/\s+/)).filter(Boolean);
+  const n = w.length, out = [];
+  const add = (ini, fin) => {   // paterno = w[ini..fin]; materno = el resto (con sus partículas)
+    if (ini < minNombre || fin >= n - 1) return;
+    const paterno = w.slice(ini, fin + 1).join(" "), materno = w.slice(fin + 1).join(" "), nome = w.slice(0, ini).join(" ");
+    if (_PARTICULA_AP.has(w[n - 1]) || out.some((x) => x.paterno === paterno && x.materno === materno)) return;
+    out.push({ paterno, materno, nome });
+  };
+  for (let k = 1; k < n; k++) {
+    if (_PREP_AP.has(w[k]) && !_PARTICULA_AP.has(w[k - 1])) {
+      let j = k + 1;
+      if (_ART_AP.has(w[j])) j++;
+      if (j < n && !_PARTICULA_AP.has(w[j])) add(k - 1, j);
+    } else if (_SAN_AP.has(w[k]) && k + 1 < n && !_PARTICULA_AP.has(w[k + 1])) {
+      add(k, k + 1);
+    }
+  }
+  return out;
+}
+
+// ── Variantes de captura de apellidos (2 dic 2026, cama 3-154) ───────────────────────────────────────────────────
+// El laboratorio registra a veces al MISMO paciente otra vez con el apellido tecleado distinto («VILLARREAL» y
+// «VILLAREAL», misma fecha de nacimiento y sexo) y los labs nuevos caen en el segundo registro, que la búsqueda por
+// prefijo nunca lista. Reglas de captura (una sola sustitución por variante, sobre una palabra):
+//   dobles RR→R, LL→L (y al revés R→RR / L→LL entre vocales), Z↔S, Y↔LL, V↔B, H inicial muda, Ñ→N.
+// variantesApellidos(ap) da las variantes EN ORDEN de probabilidad; las «de ampliar» (R→RR, L→LL, S→Z, B→V, añadir H)
+// solo con { ampliar: true } (cuando hay alias y no aparecen reportes recientes), porque cualquier apellido tiene R/L/S.
+const _REGLAS_VARIANTE = [
+  // Z→S solo DENTRO de la palabra (VAZQUEZ→VASQUEZ): la Z final de PEREZ/LOPEZ/GONZALEZ casi nunca se teclea S y, como
+  // lo llevan medio censo, dispararía una búsqueda extra por paciente en cada corrida (la final va en «ampliar»).
+  { re: /RR/, a: "R" }, { re: /LL/, a: "L" }, { re: /Z(?!$)/, a: "S" }, { re: /V/, a: "B" }, { re: /LL/, a: "Y" },
+  { re: /(?<=[AEIOU])Y(?=[AEIOU])/, a: "LL" }, { re: /^H(?=[AEIOU])/, a: "" }, { re: /Ñ/, a: "N" },
+];
+const _REGLAS_AMPLIAR = [
+  { re: /Z$/, a: "S" }, { re: /(?<=[AEIOU])R(?=[AEIOU])/, a: "RR" }, { re: /(?<=[AEIOU])L(?=[AEIOU])/, a: "LL" }, { re: /S/, a: "Z" }, { re: /B/, a: "V" },
+  { re: /^(?=[AEIOU])/, a: "H" },
+];
+export function variantesApellidos(apellidos, opts = {}) {
+  const words = stripAccentsKeepEnie(apellidos).split(/\s+/).filter(Boolean);
+  const reglas = opts.ampliar ? _REGLAS_VARIANTE.concat(_REGLAS_AMPLIAR) : _REGLAS_VARIANTE;
+  const out = [], base = words.join(" ");
+  for (const r of reglas) {
+    for (let i = 0; i < words.length; i++) {
+      if (words[i].length < 3 || _PARTICULA_AP.has(words[i]) || !r.re.test(words[i])) continue;
+      // Todas las apariciones en la palabra (RAMIREZ con Z… solo una; VILLARREAL con LL y RR → una regla a la vez).
+      const g = new RegExp(r.re.source, "g");
+      const v = words.slice(); v[i] = words[i].replace(g, r.a);
+      const s = v.join(" ");
+      if (s !== base && !out.includes(s)) out.push(s);
+    }
+  }
+  return out;
+}
+export function varianteApellidoProbable(apellidos, opts = {}) {
+  return variantesApellidos(apellidos, opts)[0] || null;
+}
+// Clave de captura de UNA palabra de apellido: sin acentos, Ñ→N, sin H inicial, Z→S, V→B y letras dobles colapsadas;
+// la segunda clave además lee LL como Y. Dos palabras son «la misma salvo la variante» si coinciden en alguna clave.
+function _clavesApellido(w) {
+  const s = stripAccentsKeepEnie(w).replace(/Ñ/g, "N").replace(/^H(?=[AEIOU])/, "").replace(/Z/g, "S").replace(/V/g, "B");
+  return [s.replace(/([A-Z])\1+/g, "$1"), s.replace(/LL/g, "Y").replace(/([A-Z])\1+/g, "$1")];
+}
+// ¿Apellidos iguales salvo variantes de captura? Mismas palabras EN ORDEN (paterno con paterno, materno con materno),
+// cada una idéntica o equivalente por _clavesApellido. «VILLARREAL VENTURA» ≡ «VILLAREAL VENTURA»; ≢ «VENTURA VILLARREAL».
+export function apellidosEquivalentes(a, b) {
+  const pa = _nameWordsAll(a), pb = _nameWordsAll(b);
+  if (!pa.length || pa.length !== pb.length) return false;
+  return pa.every((x, i) => {
+    if (x === pb[i]) return true;
+    const ka = _clavesApellido(x), kb = _clavesApellido(pb[i]);
+    return ka[0] === kb[0] || ka[1] === kb[1];
+  });
+}
+// ¿El bloque `b` de una búsqueda con VARIANTE de apellido es el mismo paciente que el ancla `a` (bloque ya identificado
+// por nombre)? Regla ESTRICTA (no hay coincidencia de nombre que la respalde):
+//   misma fecha de nacimiento completa (no el comodín 01/01) · mismo sexo · edad compatible con el censo (±tol; sin edad
+//   en el censo, NO) · apellidos iguales salvo la variante (apellidosEquivalentes) · nombre de pila igual (mismas
+//   palabras) o parecido (nombresPilaParecidos). `a`/`b`: { apellidos, nombrePila, sexo, fnac }.
+// Copia que necesita la app: _wlMismoPacienteVariante (index.html).
+export function mismoPacienteVariante(b, a, censusAge, opts = {}) {
+  if (!a || !b || censusAge == null) return false;
+  const tol = Number.isFinite(opts.tolerance) ? opts.tolerance : 2;
+  if (!/^\d{2}\/\d{2}\/\d{4}$/.test(b.fnac || "") || b.fnac.startsWith("01/01/") || b.fnac !== a.fnac) return false;
+  if (!b.sexo || b.sexo !== a.sexo) return false;
+  const edad = ageFromBirthDate(b.fnac, opts.today || new Date());
+  if (edad == null || Math.abs(edad - censusAge) > tol) return false;
+  if (!apellidosEquivalentes(b.apellidos, a.apellidos)) return false;
+  const na = _nameWordsAll(a.nombrePila).join(" "), nb = _nameWordsAll(b.nombrePila).join(" ");
+  return (!!na && na === nb) || nombresPilaParecidos(a.nombrePila, b.nombrePila);
+}
+// Filas del objetivo en una lista de WinLab: cada encabezado seguido de reportes __target y esos reportes (sin los
+// homónimos ni sus encabezados). Para unir a la fila del paciente lo que trajo una búsqueda extra.
+export function filasDelObjetivo(rows) {
+  const out = [];
+  let hdr = null, hdrPuesto = false;
+  for (const r of rows || []) {
+    if (extractHeaderName(r && r.__cells)) { hdr = r; hdrPuesto = false; continue; }
+    if (!r || r.__target !== true) continue;
+    if (hdr && !hdrPuesto) { out.push(hdr); hdrPuesto = true; }
+    out.push(r);
+  }
+  return out;
+}
+// ¿Hay algún reporte del objetivo con toma (__cells[3], dd/mm/aaaa) en los últimos `dias` días?
+export function hayReportesRecientes(rows, dias = 2, today = new Date()) {
+  const lim = new Date(today.getFullYear(), today.getMonth(), today.getDate() - dias).getTime();
+  return (rows || []).some((r) => {
+    if (!r || r.__target !== true) return false;
+    const m = String((r.__cells || [])[3] || "").match(/^(\d{2})\/(\d{2})\/(\d{4})/);
+    return !!m && new Date(+m[3], +m[2] - 1, +m[1]).getTime() >= lim;
+  });
+}
 export function buildSearchCandidates(nombre) {
   // Quitar puntos de abreviatura antes de partir en palabras ("FCO." → "FCO").
   const clean = stripAccentsKeepEnie(String(nombre || "").replace(/\.(?=\s|$)/g, ""));
@@ -366,6 +490,14 @@ export function buildSearchCandidates(nombre) {
       push(c.cognome.replace(/Ñ/g, "N"), c.nome ? c.nome.replace(/Ñ/g, "N") : null, "variante N-por-Ñ");
     }
   }
+  // (a2) PATERNO COMPUESTO con partícula (2 dic 2026, cama 3-164): «CRISTIAN CALED MONTES DE OCA DIAZ» se leía con
+  //      «DE OCA DIAZ» como apellidos (la partícula se pega a la palabra que SIGUE: correcto para un materno «GARCIA DE LA
+  //      TORRE», no para un paterno «MONTES DE OCA») y la escalera nunca buscó «MONTES DE OCA DIAZ». Ver apellidosCompuestos.
+  //      Es retry (exige que el encabezado identifique al objetivo), así que la lectura equivocada solo cuesta una búsqueda.
+  //      txtNome = el primer nombre de pila (o los dos de un nombre abreviado), como en (e): WinLab filtra por prefijo.
+  const compuestos = apellidosCompuestos(parts, abbrevLed ? 2 : 1);
+  const nomeCompuesto = abbrevLed ? parts.slice(0, 2).join(" ") : parts[0];
+  for (const x of compuestos) push(x.paterno + " " + x.materno, nomeCompuesto, "paterno compuesto + nombre");
   // (b) apellido compuesto de 3 palabras (nombres largos): últimas 3 como cognome
   if (parts.length >= 5) push(parts.slice(-3).join(" "), null, "apellido 3 palabras");
   // (c) nombre invertido en la hoja (APELLIDOS primero): primeras 2 como cognome + resto en nome.
@@ -393,6 +525,8 @@ export function buildSearchCandidates(nombre) {
     const paterno = abbrevLed ? parts[2] : (extractApellidos(clean)[1] || parts[parts.length - 2]);
     const nombrePila = abbrevLed ? parts.slice(0, 2).join(" ") : parts[0];
     push(paterno, nombrePila, "paterno-solo + nombre");
+    // (e2) el paterno COMPUESTO solo + nombre (2 dic 2026): «MONTES DE OCA» + CRISTIAN, por si el materno está mal escrito.
+    for (const x of compuestos) push(x.paterno, nomeCompuesto, "paterno compuesto solo + nombre");
     // (f) MATERNO-solo + nombre de pila (oct 2026): el error de dedo también cae en el PATERNO
     //     (cama 3-181, corrida #419: dos letras invertidas en el paterno): TODAS las variantes
     //     anteriores llevan el paterno y WinLab no devuelve nada. Con materno + nombre WinLab sí lista
@@ -804,6 +938,22 @@ export function selectTargetRows(rows, paciente, opts = {}) {
     b.mismoPaciente = true;
     nombreDistinto.push({ idx: b.idx, hdrName: b.hdrName, anclaHeader: ancla.hdrName, fnac: b.fnac, reportes: b.links.length });
   }
+  // BÚSQUEDA CON VARIANTE DE APELLIDO (2 dic 2026, cama 3-154): con opts.anclasVariante (los bloques ya identificados en la
+  // búsqueda principal) NINGÚN bloque entra por nombre: solo los que cumplen la regla estricta mismoPacienteVariante
+  // contra algún ancla (misma FNAC completa, sexo, edad, apellidos iguales salvo la variante, nombre de pila igual/parecido).
+  if (Array.isArray(opts.anclasVariante)) {
+    const targetV = [], variante = [];
+    let hdrV = "";
+    for (const b of blocks) {
+      const ancla = opts.anclasVariante.find((a) => mismoPacienteVariante(b, a, censusAge, { tolerance, today }));
+      if (!ancla) continue;
+      for (const i of b.links) targetV.push(i);
+      if (!hdrV) hdrV = b.hdrName;
+      variante.push({ idx: b.idx, hdrName: b.hdrName, anclaApellidos: ancla.apellidos, fnac: b.fnac, reportes: b.links.length });
+    }
+    return { targetIdxs: targetV, linkIdxs, ageRejected: [], ageRescued: [], censusAge, tolerance, seenNames: seenNames.slice(0, 8), matchedHeader: hdrV,
+      partialMatch: false, edadNoCuadra: [], nombreDistinto: [], variante, anclas: [] };
+  }
   const targetIdxs = [], ageRejected = [];
   let matchedHeader = "", partialMatch = false;
   for (const b of blocks) {
@@ -818,7 +968,10 @@ export function selectTargetRows(rows, paciente, opts = {}) {
   const edadNoCuadra = blocks.filter((b) => b.nameOk && b.ageOk && b.hdrAge != null && censusAge != null && Math.abs(b.hdrAge - censusAge) > tolerance
     && !ageRescued.some((r) => r.idx === b.idx)).map((b) => ({ headerAge: b.hdrAge, censusAge }));
   // partialMatch: el objetivo se identificó por coincidencia PARCIAL (WinLab lista menos nombres que el censo).
-  return { targetIdxs, linkIdxs, ageRejected, ageRescued, censusAge, tolerance, seenNames: seenNames.slice(0, 8), matchedHeader, partialMatch, edadNoCuadra, nombreDistinto };
+  // anclas: identidad (apellidos, nombre de pila, sexo, FNAC) de los bloques aceptados POR NOMBRE, para la búsqueda con
+  // variante de apellido (los de «nombre distinto» no anclan: no se encadena).
+  const anclasOut = anclas.map((b) => ({ apellidos: b.apellidos, nombrePila: b.nombrePila, sexo: b.sexo, fnac: b.fnac, links: b.links.length }));
+  return { targetIdxs, linkIdxs, ageRejected, ageRescued, censusAge, tolerance, seenNames: seenNames.slice(0, 8), matchedHeader, partialMatch, edadNoCuadra, nombreDistinto, anclas: anclasOut };
 }
 // Sexo del encabezado como «F»/«M» (ES/IT/EN, palabra completa o letra); "" si no se reconoce. MUJER antes que la «M».
 export function sexoClave(c) {

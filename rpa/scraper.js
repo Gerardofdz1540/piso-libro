@@ -16,7 +16,8 @@ import { N, todayISO, isAllowedEsp, esServicioSinRobot, formatDate as _formatDat
          isMenuTableText, isFormTableText, isNoResultsText, isIrrelevantTable,
          isMeaningfulReportRow, extractApellidos, buildSearchCandidates, buildSearchCandidatesWithAlias, normExp,
          selectTargetRows, reportKey, indexParsedReportes, mergeReportesPreservingValores, parsedEsMejor, looksLikeCultureReport,
-         conTope, esNavegacionPasajera, esNavegadorCaido, iniciales, expOculto, instalarLogSeguro, parseObjetivo, firmaFilaLabs } from "./lib.js";
+         conTope, esNavegacionPasajera, esNavegadorCaido, iniciales, expOculto, instalarLogSeguro, parseObjetivo, firmaFilaLabs,
+         variantesApellidos, apellidosEquivalentes, filasDelObjetivo, hayReportesRecientes, parseCensusAge } from "./lib.js";
 import { parsePdfToReport, findPdfFrameUrl, extractCultureFromText, extractLabValuesFromText, extractLabReportFromText, CULTURE_PARSER_VERSION } from "./pdf-extract.js";
 import { orderDrillCandidates, isPendingCulture, isCultureInProcess } from "./drill-order.js";
 // Bitácora pública: ningún nombre de paciente sale a GitHub Actions (ver instalarLogSeguro en lib.js).
@@ -120,6 +121,10 @@ const WL_AGE_TOLERANCE_YEARS    = parseInt(ENV("WL_AGE_TOLERANCE_YEARS", "2"), 1
 // Fallback ciego ("primeros N" cuando ningún encabezado identifica al objetivo). APAGADO
 // por defecto: drillear a ciegas mete labs de homónimos en la tarjeta equivocada.
 const WL_BLIND_FALLBACK         = parseInt(ENV("WL_BLIND_FALLBACK", "0"), 10);
+// Búsqueda extra con VARIANTE de captura del apellido (2 dic 2026, cama 3-154: «VILLARREAL»/«VILLAREAL»). Una sola por
+// paciente y con tope de tiempo (búsqueda + drill de lo nuevo); WL_VARIANTE=0 la apaga. Ver buscarVarianteApellido.
+const WL_VARIANTE               = parseInt(ENV("WL_VARIANTE", "1"), 10);
+const WL_VARIANTE_MAX_MS        = (() => { const n = parseInt(ENV("WL_VARIANTE_MAX_MS", "15000"), 10); return Number.isFinite(n) && n > 0 ? n : 15000; })();
 // Flush incremental (oct 2026): upsert cada N pacientes (y al abortar/SIGTERM) en vez de un
 // único upsert al final — un timeout del job a los 85-90 min perdía la corrida COMPLETA.
 const WL_FLUSH_EVERY            = Math.max(1, parseInt(ENV("WL_FLUSH_EVERY", "5"), 10) || 5);
@@ -383,6 +388,9 @@ async function searchAndScrapeOne(page, searchUrl, paciente, deadlineTs, opts = 
   const tried = [], seen = new Set();
   const noteSearch = (res) => { if (res && Array.isArray(res.seenNames)) for (const n of res.seenNames) seen.add(n); };
   let huboHomonimos = false;   // algún intento trajo a otras personas (para el estado «homonimos» vs «sin_registro»)
+  // Identidad de los registros identificados POR NOMBRE en cualquier intento (anclas de la búsqueda con variante).
+  let anclas = [];
+  const noteAnclas = (res) => { if (!anclas.length && res && Array.isArray(res.anclas) && res.anclas.length) anclas = res.anclas; };
   for (let ci = 0; ci < MAX_TRIES; ci++) {
     const c = candidates[ci];
     if (ci > 0) {
@@ -405,6 +413,7 @@ async function searchAndScrapeOne(page, searchUrl, paciente, deadlineTs, opts = 
       parsedMap: opts.parsedMap || null,
     }, deadlineTs);
     noteSearch(last);
+    noteAnclas(last);
     if (last && last.noTarget) huboHomonimos = true;
     last.tried = tried.slice(); last.seenNames = Array.from(seen).slice(0, 8);
     if (!last.noResults) {
@@ -433,11 +442,82 @@ async function searchAndScrapeOne(page, searchUrl, paciente, deadlineTs, opts = 
           }
         } catch (e) { console.log(`       [variante literal] error: ${e && e.message || e}`); }
       }
-      return last;
+      return await buscarVarianteApellido(page, searchUrl, paciente, last, anclas, tried, deadlineTs, opts);
     }
   }
-  if (last) { last.tried = tried.slice(); last.seenNames = Array.from(seen).slice(0, 8); last.noTarget = huboHomonimos; return last; }
+  if (last) {
+    last.tried = tried.slice(); last.seenNames = Array.from(seen).slice(0, 8); last.noTarget = huboHomonimos;
+    // Registro identificado por nombre pero SIN reportes (todo quedó en el registro con el apellido tecleado distinto).
+    if (anclas.length) return await buscarVarianteApellido(page, searchUrl, paciente, last, anclas, tried, deadlineTs, opts);
+    return last;
+  }
   return { rows: [], headers: [], tableCount: 0, bestTableIdx: -1, noResults: true, tried, seenNames: [] };
+}
+
+// ── VARIANTE DE CAPTURA DEL APELLIDO (2 dic 2026, cama 3-154) ─────────────────────────────────────────────────────
+// WinLab tenía a la paciente dos veces: «VILLARREAL VENTURA» (el que encontraba el robot, con el alias) y «VILLAREAL
+// VENTURA» (una L… una R menos; misma fecha de nacimiento y sexo) con los labs del 27 y 30/11. La búsqueda es por prefijo
+// de apellidos, así que el segundo registro nunca salía. Tras identificar al objetivo se hace COMO MÁXIMO UNA búsqueda
+// extra con la variante más probable del apellido (variantesApellidos: RR→R, LL→L, Z→S interna, V→B, LL→Y, Y→LL, H
+// inicial, Ñ→N; con alias y sin reportes de los últimos 2 días también R→RR, L→LL, S→Z, B→V, Z final). Sus bloques
+// entran SOLO con la regla estricta (mismoPacienteVariante: misma FNAC completa, sexo, edad, apellidos iguales salvo la
+// variante, nombre de pila igual o parecido) contra un registro ya identificado por nombre; se drillean con tope de
+// WL_VARIANTE_MAX_MS (15 s por defecto, incluida la búsqueda) y se unen a la MISMA fila del paciente (__target).
+// Bitácora: solo iniciales y el costo en ms.
+async function buscarVarianteApellido(page, searchUrl, paciente, last, anclas, tried, deadlineTs, opts = {}) {
+  if (!WL_VARIANTE || !last || !anclas || !anclas.length) return last;
+  // Sin edad en el censo, o sin fecha de nacimiento completa / sexo en el registro identificado, la regla estricta no
+  // aceptaría ningún bloque: no se gasta la búsqueda.
+  const a0 = anclas[0];
+  if (parseCensusAge(paciente.edad) == null || !/^\d{2}\/\d{2}\/\d{4}$/.test(a0.fnac || "") || a0.fnac.startsWith("01/01/") || !a0.sexo) return last;
+  const recientes = hayReportesRecientes(last.rows, 2);
+  const ampliar = !!paciente.alias && !recientes;
+  const buscados = new Set((tried || []).map((t) => String(t).split(" + ")[0].trim()));
+  let variante = null, de = null;
+  for (const ap of [anclas[0].apellidos, extractApellidos(paciente.nombre)[0]]) {
+    if (!ap) continue;
+    variante = variantesApellidos(ap, { ampliar }).find((v) => !buscados.has(v) && apellidosEquivalentes(v, anclas[0].apellidos));
+    if (variante) { de = ap; break; }
+  }
+  if (!variante) return last;
+  const restante = deadlineTs ? deadlineTs - Date.now() : Infinity;
+  if (restante < WL_VARIANTE_MAX_MS) {
+    console.log(`       [variante] sin presupuesto para buscar ${iniciales(variante)} (quedan ${Math.max(0, Math.round(restante))} ms)`);
+    return last;
+  }
+  const t0 = Date.now();
+  const tope = Math.min(deadlineTs || Infinity, t0 + WL_VARIANTE_MAX_MS);
+  const motivo = ampliar ? " (alias sin reportes recientes)" : "";
+  console.log(`       [variante] apellido ${iniciales(de)} → buscando también ${iniciales(variante)}` + motivo);
+  tried.push(variante + " (variante)");
+  last.tried = tried.slice();
+  try {
+    const extra = await doSingleSearch(page, searchUrl, paciente, {
+      codice: null, cognome: variante, nome: null, tag: `variante="${iniciales(variante)}"`,
+      requireTargetMatch: true, anclasVariante: anclas, parsedMap: opts.parsedMap || null,
+    }, tope);
+    const ms = Date.now() - t0;
+    const nuevas = extra && !extra.noResults ? filasDelObjetivo(extra.rows) : [];
+    const sig = (r) => JSON.stringify(r && (r.__cells || r));
+    const ya = new Set((last.rows || []).map(sig));
+    const add = nuevas.filter((r) => !ya.has(sig(r)));
+    const nRep = add.filter((r) => r.__target === true).length;
+    if (!nRep) {
+      console.log(`       [variante] ${iniciales(variante)}: sin registro del mismo paciente (${ms} ms)`);
+      return last;
+    }
+    const out = last.noResults ? { ...last, rows: [], noResults: false, noTarget: false } : last;
+    out.rows = (out.rows || []).concat(add);
+    out.reusedValores = (out.reusedValores || 0) + (extra.reusedValores || 0);
+    if (!out.encontradoComo && extra.encontradoComo) out.encontradoComo = extra.encontradoComo;
+    if (out.bestTableIdx == null || out.bestTableIdx < 0) { out.bestTableIdx = extra.bestTableIdx; out.headers = extra.headers || out.headers; out.tableCount = extra.tableCount; }
+    out.variante = { apellidos: variante, reportes: nRep, ms };
+    console.log(`       [variante] ${iniciales(variante)}: mismo paciente (misma fecha de nacimiento, sexo y edad; nombre parecido) → +${nRep} reporte(s) en la misma fila (${ms} ms)`);
+    return out;
+  } catch (e) {
+    console.log(`       [variante] error (${Date.now() - t0} ms): ${(e && e.message || String(e)).split("\n")[0]}`);
+    return last;
+  }
 }
 
 // Una sola tentativa de busqueda con parametros explicitos.
@@ -772,8 +852,13 @@ async function doSingleSearchInner(page, searchUrl, paciente, params, deadlineTs
   // FEMENINO/MASCULINO y matcheando el nombre (orden-independiente, difuso).
   // GUARDA DE EDAD (oct 2026): el nombre no distingue homónimos de nombre COMPLETO; si el
   // censo trae `edad` y el encabezado FECHA DE NAC., ambas deben ser compatibles.
-  const sel = selectTargetRows(result.rows, paciente, { ageTolerance: WL_AGE_TOLERANCE_YEARS });
+  const sel = selectTargetRows(result.rows, paciente, { ageTolerance: WL_AGE_TOLERANCE_YEARS, anclasVariante: params.anclasVariante || undefined });
   const { targetIdxs, linkIdxs, ageRejected } = sel;
+  // Identidad de los registros identificados por nombre (anclas de la búsqueda con variante de apellido).
+  result.anclas = sel.anclas || [];
+  for (const v of (sel.variante || [])) {
+    console.log(`       [variante] bloque ${iniciales(v.hdrName)} (${v.reportes} reporte(s)): misma fecha de nacimiento, sexo y edad que ${iniciales(v.anclaApellidos)}; apellido con otra captura → del objetivo`);
+  }
   // Para la app (winlab_match): nombres que WinLab listó y con cuál se identificó al objetivo.
   result.seenNames = sel.seenNames || [];
   if (sel.matchedHeader && targetIdxs.length) result.encontradoComo = sel.matchedHeader;
@@ -1517,7 +1602,8 @@ async function scrapeForCenso(page, searchUrl, censo, supa, opts = {}) {
         status: matched > 0 ? "ok" : (res.noTarget ? "homonimos" : "sin_registro"),
         buscado: res.tried || [], candidatos: (res.seenNames || []).slice(0, 8), encontrado_como: res.encontradoComo || null,
         reportes: matched, detalle: [res.edadNoCuadra, res.partialMatch ? "coincidencia parcial: WinLab lista menos nombres de pila que el censo" : "",
-          res.nombreDistinto ? "mismo paciente, nombre distinto en WinLab (mismos apellidos y fecha de nacimiento)" : ""].filter(Boolean).join(" · ") || null,
+          res.nombreDistinto ? "mismo paciente, nombre distinto en WinLab (mismos apellidos y fecha de nacimiento)" : "",
+          res.variante ? "mismo paciente con el apellido capturado distinto en WinLab (misma fecha de nacimiento y sexo)" : ""].filter(Boolean).join(" · ") || null,
         checked_at: new Date().toISOString(), run_id: process.env.GITHUB_RUN_ID || null,
       };
       matchRecords.push(mrec); pendingMatch.push(mrec);
