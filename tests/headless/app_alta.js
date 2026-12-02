@@ -301,6 +301,11 @@ function unzip(buf) {
   // R3 — no pisar el borrador de otro iPad si aquí no se editó; si los dos editaron gana el último, con aviso
   {
     const otro = (k) => page.evaluate((k) => { const b = Object.assign({}, noteData[k].checklist.alta_borrador, { ts: Date.now() + 5, por: 'iPadB', pronostico: 'BUENO (B)', meds: ['OMEPRAZOL B'] }); noteData[k].checklist.alta_borrador = b; }, k);
+    // Aislar de R2b (CI 2 dic 2026): el guardado del borrador de «↻ Rehacer» puede llegar a la red DESPUÉS de empezar R3
+    // en una máquina lenta y contaba como si R3 hubiera subido un borrador. Se espera a que no quede ningún guardado en
+    // curso y a que el conteo de POST se estabilice antes de tomar la referencia.
+    await page.waitForFunction(() => (typeof _pendingPush === 'undefined' || !_pendingPush.size) && (typeof _inflightDirty === 'undefined' || !Object.keys(_inflightDirty).length), null, { timeout: 15000 }).catch(() => {});
+    for (let n = -1, i = 0; i < 20 && n !== notePosts.length; i++) { n = notePosts.length; await page.waitForTimeout(400); }
     await page.evaluate((k) => openAltaDoc(k), K2);
     await otro(K2);
     const p0 = notePosts.length;
