@@ -1171,6 +1171,19 @@ assert(buildSearchCandidates(null).length === 0, "cand: null -> []");
     const r = await mk(s6)({}, "", pacV, last, anclaV, [], Date.now() + MARGEN + 20 * MAX, {});
     assert(r.rows.length === 2 && r.rows[1] === nuevo && r.variante && r.variante.reportes === 1, "variante: dentro del tope, +1 reporte en la misma fila");
   }
+  // T6 (verificación 2 dic 2026): ancla identificada SIN reportes (todo quedó en el registro con la variante). La fila debe
+  // llevar el encabezado del ancla (formato WinLab) antes del bloque de la variante; si no, la app no tiene ancla y lo descarta.
+  {
+    const hdrVar = { "APELLIDOS COMPLETOS": "VILLAREAL VENTURA", NOMBRE: "MARIA SOLEDAD", SEXO: "FEMENINO", "FECHA DE NAC.": "14/03/1940",
+      __cells: ["", "", "1", "VILLAREAL VENTURA", "MARIA SOLEDAD", "FEMENINO", "14/03/1940"], __hasLink: false };
+    const nuevo = repo("9000010", dmyHace(1));
+    const s7 = contar(() => Promise.resolve({ rows: [hdrVar, nuevo], noResults: false, reusedValores: 0 }));
+    const r = await mk(s7)({}, "", pacV, { rows: [], noResults: true }, anclaV, [], Date.now() + MARGEN + 20 * MAX, {});
+    const h0 = r && r.rows && r.rows[0];
+    assert(h0 && h0.__anclaSinReportes === true && h0.__cells[3] === "VILLARREAL VENTURA" && h0.__cells[4] === "MARIA SOLEDAD"
+      && h0.__cells[5] === "FEMENINO" && h0.__cells[6] === "14/03/1940" && r.rows.includes(nuevo) && r.noResults === false,
+      "variante con ancla SIN reportes: la fila lleva el encabezado del ancla (apellidos, nombre, FEMENINO, FNAC) + el bloque de la variante");
+  }
 }
 
 console.log(`\n${pass} pass · ${fail} fail`);

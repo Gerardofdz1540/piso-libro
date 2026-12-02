@@ -277,6 +277,20 @@ const VISTA = [
   check('K11c otra FNAC, otro sexo u otro nombre de pila (MARIA FERNANDA): fuera', k11.normal.otraFnac === false && k11.normal.otroSexo === false && k11.normal.otroNombre === false, JSON.stringify(k11.normal));
   check('K11d censo sin edad: el bloque con la variante no entra (el aceptado por nombre sí)', k11.sinEdad.bega === false && k11.sinEdad.ok === true, JSON.stringify(k11.sinEdad));
   check('K11e gemelo del expediente con ese nombre (ROSA ELENA BEGA RUIZ): el bloque queda fuera', k11.gemelo.bega === false, JSON.stringify(k11.gemelo));
+  // K12 (verificación 2 dic 2026): ancla identificada SIN reportes. El robot antepone el encabezado del ancla (formato
+  // WinLab, sin código) y la fila trae solo el bloque con la variante: la app debe aceptarlo con la misma regla.
+  const k12 = await page.evaluate(([fnacV, hoyDmy]) => {
+    const ancla = { '': '', 'CODIGO PACIENTE': '', 'APELLIDOS COMPLETOS': 'VEGA RUIZ', NOMBRE: 'ROSA ELENA', SEXO: 'FEMENINO', 'FECHA DE NAC.': fnacV,
+      __cells: ['', '', '', 'VEGA RUIZ', 'ROSA ELENA', 'FEMENINO', fnacV], __hasLink: false, __anclaSinReportes: true };
+    const hdrB = { 'APELLIDOS COMPLETOS': 'BEGA RUIZ', NOMBRE: 'ROSA ELENA', SEXO: 'FEMENINO', 'FECHA DE NAC.': fnacV, __cells: ['', '', '1', 'BEGA RUIZ', 'ROSA ELENA', 'FEMENINO', fnacV], __hasLink: false };
+    const r1 = { __cells: ['', '', '3000101', hoyDmy + ' 08:00', hoyDmy + ' 09:00', 'CIRUGIA GENERAL'], __hasLink: true, __target: true };
+    const r2 = { __cells: ['', '', '3000102', hoyDmy + ' 10:00', hoyDmy + ' 11:00', 'CIRUGIA GENERAL'], __hasLink: true, __target: true };
+    const ident = { names: ['ROSA ELENA VEGA RUIZ'], aliasLibre: '', twins: [], edad: '60' };
+    // Como la app: el filtro se aplica en orden a TODOS los renglones (los encabezados fijan de quién es lo que sigue).
+    const corre = (reps) => { const f = _wlReportFilter({ exp: '26-99155', paciente: 'ROSA ELENA VEGA RUIZ', data: { reportes: reps } }, ident); const m = new Map(); reps.forEach(r => m.set(r, f(r))); return [m.get(r1), m.get(r2)]; };
+    return { con: corre([ancla, hdrB, r1, r2]), sin: corre([hdrB, r1, r2]) };
+  }, [fnacV, dmy(d0)]);
+  check('K12 ancla SIN reportes: con el encabezado del ancla que antepone el robot, los 2 reportes del bloque BEGA RUIZ entran (sin él no)', k12.con[0] === true && k12.con[1] === true && k12.sin[0] === false, JSON.stringify(k12));
 
   // ── Tarjetas ──────────────────────────────────────────────────────────────────────────────────────────────────
   const tarjeta = async (cama) => {

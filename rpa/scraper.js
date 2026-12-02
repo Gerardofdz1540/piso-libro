@@ -525,6 +525,14 @@ async function buscarVarianteApellido(page, searchUrl, paciente, last, anclas, t
       return last;
     }
     const out = last.noResults ? { ...last, rows: [], noResults: false, noTarget: false } : last;
+    // Ancla identificada SIN reportes (2 dic 2026, verificación): la fila llevaba solo el bloque de la variante y la app,
+    // que saca las anclas de los encabezados de la propia fila, lo descartaba. Se antepone el encabezado del ancla con el
+    // mismo formato que WinLab (APELLIDOS, NOMBRE, SEXO, FECHA DE NAC.) para que la app aplique la misma regla.
+    if (last.noResults) {
+      const sx = a0.sexo === "F" ? "FEMENINO" : a0.sexo === "M" ? "MASCULINO" : "";
+      out.rows.push({ "": "", "CODIGO PACIENTE": "", "APELLIDOS COMPLETOS": a0.apellidos, NOMBRE: a0.nombrePila, SEXO: sx, "FECHA DE NAC.": a0.fnac,
+        __cells: ["", "", "", a0.apellidos, a0.nombrePila, sx, a0.fnac], __hasLink: false, __anclaSinReportes: true });
+    }
     out.rows = (out.rows || []).concat(add);
     out.reusedValores = (out.reusedValores || 0) + (extra.reusedValores || 0);
     if (!out.encontradoComo && extra.encontradoComo) out.encontradoComo = extra.encontradoComo;
