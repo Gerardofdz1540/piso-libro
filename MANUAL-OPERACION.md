@@ -926,7 +926,9 @@ una copia: además trae pestañas listas para estadística.
     1. el paciente **sigue en el censo** en la misma hospitalización (misma fecha de ingreso) → «No fue egreso»;
     2. hay una copia posterior de la misma hospitalización (cambio de cama, copia repetida) → esa no fue egreso: solo
        la **última copia** de cada hospitalización es el egreso;
-    3. esa copia o una anterior de la misma hospitalización dice **DEFUNCIÓN** → defunción (una sola vez);
+    3. esa copia o una anterior de la misma hospitalización dice **DEFUNCIÓN** (también FALLECE, ÓBITO, MURIÓ, ALTA POR
+       DEFUNCIÓN…) → defunción, una sola vez; si la quitaron de la hoja por error y regresó, la copia vieja ya clasificada
+       pasa a «no fue egreso»;
     4. el ESTADO **empieza** con alta voluntaria, (pasa a) UCI (cambio de servicio), traslado a… o alta → ese motivo. Lo
        que diga en medio del texto («GRAVE, PROBABLE DEFUNCIÓN», «NO AMERITA UCI») no se interpreta;
     5. se hizo la nota de egreso en la app (🧾) → alta a domicilio;

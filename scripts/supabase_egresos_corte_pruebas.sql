@@ -116,8 +116,15 @@ begin
   perform pg_temp.arch('E-074', 'RAMOS OLIVA LUZ', '10 hours', 'ALTA VOLUNTARIA, SE EXPLICAN RIESGOS DE DEFUNCION');
   perform pg_temp.arch('E-071', 'CASTILLO AGUILAR PEDRO', '7 hours', 'DEFUNCIÓN', 'RETIRADO DEL CENSO (hoja)', null, '2026-11-28');
 
+  -- H1 otras formas de escribir la defunción al inicio del ESTADO
+  perform pg_temp.arch('E-081', 'HERNANDEZ LOPEZ MARIA', '10 hours', 'FALLECE 03:20 HRS, SE AVISA A FAMILIAR');
+  perform pg_temp.arch('E-082', 'GARCIA RAMIREZ JOSE', '10 hours', 'ALTA POR DEFUNCIÓN 04:10');
+  perform pg_temp.arch('E-083', 'OCHOA RIOS LUZ', '10 hours', 'ÓBITO 04:00');
+  perform pg_temp.arch('E-084', 'OCHOA RIOS PAZ', '10 hours', 'MURIÓ 04:00 HRS');
+
   r := public.pl_egresos_corte();
   raise notice 'corte: %', r;
+  assert (select count(*) from public.archive where patient_data->>'exp' in ('E-081','E-082','E-083','E-084') and note_data->>'_egreso_auto_tipo' = 'defuncion') = 4, 'H1 defunciones'; n := n + 1;
   assert (select count(*) from public.archive where patient_data->>'exp' = 'E-071' and note_data->>'_egreso_auto_tipo' = 'defuncion') = 1
      and (select count(*) from public.archive where patient_data->>'exp' = 'E-071' and note_data->>'_egreso_auto_tipo' = 'no_egreso') = 1, 'G1 una defunción'; n := n + 1;
   assert (select note_data->>'_egreso_auto_tipo' from public.archive where patient_data->>'exp' = 'E-073') = 'defuncion'
@@ -167,6 +174,20 @@ begin
   assert (select note_data->>'_egreso' from public.archive where id = a2) = 'RETIRADO DEL CENSO (hoja)', 'C22'; n := n + 1;
   -- C23 backlog con ventana mayor (primera corrida): toma el de hace 20 días
   r := public.pl_egresos_corte(60); assert pg_temp.auto(a10) = 'alta', 'C23 ' || r::text; n := n + 1;
+
+  -- H2 la quitaron de la hoja por error (un corte ya la clasificó) y regresó en la misma hospitalización; luego falleció:
+  --    la copia vieja pasa a «no fue egreso» y la hospitalización cuenta UNA defunción
+  a1 := pg_temp.arch('E-091', 'TORRES MEJIA ELENA', '3 days', 'GRAVE, POP LAPE', 'RETIRADO DEL CENSO (hoja)', null, '2026-11-28');
+  r := public.pl_egresos_corte();
+  assert pg_temp.auto(a1) = 'alta', 'H2a ' || pg_temp.auto(a1);
+  a2 := pg_temp.arch('E-091', 'TORRES MEJIA ELENA', '2 hours', 'DEFUNCIÓN 01:40', 'RETIRADO DEL CENSO (hoja)', null, '2026-11-28');
+  r := public.pl_egresos_corte();
+  assert pg_temp.auto(a2) = 'defuncion' and pg_temp.auto(a1) = 'no_egreso' and (r->>'reclasificadas')::int = 1, 'H2 ' || pg_temp.auto(a1) || '/' || pg_temp.auto(a2) || ' ' || r::text; n := n + 1;
+  -- H3 …pero un motivo REGISTRADO en la copia vieja no se toca
+  a3 := pg_temp.arch('E-092', 'TORRES MEJIA ROSA', '3 days', 'ESTABLE', 'RETIRADO DEL CENSO (hoja)', 'alta', '2026-11-28');
+  a4 := pg_temp.arch('E-092', 'TORRES MEJIA ROSA', '2 hours', 'ESTABLE', 'RETIRADO DEL CENSO (hoja)', null, '2026-11-28');
+  r := public.pl_egresos_corte();
+  assert pg_temp.reg(a3) = 'alta' and pg_temp.auto(a3) = '' and pg_temp.auto(a4) = 'alta', 'H3'; n := n + 1;
 
   raise notice 'TODAS LAS PRUEBAS DEL CORTE PASARON (%)', n;
 end $t$;
