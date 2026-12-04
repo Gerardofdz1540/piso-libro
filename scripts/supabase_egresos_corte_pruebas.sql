@@ -234,6 +234,12 @@ begin
   r := public.pl_egresos_corte();
   assert pg_temp.auto(a2) = 'defuncion' and pg_temp.reg(a1) = 'alta', 'L1 ' || pg_temp.auto(a2); n := n + 1;
 
+  -- M1 sigue viva en otra cama, pero la copia trae el nombre mal escrito en la hoja («UAN» por «JUAN»): mismo exp e ingreso
+  perform pg_temp.vivo('E-131', 'JUAN IGNACIO TORRES SERVIN', '1 hour', '2026-12-03');
+  a1 := pg_temp.arch('E-131', 'UAN IGNACIO TORRES SERVIN', '2 hours', 'ESTABLE', 'CAMA REASIGNADA (hoja)', null, '2026-12-03');
+  r := public.pl_egresos_corte();
+  assert pg_temp.auto(a1) = 'no_egreso' and pg_temp.mot(a1) = 'sigue en el censo', 'M1 ' || pg_temp.auto(a1); n := n + 1;
+
   raise notice 'TODAS LAS PRUEBAS DEL CORTE PASARON (%)', n;
 end $t$;
 

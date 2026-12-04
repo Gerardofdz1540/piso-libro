@@ -34,6 +34,8 @@
 -- La app muestra el automático en la Papelera, marcado «(automático)», mientras no haya motivo registrado.
 --
 -- Se aplica completo (idempotente). Reversa al final (comentada).
+-- APLICADA en producción el 4 dic 2026 (migraciones egresos_corte_0600_20261204 y _v2); primera corrida con p_dias = 60:
+-- 280 alta presunta, 87 no fue egreso. pg_cron «egresos-corte-0600-leon» (0 12 * * * UTC) activo.
 -- ═══════════════════════════════════════════════════════════════════════════════════════
 
 -- Fecha de ingreso → 'YYYY-MM-DD' ('' si no se entiende o no existe, p. ej. 31/02). La hoja (censo-sync) guarda ISO;
@@ -63,6 +65,17 @@ end $function$;
 -- Búsqueda de las otras copias del mismo expediente (el corte la hace por cada copia candidata).
 create index if not exists archive_exp_btrim_idx on public.archive ((btrim(coalesce(patient_data->>'exp', ''))));
 
+-- ¿Comparten al menos 2 palabras del nombre? (con el mismo exp y la misma fecha de ingreso basta: PERES→PEREZ, UAN→JUAN)
+create or replace function public.pl_nombre_2p(a text, b text)
+ returns boolean
+ language sql
+ stable
+ set search_path to 'public'
+as $function$
+  select (select count(distinct w) from unnest(regexp_split_to_array(public.pl_name_norm(a), '\s+')) w
+           where length(w) >= 2 and w = any(regexp_split_to_array(public.pl_name_norm(b), '\s+'))) >= 2
+$function$;
+
 -- ¿Las dos copias (patient_data + archived_at) son la MISMA hospitalización de la MISMA persona?
 -- Persona: mismo exp y nombre compatible (con la misma fecha de ingreso, 2 palabras en común); si ninguna tiene exp, el MISMO nombre y nunca un «no identificado» (si solo una
 -- tiene exp no se emparejan). Hospitalización: misma fecha de ingreso; si falta en alguna, ≤ 2 días entre copias.
@@ -80,9 +93,7 @@ begin
     if eb <> ea then return false; end if;
     -- nombre compatible; con la MISMA fecha de ingreso basta compartir 2 palabras (PERES→PEREZ, MA.→MARIA)
     if not public.pl_same_person(a->>'nombre', b->>'nombre')
-       and not (ia <> '' and ia = ib
-                and (select count(distinct w) from unnest(regexp_split_to_array(public.pl_name_norm(a->>'nombre'), '\s+')) w
-                      where length(w) >= 2 and w = any(regexp_split_to_array(public.pl_name_norm(b->>'nombre'), '\s+'))) >= 2) then
+       and not (ia <> '' and ia = ib and public.pl_nombre_2p(a->>'nombre', b->>'nombre')) then
       return false;
     end if;
   else
@@ -129,6 +140,7 @@ begin
     v_vivo := exists (select 1 from public.patients p
                        where btrim(coalesce(p.exp, '')) = v_exp
                          and (case when v_exp <> '' then public.pl_same_person(p.nombre, r.pd->>'nombre')
+                                                         or (v_ing <> '' and public.pl_fecha_iso(p.ingreso::text) = v_ing and public.pl_nombre_2p(p.nombre, r.pd->>'nombre'))
                                    else v_nom <> '' and not public.pl_name_placeholder(r.pd->>'nombre') and public.pl_name_norm(p.nombre) = v_nom end)
                          and case when v_ing <> '' and public.pl_fecha_iso(p.ingreso::text) <> ''
                                   then public.pl_fecha_iso(p.ingreso::text) = v_ing
@@ -226,6 +238,7 @@ end $function$;
 revoke all on function public.pl_egresos_corte(int, int) from public, anon, authenticated;
 revoke all on function public.pl_fecha_iso(text) from public, anon, authenticated;
 revoke all on function public.pl_misma_hosp(jsonb, timestamptz, jsonb, timestamptz) from public, anon, authenticated;
+revoke all on function public.pl_nombre_2p(text, text) from public, anon, authenticated;
 
 -- 06:00 de León = 12:00 UTC (México sin horario de verano desde 2022). Reprograma si ya existe.
 do $c$
@@ -240,7 +253,7 @@ end $c$;
 -- REVERSA (comentada):
 --   select cron.unschedule('egresos-corte-0600-leon');
 --   drop function public.pl_egresos_corte(int, int); drop function public.pl_fecha_iso(text);
---   drop function public.pl_misma_hosp(jsonb, timestamptz, jsonb, timestamptz);
+--   drop function public.pl_misma_hosp(jsonb, timestamptz, jsonb, timestamptz); drop function public.pl_nombre_2p(text, text);
 --   drop index if exists public.archive_exp_btrim_idx;
 --   Para quitar lo que clasificó el corte (no toca ningún motivo registrado por la hoja o una persona):
 --   update public.archive set note_data = note_data - '_egreso_auto_tipo' - '_egreso_auto_motivo' - '_egreso_auto_ts'
