@@ -45,7 +45,7 @@ const ARCH = [
     if (url.startsWith('/rest/v1/archive') && m === 'GET') {
       archQ.push(url);
       if (/id=in\./.test(url)) return json(200, [
-        { id: UID, tipo: 'alta', por: 'Censo (hoja · corte 06:00 · sin dato, presunta)', ts: '2026-12-04T12:00:00Z', auto: 'true', automot: 'sin dato, presunta' },
+        { id: UID, tipo: null, por: null, ts: null, auto: 'alta', automot: 'sin dato, presunta' },
         { id: UID2, tipo: null, por: null, ts: null, auto: null, automot: null }]);
       if (/nombre:patient_data->>nombre/.test(url)) return json(200, ARCH.map(a => Object.assign({}, a)));
       return json(200, []);
@@ -79,13 +79,13 @@ const ARCH = [
     banner: (document.querySelector('[data-testid="egresos-sin-motivo"]') || {}).textContent || '' }));
   const qIn = archQ.find(u => /id=in\./.test(u)) || '';
   check('E3 Papelera: el texto dice que se clasifican solos a las 06:00 (sin alarma)', /se clasifica.*solo.*06:00/.test(antes.replace(/\s+/g, ' ')), antes);
-  check('E4 Papelera trae de la nube el motivo del corte (solo id/motivo de los que no tienen) y lo marca «(automático)»; el que sigue sin motivo queda igual',
-    e3.sel0 === 'alta' && e3.auto0 && e3.sel1 === '' && !e3.auto1 && /id=in\.\(/.test(qIn) && qIn.indexOf(UID) > 0 && !/select=\*/.test(qIn) && /1 egreso sin motivo/.test(e3.banner), JSON.stringify({ e3, qIn }));
+  check('E4 Papelera trae de la nube el motivo del corte (campo aparte _egreso_auto_tipo; solo id/motivo de los que no tienen motivo registrado) y lo marca «(automático)»; el que sigue sin motivo queda igual',
+    e3.sel0 === 'alta' && e3.auto0 && e3.sel1 === '' && /_egreso_auto_tipo/.test(qIn) && !e3.auto1 && /id=in\.\(/.test(qIn) && qIn.indexOf(UID) > 0 && !/select=\*/.test(qIn) && /1 egreso sin motivo/.test(e3.banner), JSON.stringify({ e3, qIn }));
   // Una persona lo corrige: se guarda el suyo y se quita la marca automática.
   await page.evaluate(async () => { const s = document.querySelector('[data-testid="egreso-tipo-0"]'); s.value = 'contrarreferencia'; await setEgresoTipo(0, s); });
-  const e5 = await page.evaluate(() => ({ t: archivados[0]._note._egreso_tipo, auto: archivados[0]._note._egreso_auto, marca: !!document.querySelector('[data-testid="egreso-auto-0"]') }));
+  const e5 = await page.evaluate(() => ({ t: archivados[0]._note._egreso_tipo, sel: document.querySelector('[data-testid="egreso-tipo-0"]').value, marca: !!document.querySelector('[data-testid="egreso-auto-0"]') }));
   check('E5 al corregirlo en la Papelera se guarda (archive_set_egreso con quién) y deja de decir «(automático)»',
-    e5.t === 'contrarreferencia' && !e5.auto && !e5.marca && rpc.length === 1 && rpc[0].p_id === UID && rpc[0].p_tipo === 'contrarreferencia' && rpc[0].p_por === 'Tester', JSON.stringify({ e5, rpc }));
+    e5.t === 'contrarreferencia' && e5.sel === 'contrarreferencia' && !e5.marca && rpc.length === 1 && rpc[0].p_id === UID && rpc[0].p_tipo === 'contrarreferencia' && rpc[0].p_por === 'Tester', JSON.stringify({ e5, rpc }));
   // 🚪 Alta y Papelera: los mismos motivos
   const alta = await page.evaluate(() => { openConfirm(pid(patients[0])); const o = Array.from(document.querySelectorAll('#confirm-egreso-tipo option')).map(x => x.value); document.getElementById('confirm-modal').style.display = 'none'; return o; });
   const pap = await page.evaluate(() => { archivados = [{ nombre: 'PRUEBA FICTICIA', cama: '3-170', _supaArchiveId: 'zz', _archivedAt: new Date().toISOString(), _note: { _egreso: 'RETIRADO DEL CENSO (hoja)' } }]; renderPapelera(); return Array.from(document.querySelectorAll('[data-testid="egreso-tipo-0"] option')).map(x => x.value); });

@@ -927,9 +927,12 @@ una copia: además trae pestañas listas para estadística.
     2. el ESTADO del censo dice defunción, alta voluntaria, UCI (cambio de servicio), traslado o alta → ese motivo;
     3. se hizo la nota de egreso en la app (🧾) → alta a domicilio;
     4. sin ningún dato → alta a domicilio **presunta**.
-    Queda marcado como automático (en la Papelera dice «(automático)»; en el registro, «(censo)»). Se corrige solo si
-    la hoja lo pone después en ALTAS / DEFUNCIONES, o a mano en la Papelera (lo que elige una persona manda y ya no se
-    toca). Las copias técnicas (rescates del iPad, duplicados, cama dada a otra persona) no se clasifican;
+    «Siguió en el censo» también cuenta cuando hay una copia POSTERIOR de la misma persona con la misma fecha de ingreso
+    (cambio de cama y después alta antes del corte); un reingreso (otra fecha de ingreso) sí es otro egreso.
+    Se guarda APARTE del motivo registrado (`_egreso_auto_tipo`): en la Papelera dice «(automático)»; la hoja (ALTAS /
+    DEFUNCIONES) y lo que elige una persona en la Papelera siguen mandando, y el **registro de pacientes no cuenta una
+    alta presunta como motivo registrado** (no baja la mortalidad). Si alguien borra a propósito el motivo, el corte no
+    lo vuelve a poner. Las copias técnicas (rescates del iPad, duplicados, cama dada a otra persona) no se clasifican;
   - en la **Papelera**, cada egreso tiene su selector «Motivo», y arriba dice cuántos esperan el corte de las 06:00;
   - el motivo se guarda en la nube con la función `archive_set_egreso` (`scripts/supabase_archive_egreso.sql`, ya
     aplicada); se une a la copia sin pisar la nota;
