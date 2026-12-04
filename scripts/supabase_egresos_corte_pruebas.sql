@@ -26,6 +26,7 @@ create function pg_temp.mot(p uuid) returns text language sql as $$ select coale
 do $t$
 declare a1 uuid; a2 uuid; a3 uuid; a4 uuid; a5 uuid; a6 uuid; a7 uuid; a8 uuid; a9 uuid; a10 uuid; a11 uuid; a12 uuid;
         a13 uuid; a14 uuid; a15 uuid; a16 uuid; a17 uuid; a18 uuid; a19 uuid; a20 uuid;
+        b1 uuid; b2 uuid; b3 uuid; b4 uuid; b5 uuid; b6 uuid; b7 uuid; b8 uuid; b9 uuid;
         r jsonb; n int := 0; x text;
 begin
   -- C1 sin ningún dato → alta presunta (solo en los campos automáticos; el motivo registrado sigue vacío)
@@ -67,12 +68,32 @@ begin
   -- C17 una persona BORRÓ a propósito el motivo antes del corte (_egreso_tipo_ts sin tipo) → el corte no lo rellena
   a19 := pg_temp.arch('E-019', 'GARZA LUNA PEDRO', '10 hours');
   x := public.archive_set_egreso(a19, 'alta', 'Diego'); x := public.archive_set_egreso(a19, '', 'Diego');
-  -- C18 fila viva de la misma persona con OTRA fecha de ingreso pero creada < 1 día después (fila reescrita) → no fue egreso
+  -- C18 REINGRESO en < 24 h: fila viva de la misma persona con OTRA fecha de ingreso → el egreso cuenta (alta presunta)
   perform pg_temp.vivo('E-020', 'PAZ RIOS LINO', '9 hours', '2026-12-04');
   a20 := pg_temp.arch('E-020', 'PAZ RIOS LINO', '10 hours');
 
+  -- D1 sin expediente: cambio de cama y luego alta (dos copias, ya no está viva) → la primera no fue egreso
+  b1 := pg_temp.arch('', 'QUIROGA LEAL ROSA', '23 hours', 'ESTABLE', 'RETIRADO DEL CENSO (hoja)', null, '2026-11-20', '9-931');
+  b2 := pg_temp.arch('', 'QUIROGA LEAL ROSA', '15 hours', 'ESTABLE', 'RETIRADO DEL CENSO (hoja)', null, '2026-11-20', '9-932');
+  -- D2 con exp pero SIN fecha de ingreso: dos copias con 8 h de diferencia → la primera no fue egreso (cercanía)
+  b3 := pg_temp.arch('E-033', 'BRAVO SAENZ TERE', '23 hours', 'ESTABLE', 'RETIRADO DEL CENSO (hoja)', null, '');
+  b4 := pg_temp.arch('E-033', 'BRAVO SAENZ TERE', '15 hours', 'ESTABLE', 'RETIRADO DEL CENSO (hoja)', null, '');
+  -- D3 cambio de cama (copia de la hoja, ISO) y alta en la APP (copia con dd/mm/aa y motivo) → la primera no fue egreso
+  b5 := pg_temp.arch('E-035', 'GODOY RUBIO ANA', '23 hours', 'ESTABLE', 'RETIRADO DEL CENSO (hoja)', null, '2026-11-20');
+  b6 := pg_temp.arch('E-035', 'GODOY RUBIO ANA', '15 hours', 'ESTABLE', 'EGRESO', 'alta', '20/11/26');
+  -- D4 ESTADO dudoso o de procedencia → no se toma como motivo (alta presunta)
+  b7 := pg_temp.arch('E-037', 'LARA MENA JOSE', '10 hours', 'GRAVE, PROBABLE DEFUNCIÓN');
+  b8 := pg_temp.arch('E-038', 'LARA MENA JUAN', '10 hours', 'ESTABLE, PROCEDENTE DE UCI');
+  b9 := pg_temp.arch('E-039', 'LARA MENA LUIS', '10 hours', 'TRASLADADO DE HGZ 4');
+
   r := public.pl_egresos_corte();
   raise notice 'corte: %', r;
+  assert pg_temp.auto(b1) = 'no_egreso' and pg_temp.auto(b2) = 'alta', 'D1 ' || pg_temp.auto(b1); n := n + 1;
+  assert pg_temp.auto(b3) = 'no_egreso' and pg_temp.auto(b4) = 'alta', 'D2 ' || pg_temp.auto(b3); n := n + 1;
+  assert pg_temp.auto(b5) = 'no_egreso' and pg_temp.auto(b6) = '' and pg_temp.reg(b6) = 'alta', 'D3 ' || pg_temp.auto(b5); n := n + 1;
+  assert pg_temp.auto(b7) = 'alta' and pg_temp.auto(b8) = 'alta' and pg_temp.auto(b9) = 'alta', 'D4 ' || pg_temp.auto(b7) || pg_temp.auto(b8) || pg_temp.auto(b9); n := n + 1;
+  assert public.pl_fecha_iso('20/11/26') = '2026-11-20' and public.pl_fecha_iso('5/1/2027') = '2027-01-05'
+     and public.pl_fecha_iso('2026-11-20T00:00:00') = '2026-11-20' and public.pl_fecha_iso('mañana') = '' and public.pl_fecha_iso(null) = '', 'D5 fechas'; n := n + 1;
   assert pg_temp.auto(a1) = 'alta' and pg_temp.mot(a1) = 'sin dato, presunta' and pg_temp.reg(a1) = '', 'C1'; n := n + 1;
   assert (select not (note_data ? '_egreso_tipo_ts') and not (note_data ? '_egreso_tipo_por') from public.archive where id = a1), 'C1 no toca el motivo registrado'; n := n + 1;
   assert pg_temp.auto(a2) = 'no_egreso', 'C2'; n := n + 1;
@@ -88,7 +109,7 @@ begin
   assert pg_temp.auto(a15) = 'no_egreso' and pg_temp.auto(a16) = 'alta', 'C15 ' || pg_temp.auto(a15) || '/' || pg_temp.auto(a16); n := n + 1;
   assert pg_temp.auto(a17) = 'alta' and pg_temp.auto(a18) = 'alta', 'C16 ' || pg_temp.auto(a17); n := n + 1;
   assert pg_temp.auto(a19) = '' and pg_temp.reg(a19) = '', 'C17'; n := n + 1;
-  assert pg_temp.auto(a20) = 'no_egreso', 'C18'; n := n + 1;
+  assert pg_temp.auto(a20) = 'alta', 'C18 reingreso < 24 h: ' || pg_temp.auto(a20); n := n + 1;
 
   -- C19 idempotente: un segundo corte no cambia nada
   r := public.pl_egresos_corte(); assert r = '{}'::jsonb, 'C19 ' || r::text; n := n + 1;

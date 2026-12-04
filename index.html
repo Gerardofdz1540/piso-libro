@@ -29483,15 +29483,19 @@ Esquema exacto a devolver (deja "" si el campo no está en el documento, false p
     }
     // Copias técnicas (rescates, duplicados, cama dada a otra persona): no son un egreso que clasificar.
     function _egresoTecnico(arc) { return /CAMBIOS DE ESTE iPad|DUPLICADO|CAMA REASIGNADA \(otra persona/i.test(String((arc && arc._note && arc._note._egreso) || "")); }
+    // Lo que decidió el corte de las 06:00 (no es motivo registrado). No vale si una persona ya tocó el motivo
+    // (_egreso_tipo_ts: lo eligió o lo borró a propósito; el corte tampoco vuelve a decidir esa copia).
+    function _egresoAutoTipo(nd) { return nd && !nd._egreso_tipo_ts && PL_EGRESO_TIPOS[nd._egreso_auto_tipo] ? nd._egreso_auto_tipo : ""; }
     function _egresoSinMotivo(arc) {
       const nd = arc && arc._note, est = String((arc && arc.estado) || "").toUpperCase(), lab = String((nd && nd._egreso) || "").toUpperCase();
       // _egreso_auto_tipo: lo decidió el corte de las 06:00 (no es motivo registrado, pero ya no está pendiente).
-      if (_egresoTecnico(arc) || (nd && (PL_EGRESO_TIPOS[nd._egreso_tipo] || PL_EGRESO_TIPOS[nd._egreso_auto_tipo]))) return false;
+      if (_egresoTecnico(arc) || (nd && (PL_EGRESO_TIPOS[nd._egreso_tipo] || _egresoAutoTipo(nd)))) return false;
       return !/^(ALTA|DEFUNCI)/.test(est) && !/^(ALTA|DEFUNCI)/.test(lab);
     }
     async function setEgresoTipo(idx, sel) {
       const arc = archivados[idx]; if (!arc || !sel) return;
-      const previo = (arc._note && (PL_EGRESO_TIPOS[arc._note._egreso_tipo] ? arc._note._egreso_tipo : PL_EGRESO_TIPOS[arc._note._egreso_auto_tipo] ? arc._note._egreso_auto_tipo : "")) || "", tipo = sel.value;
+      // Solo el motivo REGISTRADO: confirmar el automático (botón ✓) también lo registra.
+      const previo = (arc._note && PL_EGRESO_TIPOS[arc._note._egreso_tipo] ? arc._note._egreso_tipo : ""), tipo = sel.value;
       if (tipo === previo) return;
       if (!arc._supaArchiveId) { alert("Este egreso todavía no sube a la nube (sin red). Inténtalo en un momento."); sel.value = previo; return; }
       if (tipo === "defuncion" && !confirm("¿Registrar DEFUNCIÓN de " + (arc.nombre || "este paciente") + "?")) { sel.value = previo; return; }
@@ -29510,6 +29514,12 @@ Esquema exacto a devolver (deja "" si el campo no está en el documento, false p
       } finally { sel.disabled = false; renderPapelera(); }
     }
 
+    // Registra como motivo el que decidió el corte (mismo camino que elegirlo en el menú: archive_set_egreso).
+    function _egresoConfirmarAuto(idx, btn) {
+      const arc = archivados[idx], t = _egresoAutoTipo(arc && arc._note); if (!t) return;
+      if (btn) btn.disabled = true;
+      return setEgresoTipo(idx, { value: t, disabled: false });
+    }
     // ─── Egresos: corte automático de las 06:00 (4 dic 2026, pedido de Gera) ──────────────────────────────────────
     // Ya no hay aviso «🚪 Egreso sin motivo» ni chip: la base clasifica sola los egresos que nadie clasificó, cada día a
     // las 06:00 de León (pl_egresos_corte, scripts/supabase_egresos_corte.sql): regresó al censo → no fue egreso; el
@@ -29529,13 +29539,14 @@ Esquema exacto a devolver (deja "" si el campo no está en el documento, false p
         const rows = await _sGet("archive", "select=id,tipo:note_data->>_egreso_tipo,por:note_data->>_egreso_tipo_por,ts:note_data->>_egreso_tipo_ts,auto:note_data->>_egreso_auto_tipo,automot:note_data->>_egreso_auto_motivo&id=in.(" + ids.join(",") + ")");
         let cambio = false;
         (Array.isArray(rows) ? rows : []).forEach(function (r) {
-          if (!r || !(PL_EGRESO_TIPOS[r.tipo] || PL_EGRESO_TIPOS[r.auto])) return;
+          if (!r || !(PL_EGRESO_TIPOS[r.tipo] || PL_EGRESO_TIPOS[r.auto] || r.ts)) return;
           archivados.forEach(function (a) {
             if (!a || a._supaArchiveId !== r.id) return;
-            const nd = a._note = a._note || {}, antes = JSON.stringify([nd._egreso_tipo, nd._egreso_auto_tipo, nd._egreso_auto_motivo]);
+            const nd = a._note = a._note || {}, antes = JSON.stringify([nd._egreso_tipo, nd._egreso_tipo_ts, nd._egreso_auto_tipo, nd._egreso_auto_motivo]);
             if (PL_EGRESO_TIPOS[r.tipo]) { nd._egreso_tipo = r.tipo; nd._egreso_tipo_por = r.por || ""; nd._egreso_tipo_ts = r.ts || ""; }
+            else if (r.ts) { delete nd._egreso_tipo; delete nd._egreso_tipo_por; nd._egreso_tipo_ts = r.ts; }   // alguien lo borró a propósito
             if (PL_EGRESO_TIPOS[r.auto]) { nd._egreso_auto_tipo = r.auto; nd._egreso_auto_motivo = r.automot || ""; }
-            if (JSON.stringify([nd._egreso_tipo, nd._egreso_auto_tipo, nd._egreso_auto_motivo]) !== antes) cambio = true;
+            if (JSON.stringify([nd._egreso_tipo, nd._egreso_tipo_ts, nd._egreso_auto_tipo, nd._egreso_auto_motivo]) !== antes) cambio = true;
           });
         });
         if (cambio) { _persistArchivados(); if (currentView === "papelera") renderPapelera(); }
@@ -29564,11 +29575,13 @@ Esquema exacto a devolver (deja "" si el campo no está en el documento, false p
         </div>
         <div style="font-size:11px;color:#94a3b8;margin-bottom:10px">Puedes restaurar cualquier paciente al censo activo con el botón "↩ Restaurar".</div>`;
       // El corte toma los egresos de los últimos 14 días: solo de esos se dice que se clasifican solos.
+      // Solo esos los toma el corte: de la nube, sin motivo tocado por una persona y con nombre o expediente.
       const sinM = archivados.filter(_egresoSinMotivo), lim14 = Date.now() - 14 * 86400e3;
-      const sinMotivo = sinM.filter(function (a) { const t = new Date(a._archivedAt || 0).getTime(); return t > lim14; }).length, viejos = sinM.length - sinMotivo;
-      if (sinMotivo || viejos) html += `<div data-testid="egresos-sin-motivo" style="font-size:12px;color:#475569;background:#f1f5f9;border:1px solid #cbd5e1;padding:8px 12px;border-radius:8px;margin-bottom:10px">
+      const sinMotivo = sinM.filter(function (a) { const t = new Date(a._archivedAt || 0).getTime(), nd = a._note || {};
+        return t > lim14 && !!a._supaArchiveId && !nd._egreso_tipo_ts && !!(toSafeString(a.nombre).trim() || toSafeString(a.exp).trim()); }).length, viejos = sinM.length - sinMotivo;
+      if (sinMotivo || viejos) html += `<div data-testid="egresos-sin-motivo" data-n="${sinM.length}" style="font-size:12px;color:#475569;background:#f1f5f9;border:1px solid #cbd5e1;padding:8px 12px;border-radius:8px;margin-bottom:10px">
           ${sinMotivo ? `🕕 ${sinMotivo} egreso${sinMotivo !== 1 ? "s" : ""} sin motivo todavía: se clasifica${sinMotivo !== 1 ? "n" : ""} solo${sinMotivo !== 1 ? "s" : ""} en el corte diario de las 06:00 con lo que dice el censo.` : ""}
-          ${viejos ? `${viejos} egreso${viejos !== 1 ? "s" : ""} de hace más de 14 días sin motivo.` : ""} Si sabes el motivo, puedes elegirlo aquí.</div>`;
+          ${viejos ? `${viejos} egreso${viejos !== 1 ? "s" : ""} sin motivo que el corte no clasifica (más de 14 días, motivo borrado a mano o sin subir).` : ""} Si sabes el motivo, puedes elegirlo aquí.</div>`;
       try { _papeleraRefrescarMotivos(); } catch (_) {}
       html += `<div style="display:flex;flex-direction:column;gap:8px">`;
       archivados.forEach(function (arc, idx) {
@@ -29585,11 +29598,11 @@ Esquema exacto a devolver (deja "" si el campo no está en el documento, false p
             ${arc.dx ? `<span style="font-size:12px;color:#64748b">· ${esc(arc.dx.slice(0, 60))}</span>` : ""}
             ${_egresoTecnico(arc) ? "" : (function () {
               const nd = arc._note || {}, reg = PL_EGRESO_TIPOS[nd._egreso_tipo] ? nd._egreso_tipo : "", falta = _egresoSinMotivo(arc);
-              const auto = !reg && !!PL_EGRESO_TIPOS[nd._egreso_auto_tipo], t = reg || (auto ? nd._egreso_auto_tipo : "");
+              const auto = !reg && !!_egresoAutoTipo(nd), t = reg || (auto ? nd._egreso_auto_tipo : "");
               return `<label style="font-size:12px;color:${falta ? "#92400e" : "#64748b"};display:flex;align-items:center;gap:4px"${auto ? ` title="Clasificado solo en el corte de las 06:00 (${esc((arc._note && arc._note._egreso_auto_motivo) || "")}). Puedes corregirlo."` : ""}>Motivo${auto ? ` <span data-testid="egreso-auto-${idx}" style="font-size:10px;color:#64748b">(automático)</span>` : ""}:
                 <select data-testid="egreso-tipo-${idx}" onchange="setEgresoTipo(${idx}, this)" style="font-size:12px;padding:2px 4px;border:1px solid ${falta ? "#f59e0b" : "#cbd5e1"};border-radius:5px;font-family:var(--font)">
                   ${_egresoOpcionesHtml(PL_EGRESO_TIPOS[t] ? t : "", falta ? "— elegir —" : "—")}
-                </select></label>`;
+                </select></label>${auto ? `<button type="button" data-testid="egreso-confirmar-${idx}" onclick="_egresoConfirmarAuto(${idx}, this)" title="Confirmar «${esc(PL_EGRESO_TIPOS[t])}» como motivo registrado" style="font-size:11px;padding:2px 8px;border:1px solid #cbd5e1;border-radius:5px;background:#f8fafc;color:#334155;cursor:pointer;font-family:var(--font)">✓ Confirmar</button>` : ""}`;
             })()}
             <div style="margin-left:auto;display:flex;gap:6px">
               <button onclick="restorePatient(${idx})" style="background:#059669;color:#fff;border:none;border-radius:6px;padding:5px 14px;font-size:12px;font-weight:700;cursor:pointer;font-family:var(--font)">↩ Restaurar</button>

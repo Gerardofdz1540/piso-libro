@@ -81,8 +81,21 @@ const ARCH = [
   check('E3 Papelera: el texto dice que se clasifican solos a las 06:00 (sin alarma)', /se clasifica.*solo.*06:00/.test(antes.replace(/\s+/g, ' ')), antes);
   check('E4 Papelera trae de la nube el motivo del corte (campo aparte _egreso_auto_tipo; solo id/motivo de los que no tienen motivo registrado) y lo marca «(automático)»; el que sigue sin motivo queda igual',
     e3.sel0 === 'alta' && e3.auto0 && e3.sel1 === '' && /_egreso_auto_tipo/.test(qIn) && !e3.auto1 && /id=in\.\(/.test(qIn) && qIn.indexOf(UID) > 0 && !/select=\*/.test(qIn) && /1 egreso sin motivo/.test(e3.banner), JSON.stringify({ e3, qIn }));
+  // ✓ Confirmar: el automático queda como motivo REGISTRADO (archive_set_egreso), sin pasar por otro valor.
+  // (la vista Papelera no está a la vista en esta prueba: se pulsa por código, como el onclick)
+  await page.evaluate(() => document.querySelector('[data-testid="egreso-confirmar-0"]').click()); await page.waitForTimeout(400);
+  const e4b = await page.evaluate(() => ({ t: archivados[0]._note._egreso_tipo, marca: !!document.querySelector('[data-testid="egreso-auto-0"]'), boton: !!document.querySelector('[data-testid="egreso-confirmar-0"]') }));
+  check('E4b «✓ Confirmar» registra el motivo automático (una sola llamada, con quién) y deja de decir «(automático)»',
+    e4b.t === 'alta' && !e4b.marca && !e4b.boton && rpc.length === 1 && rpc[0].p_id === UID && rpc[0].p_tipo === 'alta' && rpc[0].p_por === 'Tester', JSON.stringify({ e4b, rpc }));
+  // Borrarlo a propósito (—): no vuelve a mostrarse el automático y el aviso ya no promete el corte para ese.
+  await page.evaluate(async () => { const s = document.querySelector('[data-testid="egreso-tipo-0"]'); s.value = ''; await setEgresoTipo(0, s); });
+  const e4c = await page.evaluate(() => ({ sel: document.querySelector('[data-testid="egreso-tipo-0"]').value, marca: !!document.querySelector('[data-testid="egreso-auto-0"]'),
+    banner: ((document.querySelector('[data-testid="egresos-sin-motivo"]') || {}).textContent || '').replace(/\s+/g, ' ') }));
+  check('E4c al borrar el motivo a propósito no reaparece el automático, y el aviso no promete clasificarlo a las 06:00',
+    e4c.sel === '' && !e4c.marca && /que el corte no clasifica/.test(e4c.banner) && rpc.length === 2 && rpc[1].p_tipo === '', JSON.stringify({ e4c, rpc }));
+  rpc.length = 0;
   // Una persona lo corrige: se guarda el suyo y se quita la marca automática.
-  await page.evaluate(async () => { const s = document.querySelector('[data-testid="egreso-tipo-0"]'); s.value = 'contrarreferencia'; await setEgresoTipo(0, s); });
+  await page.evaluate(async () => { const s = document.querySelector('[data-testid="egreso-tipo-0"]'); s.value = 'contrarreferencia'; s.dispatchEvent(new Event('change')); await new Promise(r => setTimeout(r, 400)); });
   const e5 = await page.evaluate(() => ({ t: archivados[0]._note._egreso_tipo, sel: document.querySelector('[data-testid="egreso-tipo-0"]').value, marca: !!document.querySelector('[data-testid="egreso-auto-0"]') }));
   check('E5 al corregirlo en la Papelera se guarda (archive_set_egreso con quién) y deja de decir «(automático)»',
     e5.t === 'contrarreferencia' && e5.sel === 'contrarreferencia' && !e5.marca && rpc.length === 1 && rpc[0].p_id === UID && rpc[0].p_tipo === 'contrarreferencia' && rpc[0].p_por === 'Tester', JSON.stringify({ e5, rpc }));

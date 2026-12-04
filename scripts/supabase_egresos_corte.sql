@@ -4,11 +4,12 @@
 -- Antes la app preguntaba «🚪 Egreso sin motivo · ¿Cuál fue el motivo del egreso?» por cada paciente que salía del
 -- censo sin estar en las secciones ALTAS / DEFUNCIONES de la hoja. Ya no se pregunta: a las 06:00 la base clasifica
 -- sola cada copia de `archive` que siga sin motivo, con lo que dice el censo, en este orden:
---   1. NO FUE EGRESO: la misma persona (mismo expediente, nombre compatible) siguió en el censo después de esta copia
---      — está viva en patients, o hay una copia POSTERIOR suya — con la MISMA fecha de ingreso (cambio de cama, fila
---      reescrita) o, si está viva, con su fila creada ≤ 1 día después. Un reingreso (otra fecha de ingreso) no cuenta;
+--   1. NO FUE EGRESO: la misma persona (mismo expediente y nombre compatible; sin expediente, mismo nombre) siguió en el
+--      censo después de esta copia — está viva en patients, o hay una copia POSTERIOR suya — con la MISMA fecha de
+--      ingreso (cambio de cama, fila reescrita; dd/mm/aa de la app = ISO de la hoja). Si falta la fecha en alguno,
+--      cercanía: fila creada ≤ 1 día / copia ≤ 2 días después. Con las dos fechas distintas es un reingreso: cuenta;
 --   2. el ESTADO del censo o la etiqueta del egreso dicen defunción / alta voluntaria / UCI (cambio de servicio) /
---      traslado / alta → ese tipo;
+--      traslado / alta → ese tipo (un ESTADO dudoso o de procedencia —PROBABLE, RIESGO, PROCEDENTE DE…— no cuenta);
 --   3. se hizo la nota de egreso en la app (altas_docs del mismo expediente, −5 a +2 días) → alta;
 --   4. sin ningún dato → alta (presunta).
 -- Solo copias de los últimos 14 días (p_dias), archivadas hace ≥ 1 h (una fila a medio reescribir espera al corte
@@ -27,6 +28,21 @@
 -- Se aplica completo (idempotente). Reversa al final (comentada).
 -- ═══════════════════════════════════════════════════════════════════════════════════════
 
+-- Fecha de ingreso → 'YYYY-MM-DD' ('' si no se entiende). La hoja (censo-sync) guarda ISO; la app guarda dd/mm/aa.
+create or replace function public.pl_fecha_iso(t text)
+ returns text
+ language sql
+ immutable
+ set search_path to 'public'
+as $function$
+  select case
+    when btrim(coalesce(t, '')) ~ '^\d{4}-\d{2}-\d{2}' then left(btrim(t), 10)
+    when btrim(coalesce(t, '')) ~ '^\d{1,2}/\d{1,2}/(\d{2}|\d{4})$' then
+      (select lpad(case when length(m[3]) = 2 then '20' || m[3] else m[3] end, 4, '0') || '-' || lpad(m[2], 2, '0') || '-' || lpad(m[1], 2, '0')
+         from regexp_match(btrim(t), '^(\d{1,2})/(\d{1,2})/(\d{2,4})$') m)
+    else '' end
+$function$;
+
 create or replace function public.pl_egresos_corte(p_dias int default 14, p_min_horas int default 1)
  returns jsonb
  language plpgsql
@@ -34,7 +50,7 @@ create or replace function public.pl_egresos_corte(p_dias int default 14, p_min_
  set search_path to 'public'
 as $function$
 declare
-  r record; v_tipo text; v_mot text; v_exp text; v_ing text; v_est text; v_et text; n int;
+  r record; v_tipo text; v_mot text; v_exp text; v_ing text; v_nom text; v_est text; v_et text; n int;
   ts text := to_char(now() at time zone 'utc', 'YYYY-MM-DD"T"HH24:MI:SS"Z"');
   cuenta jsonb := '{}'::jsonb;
 begin
@@ -55,23 +71,31 @@ begin
     v_exp := nullif(btrim(coalesce(r.pd->>'exp', '')), '');
     v_est := upper(translate(coalesce(r.pd->>'estado', ''), 'ÁÉÍÓÚÜáéíóúü', 'AEIOUUaeiouu'));
     v_et  := upper(translate(coalesce(r.nd->>'_egreso', ''), 'ÁÉÍÓÚÜáéíóúü', 'AEIOUUaeiouu'));
-    v_ing := left(btrim(coalesce(r.pd->>'ingreso', '')), 10);
+    -- ESTADO es texto libre: «PROBABLE DEFUNCIÓN», «PROCEDENTE DE UCI», «TRASLADADO DE HGZ» no dicen cómo salió.
+    if v_est ~ 'PROBABLE|POSIBLE|RIESGO|PENDIENTE|PROCEDENTE|PREVI[OA]|VIENE DE|VIENEN DE|EGRESAD[OA] DE|TRASLADAD[OA] DE|DE (UCI|UTI|UCIA)([^A-Z]|$)|DESCART|\?' then
+      v_est := '';
+    end if;
+    v_ing := public.pl_fecha_iso(r.pd->>'ingreso');
+    v_nom := public.pl_name_norm(r.pd->>'nombre');
+    -- «Siguió en el censo» = la MISMA persona (mismo exp y nombre compatible; sin exp, mismo nombre) aparece DESPUÉS de esta
+    -- copia —viva en patients o en una copia posterior no técnica— en la MISMA hospitalización: misma fecha de ingreso; si
+    -- falta la fecha en alguno de los dos, cercanía (fila creada ≤ 1 día / copia ≤ 2 días después). Con las dos fechas y
+    -- distintas es un REINGRESO: este egreso cuenta.
     if exists (select 1 from public.patients p
-                where ((v_exp is not null and btrim(coalesce(p.exp, '')) = v_exp
-                        and public.pl_same_person(p.nombre, r.pd->>'nombre'))
-                    or (v_exp is null and public.pl_name_norm(r.pd->>'nombre') <> ''
-                        and public.pl_name_norm(p.nombre) = public.pl_name_norm(r.pd->>'nombre')))
-                  -- misma hospitalización: misma fecha de ingreso, o su fila es de ≤ 1 día después de esta copia
-                  -- (cambio de cama, fila reescrita). Un REINGRESO días después (otra fecha) no borra este egreso.
-                  and ((v_ing <> '' and left(coalesce(p.ingreso::text, ''), 10) = v_ing)
-                       or coalesce(p.created_at, now()) < r.archived_at + interval '1 day'))
-       or (v_exp is not null and v_ing <> '' and exists (
-              select 1 from public.archive b
-               where b.id <> r.id and b.archived_at > r.archived_at
-                 and btrim(coalesce(b.patient_data->>'exp', '')) = v_exp
-                 and left(btrim(coalesce(b.patient_data->>'ingreso', '')), 10) = v_ing
-                 and public.pl_same_person(b.patient_data->>'nombre', r.pd->>'nombre')
-                 and coalesce(b.note_data->>'_egreso', '') !~* 'CAMBIOS DE ESTE iPad|DUPLICADO|CAMA REASIGNADA \(otra persona'))
+                where ((v_exp is not null and btrim(coalesce(p.exp, '')) = v_exp and public.pl_same_person(p.nombre, r.pd->>'nombre'))
+                    or (v_exp is null and v_nom <> '' and public.pl_name_norm(p.nombre) = v_nom))
+                  and case when v_ing <> '' and public.pl_fecha_iso(p.ingreso::text) <> ''
+                           then public.pl_fecha_iso(p.ingreso::text) = v_ing
+                           else coalesce(p.created_at, now()) < r.archived_at + interval '1 day' end)
+       or exists (select 1 from public.archive b
+                   where b.id <> r.id and b.archived_at > r.archived_at
+                     and ((v_exp is not null and btrim(coalesce(b.patient_data->>'exp', '')) = v_exp
+                           and public.pl_same_person(b.patient_data->>'nombre', r.pd->>'nombre'))
+                       or (v_exp is null and v_nom <> '' and public.pl_name_norm(b.patient_data->>'nombre') = v_nom))
+                     and coalesce(b.note_data->>'_egreso', '') !~* 'CAMBIOS DE ESTE iPad|DUPLICADO|CAMA REASIGNADA \(otra persona'
+                     and case when v_ing <> '' and public.pl_fecha_iso(b.patient_data->>'ingreso') <> ''
+                              then public.pl_fecha_iso(b.patient_data->>'ingreso') = v_ing
+                              else b.archived_at < r.archived_at + interval '2 days' end)
     then
       v_tipo := 'no_egreso'; v_mot := 'siguió en el censo';
     elsif v_est ~ 'DEFUNCI|FALLEC' or v_et ~ '^(DEFUNCI|FALLEC)' then
@@ -104,6 +128,7 @@ begin
   return cuenta;
 end $function$;
 revoke all on function public.pl_egresos_corte(int, int) from public, anon, authenticated;
+revoke all on function public.pl_fecha_iso(text) from public, anon, authenticated;
 
 -- 06:00 de León = 12:00 UTC (México sin horario de verano desde 2022). Reprograma si ya existe.
 do $c$
@@ -117,7 +142,7 @@ end $c$;
 -- ───────────────────────────────────────────────────────────────────────────────────────
 -- REVERSA (comentada):
 --   select cron.unschedule('egresos-corte-0600-leon');
---   drop function public.pl_egresos_corte(int, int);
+--   drop function public.pl_egresos_corte(int, int); drop function public.pl_fecha_iso(text);
 --   Para quitar lo que clasificó el corte (no toca ningún motivo registrado por la hoja o una persona):
 --   update public.archive set note_data = note_data - '_egreso_auto_tipo' - '_egreso_auto_motivo' - '_egreso_auto_ts'
 --    where note_data ? '_egreso_auto_tipo';
