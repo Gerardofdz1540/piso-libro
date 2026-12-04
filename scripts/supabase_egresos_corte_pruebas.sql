@@ -227,6 +227,13 @@ begin
   assert pg_temp.auto(a2) = 'defuncion' and pg_temp.reg(a1) = 'cambio_servicio', 'K1 ' || pg_temp.auto(a2); n := n + 1;
   assert pg_temp.auto(a3) = 'no_egreso' and pg_temp.auto(a4) = 'defuncion', 'K2 ' || pg_temp.auto(a3) || '/' || pg_temp.auto(a4); n := n + 1;
 
+  -- L1 alta registrada en una copia anterior (se suspendió y regresó) y después DEFUNCIÓN → la defunción no se esconde
+  a1 := pg_temp.arch('E-121', 'HERNANDEZ ORTIZ JOSE LUIS', '5 days', 'DELICADO', 'RETIRADO DEL CENSO (hoja)', null, '2026-11-25');
+  x := public.archive_set_egreso_si_vacio(a1, 'alta', 'Censo (hoja · ALTAS)');
+  a2 := pg_temp.arch('E-121', 'HERNANDEZ ORTIZ JOSE LUIS', '10 hours', 'DEFUNCIÓN 03:20 HRS, CHOQUE SÉPTICO', 'RETIRADO DEL CENSO (hoja)', null, '2026-11-25');
+  r := public.pl_egresos_corte();
+  assert pg_temp.auto(a2) = 'defuncion' and pg_temp.reg(a1) = 'alta', 'L1 ' || pg_temp.auto(a2); n := n + 1;
+
   raise notice 'TODAS LAS PRUEBAS DEL CORTE PASARON (%)', n;
 end $t$;
 

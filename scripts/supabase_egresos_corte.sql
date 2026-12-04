@@ -18,6 +18,8 @@
 --      dice en medio («GRAVE, PROBABLE DEFUNCIÓN», «NO AMERITA UCI») no se interpreta → pasa a 5/6;
 --   5. se hizo la nota de egreso en la app (altas_docs del mismo expediente, −5 a +2 días) → alta;
 --   6. sin ningún dato → alta (presunta).
+-- Límite conocido: si la fila se volvió a poner SIN fecha de ingreso y entre las dos copias pasaron más de 2 días, se
+-- toman como dos hospitalizaciones (puede quedar una alta presunta de más; nunca esconde una defunción).
 -- Solo copias de los últimos 14 días (p_dias), archivadas hace ≥ 1 h (una fila a medio reescribir espera al corte
 -- siguiente), que no sean copias técnicas (rescates del iPad, duplicados, cama dada a otra persona) y en las que nadie
 -- haya tocado el motivo (_egreso_tipo_ts: una persona o la hoja lo eligió o lo borró a propósito).
@@ -99,7 +101,7 @@ create or replace function public.pl_egresos_corte(p_dias int default 14, p_min_
 as $function$
 declare
   r record; v_tipo text; v_mot text; v_exp text; v_ing text; v_nom text; v_est text; v_et text; n int;
-  v_vivo boolean; v_reg boolean; v_despues boolean; v_murio boolean; v_antes uuid[];
+  v_vivo boolean; v_reg boolean; v_despues boolean; v_murio boolean; v_mia boolean; v_antes uuid[];
   ts text := to_char(now() at time zone 'utc', 'YYYY-MM-DD"T"HH24:MI:SS"Z"');
   cuenta jsonb := '{}'::jsonb;
 begin
@@ -152,6 +154,10 @@ begin
        and public.pl_misma_hosp(r.pd, r.archived_at, b.patient_data, b.archived_at);
     if v_vivo then
       v_tipo := 'no_egreso'; v_mot := 'sigue en el censo';
+    -- Una DEFUNCIÓN escrita en ESTA copia nunca se esconde (ni por un motivo registrado en una copia anterior: la alta
+    -- se suspendió y regresó). Si además hay una copia posterior duplicada, esa queda como «no fue egreso» (2.ª pasada).
+    elsif (v_est ~ '^(DEFUNCI|FALLEC|FINAD|OBITO|MURIO|MUERT|ALTA POR (DEFUNCI|FALLEC|OBITO|MUERT))' or v_et ~ '^(DEFUNCI|FALLEC|FINAD|OBITO|MURIO|MUERT|ALTA POR (DEFUNCI|FALLEC|OBITO|MUERT))') and not v_despues then
+      v_tipo := 'defuncion'; v_mot := 'estado del censo';
     elsif v_reg then
       v_tipo := 'no_egreso'; v_mot := 'egreso registrado en otra copia';
     elsif v_despues then
@@ -188,7 +194,7 @@ begin
   -- egreso en otra copia: con motivo REGISTRADO (hoja o persona), o automático en una copia POSTERIOR (la quitaron de la
   -- hoja por error y regresó). Nunca toca un motivo registrado ni uno borrado a propósito.
   for r in
-    select a.id, a.patient_data pd, a.archived_at
+    select a.id, a.patient_data pd, a.note_data nd, a.archived_at
       from public.archive a
      where a.archived_at > now() - make_interval(days => greatest(p_dias, 1) + 60)
        and jsonb_typeof(a.patient_data) = 'object'
@@ -197,12 +203,15 @@ begin
        and coalesce(a.note_data->>'_egreso_auto_tipo', '') not in ('', 'no_egreso')
      for update of a skip locked
   loop
+    v_mia := btrim(upper(translate(coalesce(r.pd->>'estado', ''), 'ÁÉÍÓÚÜáéíóúü', 'AEIOUUaeiouu'))) ~ '^(DEFUNCI|FALLEC|FINAD|OBITO|MURIO|MUERT|ALTA POR (DEFUNCI|FALLEC|OBITO|MUERT))'
+          or btrim(upper(translate(coalesce(r.nd->>'_egreso', ''), 'ÁÉÍÓÚÜáéíóúü', 'AEIOUUaeiouu'))) ~ '^(DEFUNCI|FALLEC|FINAD|OBITO|MURIO|MUERT|ALTA POR (DEFUNCI|FALLEC|OBITO|MUERT))';
     if exists (select 1 from public.archive b
                 where b.id <> r.id and btrim(coalesce(b.patient_data->>'exp', '')) = btrim(coalesce(r.pd->>'exp', ''))
                   and jsonb_typeof(b.patient_data) = 'object'
                   and coalesce(b.note_data->>'_egreso', '') !~* 'CAMBIOS DE ESTE iPad|DUPLICADO|CAMA REASIGNADA \(otra persona'
                   and ((b.archived_at > r.archived_at and coalesce(b.note_data->>'_egreso_tipo', '') not in ('', 'no_egreso'))
-                       or (b.archived_at < r.archived_at and coalesce(b.note_data->>'_egreso_tipo', '') not in ('', 'no_egreso', 'cambio_servicio'))
+                       or (b.archived_at < r.archived_at and coalesce(b.note_data->>'_egreso_tipo', '') not in ('', 'no_egreso', 'cambio_servicio')
+                           and not v_mia)   -- una DEFUNCIÓN escrita en esta copia no la quita un motivo de una copia anterior
                        or (b.archived_at > r.archived_at and coalesce(b.note_data->>'_egreso_tipo', '') = ''
                            and coalesce(b.note_data->>'_egreso_auto_tipo', '') not in ('', 'no_egreso')))
                   and public.pl_misma_hosp(r.pd, r.archived_at, b.patient_data, b.archived_at)) then
