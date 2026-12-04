@@ -1,10 +1,9 @@
-// 🚪 Egresos sin motivo: aviso discreto (28 oct 2026, pedido de Gera). Pacientes ficticios.
-// · Una tarjeta pequeña abajo a la izquierda pregunta el motivo de los egresos de los últimos 7 días que nadie clasificó
-//   («3-160 · NOMBRE ya no aparece en el censo. ¿Cuál fue el motivo del egreso?») con un menú; chip 🚪 N en la barra.
-// · No cuenta copias técnicas, egresos con motivo ni a quien volvió al censo; la misma persona con dos copias se pregunta
-//   una vez y se guarda en las dos.
-// · No estorba: se esconde mientras se escribe; «Después» la pospone; «✕» la cierra hasta recargar; el chip la reabre.
-// · Defunción pide confirmar; si la red falla no se pierde; 🚪 Alta y la Papelera tienen los mismos motivos nuevos.
+// Egresos: corte automático de las 06:00 (4 dic 2026, pedido de Gera). Pacientes ficticios.
+// · Ya NO hay aviso «🚪 Egreso sin motivo» ni chip 🚪 en la barra: la base clasifica sola los egresos a las 06:00
+//   (pl_egresos_corte, scripts/supabase_egresos_corte.sql; pruebas en scripts/supabase_egresos_corte_pruebas.sql).
+// · La app ni siquiera consulta los egresos pendientes al abrir.
+// · La Papelera trae de la nube el motivo que puso el corte (marcado «(automático)»), y lo que elige una persona lo
+//   reemplaza y quita la marca. 🚪 Alta y la Papelera siguen con los mismos motivos.
 // node tests/headless/app_egresos.js   (ver run_all.sh)
 const { launch } = require('./_browser');
 const BASE_URL = process.env.PL_BASE_URL || 'http://127.0.0.1:8771';
@@ -35,20 +34,19 @@ const ARCH = [
 (async () => {
   const browser = await launch(); const page = await browser.newPage({ viewport: { width: 1180, height: 820 } });
   const errors = []; page.on('pageerror', e => errors.push(String((e && e.stack) || e).slice(0, 300)));
-  const archQ = [], rpc = []; let rpcFalla = false;
+  const archQ = [], rpc = [];
+  const UID = '11111111-2222-4333-8444-555555555555', UID2 = '11111111-2222-4333-8444-666666666666';
   await page.route('**/vendor/supabase*', r => r.abort());
   await page.route('**/rest/v1/**', async (route) => {
     const req = route.request(); const url = decodeURIComponent(req.url().replace(/^https?:\/\/[^/]+/, '')); const m = req.method();
     const json = (status, obj) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(obj) });
     if (url.startsWith('/rest/v1/patients')) return m === 'GET' ? json(200, PTS) : json(200, [{}]);
-    if (url.startsWith('/rest/v1/rpc/archive_set_egreso')) {
-      if (rpcFalla) return json(503, { message: 'down' });
-      const b = JSON.parse(req.postData() || '{}'); rpc.push(b);
-      ARCH.forEach(a => { if (a.id === b.p_id) a.tipo = b.p_tipo || null; });
-      return json(200, 'ok');
-    }
+    if (url.startsWith('/rest/v1/rpc/archive_set_egreso')) { rpc.push(JSON.parse(req.postData() || '{}')); return json(200, 'ok'); }
     if (url.startsWith('/rest/v1/archive') && m === 'GET') {
       archQ.push(url);
+      if (/id=in\./.test(url)) return json(200, [
+        { id: UID, tipo: null, por: null, ts: null, auto: 'alta', automot: 'sin dato, presunta' },
+        { id: UID2, tipo: null, por: null, ts: null, auto: null, automot: null }]);
       if (/nombre:patient_data->>nombre/.test(url)) return json(200, ARCH.map(a => Object.assign({}, a)));
       return json(200, []);
     }
@@ -59,85 +57,65 @@ const ARCH = [
   let pass = 0, fail = 0; const check = (n, c, x) => { if (c) { pass++; console.log('PASS ' + n); } else { fail++; console.log('FAIL ' + n + (x ? ' :: ' + String(x).slice(0, 700) : '')); } };
   await page.goto(BASE_URL + '/index.html', { waitUntil: 'load', timeout: 90000 });
   await page.waitForFunction(() => typeof patients !== 'undefined' && patients.length === 2, null, { timeout: 30000 });
-  const vis = () => page.evaluate(() => { const c = document.getElementById('egreso-card'); return !!(c && c.classList.contains('show')); });
-  const estado = () => page.evaluate(() => {
-    const c = document.getElementById('egreso-card'); const chip = document.querySelector('#board-nav [data-testid="egreso-chip"]');
-    const r = c ? c.getBoundingClientRect() : null;
-    return { show: !!(c && c.classList.contains('show')), txt: c ? c.textContent.replace(/\s+/g, ' ') : '', chip: chip ? chip.textContent.trim() : '', izq: r ? Math.round(r.left) : -1, abajo: r ? Math.round(innerHeight - r.bottom) : -1 };
-  });
-  const elegir = async (texto) => {
-    // El menú sustituye al <select> en el siguiente cuadro (requestAnimationFrame): se espera a su botón.
-    await page.waitForFunction((id) => { const s = document.querySelector('[data-testid="' + id + '"]'); if (s && !s.__trig && window.residSyncSelects) window.residSyncSelects(); return !!(s && s.__trig && s.__trig.isConnected); }, 'egreso-card-select', { timeout: 15000 });
-    await page.evaluate(() => { const sel = document.querySelector('[data-testid="egreso-card-select"]'); sel.__trig.click(); });
-    await page.waitForSelector('.resid-sheet-backdrop.rs-open .resid-sheet-row');
-    await page.evaluate((t) => { const r = Array.from(document.querySelectorAll('.resid-sheet-backdrop.rs-open .resid-sheet-row')).find(x => x.querySelector('.rs-tx').textContent.trim().indexOf(t) === 0); r.click(); }, texto);
-    await page.waitForTimeout(700);
-  };
-
-  // La primera revisión va sola a los 6 s del arranque (no compite con la carga).
-  await page.waitForFunction(() => { const c = document.getElementById('egreso-card'); return c && c.classList.contains('show'); }, null, { timeout: 20000 });
-  let e = await estado();
-  check('E1 a los segundos de abrir aparece la tarjeta abajo a la izquierda con la cama, el nombre y la pregunta; 2 pendientes (chip 🚪 2)',
-    /3-160 · LUIS MORA PENA ya no aparece en el censo/.test(e.txt) && /¿Cuál fue el motivo del egreso\?/.test(e.txt) && /1 de 2/.test(e.txt) && e.chip === '🚪 2' && e.izq >= 0 && e.izq <= 20 && e.abajo >= 0 && e.abajo <= 40, JSON.stringify(e));
-  const q = archQ.find(u => /nombre:patient_data/.test(u)) || '';
-  check('E2 la consulta trae solo nombre, cama, expediente y motivo de los últimos 7 días (no la nota completa); no cuenta el que tiene motivo, la copia técnica ni a quien volvió al censo',
-    /archived_at=gte\./.test(q) && /tipo:note_data->>_egreso_tipo/.test(q) && !/select=\*/.test(q) && !/[,=]note_data(,|&|$)/.test(q) && !/EVA SOLIS|ROSA PEREZ|ANA DIAZ/.test(e.txt), q);
-  const opts = await page.evaluate(() => Array.from(document.querySelectorAll('[data-testid="egreso-card-select"] option')).map(o => o.textContent));
-  check('E3 el menú trae alta, defunción, cambio de servicio, contrarreferencia, traslado, alta voluntaria, fuga, otro y «no fue egreso»',
-    opts.join('|') === '— elegir —|Alta a domicilio|Defunción|Cambio de servicio|Contrarreferencia|Traslado a otro hospital|Alta voluntaria|Fuga / abandono|Otro motivo|No fue egreso (error del censo)', opts.join('|'));
-  // No estorba: al escribir se esconde y regresa al terminar.
-  await page.evaluate(() => { const ta = document.querySelector('textarea[data-field="pendientes"]'); ta.focus(); });
-  await page.waitForTimeout(200);
-  const escribiendo = await vis();
-  await page.evaluate(() => { document.activeElement.blur(); });
-  await page.waitForTimeout(1200);
-  check('E4 mientras se escribe en una caja la tarjeta se esconde; al terminar regresa', escribiendo === false && await vis() === true, String(escribiendo));
-  // Elegir el motivo
-  await elegir('Cambio de servicio');
-  e = await estado();
-  await page.waitForTimeout(900);   // el buscador del menú se enfoca 320 ms después de abrirlo
-  e = await estado();
-  check('E5 al elegir «Cambio de servicio» se guarda en las DOS copias de la misma persona (con quién) y pasa al siguiente, a la vista; chip 🚪 1',
-    e.show && rpc.length === 2 && rpc.every(b => b.p_tipo === 'cambio_servicio' && b.p_por === 'Tester') && rpc.map(b => b.p_id).sort().join() === 'a1,a2' && /2-061 · IVAN ROJO LARA/.test(e.txt) && !/1 de/.test(e.txt) && e.chip === '🚪 1', JSON.stringify({ rpc, e }));
-  // Después: se pospone en este dispositivo; el chip la vuelve a abrir.
-  await page.click('[data-testid="egreso-despues"]');
-  await page.waitForTimeout(300);
-  const tras = await estado();
-  const snooze = await page.evaluate(() => JSON.parse(localStorage.getItem('pl_egreso_snooze') || '{}'));
-  await page.evaluate(() => _egresosRevisar()); await page.waitForTimeout(500);
-  const sigueOculta = !(await vis());
-  await page.click('[data-testid="egreso-chip"]'); await page.waitForTimeout(300);
-  check('E6 «Después» la esconde (se pospone 3 h aunque se vuelva a revisar) y el chip 🚪 1 la vuelve a abrir', !tras.show && tras.chip === '🚪 1' && Object.keys(snooze).length === 1 && sigueOculta && await vis(), JSON.stringify({ tras, snooze, sigueOculta }));
-  // Un campo enfocado que desaparece sin soltar el foco (tarjeta repintada; Safari no avisa): la tarjeta regresa sola.
-  await page.evaluate(() => { const ta = document.createElement('textarea'); ta.id = '__tmp_ta'; document.body.appendChild(ta); ta.focus(); });
-  await page.waitForTimeout(300);
-  const tapada = !(await vis());
-  await page.evaluate(() => { const ta = document.getElementById('__tmp_ta'); ta.remove(); });
-  await page.waitForTimeout(2500);
-  check('E6b si el campo donde se escribía se quita sin soltar el foco, la tarjeta vuelve sola', tapada && await vis(), String(tapada));
-  // ✕: cerrada hasta recargar
-  await page.click('#egreso-card .eg-x'); await page.waitForTimeout(200);
-  await page.evaluate(() => _egresosRevisar()); await page.waitForTimeout(500);
-  const cerrada = !(await vis());
-  await page.click('[data-testid="egreso-chip"]'); await page.waitForTimeout(300);
-  check('E7 «✕» la cierra por esta sesión (aunque se revise otra vez) y el chip la reabre', cerrada && await vis(), String(cerrada));
-  // Sin red: no se pierde
-  rpcFalla = true;
-  await elegir('Contrarreferencia');
-  e = await estado(); rpcFalla = false;
-  const selVal = await page.evaluate(() => document.querySelector('[data-testid="egreso-card-select"]').value);
-  check('E8 si la red falla no se pierde: la tarjeta sigue en el mismo paciente y el menú regresa a «— elegir —»', /IVAN ROJO LARA/.test(e.txt) && e.chip === '🚪 1' && selVal === '', JSON.stringify({ e, selVal }));
-  // Defunción pide confirmar
-  const n0 = rpc.length;
-  await elegir('Defunción');
-  e = await estado();
-  check('E9 «Defunción» pide confirmar y se guarda; sin pendientes ya no hay tarjeta ni chip',
-    window_confirm_ok(await page.evaluate(() => window.__confirms.slice(-1)[0] || '')) && rpc.length === n0 + 1 && rpc[rpc.length - 1].p_id === 'a6' && rpc[rpc.length - 1].p_tipo === 'defuncion' && !e.show && e.chip === '', JSON.stringify({ e, last: rpc[rpc.length - 1] }));
-  function window_confirm_ok(m) { return /DEFUNCIÓN de IVAN ROJO LARA/.test(m); }
+  // Antes la tarjeta salía a los 6 s del arranque: se espera de más.
+  await page.waitForTimeout(9000);
+  const e1 = await page.evaluate(() => ({ card: !!document.getElementById('egreso-card'), chip: !!document.querySelector('[data-testid="egreso-chip"], .bn-egreso'),
+    funcs: ['_egresosRevisar', '_egresosIniciar', '_egresosRender', '_egresoChipHtml'].filter(f => typeof window[f] === 'function') }));
+  check('E1 al abrir ya NO aparece el aviso «Egreso sin motivo» ni el chip 🚪 (aunque haya egresos sin motivo en la nube)',
+    !e1.card && !e1.chip && e1.funcs.length === 0, JSON.stringify(e1));
+  check('E2 la app no consulta los egresos pendientes al abrir (lo decide el corte de las 06:00 en la base)',
+    !archQ.some(u => /nombre:patient_data->>nombre/.test(u)), archQ.join(' | '));
+  // Papelera: el motivo que puso el corte llega de la nube y se marca «(automático)».
+  await page.evaluate((ids) => {
+    archivados = [
+      { nombre: 'LUIS MORA PENA', cama: '3-160', exp: '26-90010', estado: 'ESTABLE', _supaArchiveId: ids[0], _archivedAt: new Date().toISOString(), _archiveKey: 'k1', _note: { _egreso: 'RETIRADO DEL CENSO (hoja)' } },
+      { nombre: 'IVAN ROJO LARA', cama: '2-061', exp: '26-90013', estado: 'DELICADO', _supaArchiveId: ids[1], _archivedAt: new Date().toISOString(), _archiveKey: 'k2', _note: { _egreso: 'RETIRADO DEL CENSO (hoja)' } }];
+    currentView = 'papelera'; renderPapelera();
+  }, [UID, UID2]);
+  const antes = await page.evaluate(() => (document.querySelector('[data-testid="egresos-sin-motivo"]') || {}).textContent || '');
+  await page.waitForFunction(() => !!document.querySelector('[data-testid="egreso-auto-0"]'), null, { timeout: 10000 }).catch(() => {});
+  const e3 = await page.evaluate(() => ({ sel0: (document.querySelector('[data-testid="egreso-tipo-0"]') || {}).value, auto0: !!document.querySelector('[data-testid="egreso-auto-0"]'),
+    sel1: (document.querySelector('[data-testid="egreso-tipo-1"]') || {}).value, auto1: !!document.querySelector('[data-testid="egreso-auto-1"]'),
+    banner: (document.querySelector('[data-testid="egresos-sin-motivo"]') || {}).textContent || '' }));
+  const qIn = archQ.find(u => /id=in\./.test(u)) || '';
+  check('E3 Papelera: el texto dice que se clasifican solos a las 06:00 (sin alarma)', /se clasifica.*solo.*06:00/.test(antes.replace(/\s+/g, ' ')), antes);
+  check('E4 Papelera trae de la nube el motivo del corte (campo aparte _egreso_auto_tipo; solo id/motivo de los que no tienen motivo registrado) y lo marca «(automático)»; el que sigue sin motivo queda igual',
+    e3.sel0 === 'alta' && e3.auto0 && e3.sel1 === '' && /_egreso_auto_tipo/.test(qIn) && !e3.auto1 && /id=in\.\(/.test(qIn) && qIn.indexOf(UID) > 0 && !/select=\*/.test(qIn) && /1 egreso sin motivo/.test(e3.banner), JSON.stringify({ e3, qIn }));
+  // ✓ Confirmar: el automático queda como motivo REGISTRADO (archive_set_egreso), sin pasar por otro valor.
+  // (la vista Papelera no está a la vista en esta prueba: se pulsa por código, como el onclick)
+  await page.evaluate(() => document.querySelector('[data-testid="egreso-confirmar-0"]').click()); await page.waitForTimeout(400);
+  const e4b = await page.evaluate(() => ({ t: archivados[0]._note._egreso_tipo, marca: !!document.querySelector('[data-testid="egreso-auto-0"]'), boton: !!document.querySelector('[data-testid="egreso-confirmar-0"]') }));
+  check('E4b «✓ Confirmar» registra el motivo automático (una sola llamada, con quién) y deja de decir «(automático)»',
+    e4b.t === 'alta' && !e4b.marca && !e4b.boton && rpc.length === 1 && rpc[0].p_id === UID && rpc[0].p_tipo === 'alta' && rpc[0].p_por === 'Tester', JSON.stringify({ e4b, rpc }));
+  // Borrarlo a propósito (—): no vuelve a mostrarse el automático y el aviso ya no promete el corte para ese.
+  await page.evaluate(async () => { const s = document.querySelector('[data-testid="egreso-tipo-0"]'); s.value = ''; await setEgresoTipo(0, s); });
+  const e4c = await page.evaluate(() => ({ sel: document.querySelector('[data-testid="egreso-tipo-0"]').value, marca: !!document.querySelector('[data-testid="egreso-auto-0"]'),
+    banner: ((document.querySelector('[data-testid="egresos-sin-motivo"]') || {}).textContent || '').replace(/\s+/g, ' ') }));
+  check('E4c al borrar el motivo a propósito no reaparece el automático, y el aviso no promete clasificarlo a las 06:00',
+    e4c.sel === '' && !e4c.marca && /que el corte no clasifica/.test(e4c.banner) && rpc.length === 2 && rpc[1].p_tipo === '', JSON.stringify({ e4c, rpc }));
+  // «—» directamente sobre un automático (sin confirmarlo antes): se guarda como borrado a propósito
+  await page.evaluate((id) => { archivados.push({ nombre: 'EVA SOLIS CANO', cama: '3-161', exp: '26-90011', _supaArchiveId: id, _archivedAt: new Date().toISOString(), _archiveKey: 'k3', _note: { _egreso: 'RETIRADO DEL CENSO (hoja)', _egreso_auto_tipo: 'defuncion', _egreso_auto_motivo: 'estado del censo' } }); renderPapelera(); }, '11111111-2222-4333-8444-777777777777');
+  const n4 = rpc.length;
+  await page.evaluate(async () => { const s = document.querySelector('[data-testid="egreso-tipo-2"]'); s.value = ''; await setEgresoTipo(2, s); });
+  const e4d = await page.evaluate(() => ({ sel: document.querySelector('[data-testid="egreso-tipo-2"]').value, marca: !!document.querySelector('[data-testid="egreso-auto-2"]'), ts: !!archivados[2]._note._egreso_tipo_ts }));
+  check('E4d «—» sobre un automático sin confirmar: se guarda (archive_set_egreso con \'\') y el automático no reaparece', rpc.length === n4 + 1 && rpc[rpc.length - 1].p_tipo === '' && e4d.sel === '' && !e4d.marca && e4d.ts, JSON.stringify({ e4d, rpc }));
+  // ✓ Confirmar una DEFUNCIÓN automática y cancelar: el botón vuelve a servir
+  await page.evaluate(() => { archivados[2]._note = { _egreso: 'RETIRADO DEL CENSO (hoja)', _egreso_auto_tipo: 'defuncion', _egreso_auto_motivo: 'estado del censo' }; renderPapelera(); window.__confirmNo = true; window.confirm = function (m) { window.__confirms.push(String(m)); return !window.__confirmNo; }; });
+  const n5 = rpc.length;
+  await page.evaluate(async () => { const b = document.querySelector('[data-testid="egreso-confirmar-2"]'); await _egresoConfirmarAuto(2, b); });
+  const e4e = await page.evaluate(() => ({ dis: (document.querySelector('[data-testid="egreso-confirmar-2"]') || {}).disabled, pidio: /DEFUNCIÓN/.test(window.__confirms.slice(-1)[0] || '') }));
+  await page.evaluate(() => { window.__confirmNo = false; });
+  check('E4e «✓ Confirmar» de una DEFUNCIÓN pide confirmar; si se cancela no guarda y el botón sigue sirviendo', e4e.pidio && e4e.dis === false && rpc.length === n5, JSON.stringify({ e4e, rpc: rpc.length - n5 }));
+  rpc.length = 0;
+  // Una persona lo corrige: se guarda el suyo y se quita la marca automática.
+  await page.evaluate(async () => { const s = document.querySelector('[data-testid="egreso-tipo-0"]'); s.value = 'contrarreferencia'; s.dispatchEvent(new Event('change')); await new Promise(r => setTimeout(r, 400)); });
+  const e5 = await page.evaluate(() => ({ t: archivados[0]._note._egreso_tipo, sel: document.querySelector('[data-testid="egreso-tipo-0"]').value, marca: !!document.querySelector('[data-testid="egreso-auto-0"]') }));
+  check('E5 al corregirlo en la Papelera se guarda (archive_set_egreso con quién) y deja de decir «(automático)»',
+    e5.t === 'contrarreferencia' && e5.sel === 'contrarreferencia' && !e5.marca && rpc.length === 1 && rpc[0].p_id === UID && rpc[0].p_tipo === 'contrarreferencia' && rpc[0].p_por === 'Tester', JSON.stringify({ e5, rpc }));
   // 🚪 Alta y Papelera: los mismos motivos
   const alta = await page.evaluate(() => { openConfirm(pid(patients[0])); const o = Array.from(document.querySelectorAll('#confirm-egreso-tipo option')).map(x => x.value); document.getElementById('confirm-modal').style.display = 'none'; return o; });
   const pap = await page.evaluate(() => { archivados = [{ nombre: 'PRUEBA FICTICIA', cama: '3-170', _supaArchiveId: 'zz', _archivedAt: new Date().toISOString(), _note: { _egreso: 'RETIRADO DEL CENSO (hoja)' } }]; renderPapelera(); return Array.from(document.querySelectorAll('[data-testid="egreso-tipo-0"] option')).map(x => x.value); });
-  check('E10 🚪 Alta y la Papelera ofrecen los mismos motivos nuevos', alta.join() === ',alta,defuncion,cambio_servicio,contrarreferencia,traslado,alta_voluntaria,fuga,otro,no_egreso' && pap.join() === alta.join(), JSON.stringify({ alta, pap }));
+  check('E6 🚪 Alta y la Papelera ofrecen los mismos motivos', alta.join() === ',alta,defuncion,cambio_servicio,contrarreferencia,traslado,alta_voluntaria,fuga,otro,no_egreso' && pap.join() === alta.join(), JSON.stringify({ alta, pap }));
 
   check('sin errores de página', errors.length === 0, errors.join(' | '));
   console.log(`\n${pass} passed, ${fail} failed`);

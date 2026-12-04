@@ -919,16 +919,29 @@ una copia: además trae pestañas listas para estadística.
     de servicio, contrarreferencia, traslado a otro hospital, alta voluntaria, fuga / abandono, otro motivo o «no fue
     egreso (error del censo)»). **Es obligatorio** (28 oct 2026): sin elegirlo, el botón avisa y abre el menú. Al cambiar
     el estado a ALTA o DEFUNCIÓN, ese estado ya es el motivo;
-  - **aviso discreto «🚪 Egreso sin motivo»** (28 oct 2026): cuando un paciente ya no aparece en el censo (alta en la app o
-    retirado por la hoja) y nadie dijo el motivo, una tarjeta pequeña abajo a la izquierda pregunta «3-160 · NOMBRE ya no
-    aparece en el censo. ¿Cuál fue el motivo del egreso?» con el menú. No bloquea nada:
-    - se esconde mientras escribes o hay una ventana abierta;
-    - «Después» la pospone 3 horas en ese dispositivo; «✕» la cierra hasta recargar;
-    - el chip **🚪 N** de la barra del paciente dice cuántos faltan y la vuelve a abrir;
-    - solo pregunta por los egresos de los últimos 7 días (los más viejos se clasifican en la Papelera);
-    - lo que elija cualquiera queda para todos; «Defunción» pide confirmar;
-    - si el paciente volvió al censo, no pregunta;
-  - en la **Papelera**, cada egreso tiene su selector «Motivo», y arriba aparece cuántos egresos no lo tienen;
+  - **corte automático de las 06:00** (4 dic 2026; reemplaza al aviso «🚪 Egreso sin motivo», que ya no existe): la app
+    ya no pregunta nada. Todos los días a las 06:00 de León la base (`pl_egresos_corte`, programada en pg_cron
+    `egresos-corte-0600-leon`; `scripts/supabase_egresos_corte.sql`) clasifica cada egreso de los últimos 14 días que
+    siga sin motivo, archivado hace 1 h o más (lo más reciente espera al día siguiente), con lo que dice el censo:
+    1. el paciente **sigue en el censo** en la misma hospitalización (misma fecha de ingreso) → «No fue egreso»;
+    2. hay una copia posterior de la misma hospitalización (cambio de cama, copia repetida) → esa no fue egreso: solo
+       la **última copia** de cada hospitalización es el egreso;
+    3. esa copia o una anterior de la misma hospitalización dice **DEFUNCIÓN** (también FALLECE, ÓBITO, MURIÓ, ALTA POR
+       DEFUNCIÓN…) → defunción, una sola vez; si la quitaron de la hoja por error y regresó, la copia vieja ya clasificada
+       pasa a «no fue egreso»;
+    4. el ESTADO **empieza** con alta voluntaria, (pasa a) UCI (cambio de servicio), traslado a… o alta → ese motivo. Lo
+       que diga en medio del texto («GRAVE, PROBABLE DEFUNCIÓN», «NO AMERITA UCI») no se interpreta;
+    5. se hizo la nota de egreso en la app (🧾) → alta a domicilio;
+    6. sin ningún dato → alta a domicilio **presunta**.
+    Los «no identificados» (DESCONOCIDO, NN…) sin expediente nunca se confunden entre sí.
+    Si otra copia de la misma hospitalización ya tiene motivo registrado (hoja o persona), esta es «no fue egreso»;
+    un «cambio de servicio» registrado en una copia anterior (pasó a UCI) no cierra la hospitalización.
+    Un reingreso (otra fecha de ingreso, aunque sea en menos de 24 h) sí es otro egreso.
+    Se guarda APARTE del motivo registrado (`_egreso_auto_tipo`): en la Papelera dice «(automático)» con un botón **✓ Confirmar** para registrarlo; la hoja (ALTAS /
+    DEFUNCIONES) y lo que elige una persona en la Papelera siguen mandando, y el **registro de pacientes no cuenta una
+    alta presunta como motivo registrado** (no baja la mortalidad). Si alguien borra a propósito el motivo, el corte no
+    lo vuelve a poner. Las copias técnicas (rescates del iPad, duplicados, cama dada a otra persona) no se clasifican;
+  - en la **Papelera**, cada egreso tiene su selector «Motivo», y arriba dice cuántos esperan el corte de las 06:00;
   - el motivo se guarda en la nube con la función `archive_set_egreso` (`scripts/supabase_archive_egreso.sql`, ya
     aplicada); se une a la copia sin pisar la nota;
   - el registro lo toma aunque la copia sea vieja.

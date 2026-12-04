@@ -422,7 +422,8 @@ const store = {
       { nombre: 'SIN SUBIR AUN', cama: '3-311', exp: '26-70011', estado: 'ESTABLE', _archivedAt: new Date().toISOString(), _archiveKey: 'k11', _note: { _egreso: 'EGRESO' } },
       { nombre: 'COPIA DE RESCATE', cama: '3-312', exp: '26-70012', _archivedAt: new Date().toISOString(), _archiveKey: 'k12', _supaArchiveId: 'aaaa-12', _note: { _egreso: 'CAMBIOS DE ESTE iPad SIN SUBIR (x)' } });
     renderPapelera();
-    const banner = () => ((document.querySelector('[data-testid="egresos-sin-motivo"]') || {}).textContent || '');
+    // data-n: cuántos egresos sin motivo cuenta el aviso (el texto trae también «06:00» y «14 días»).
+    const banner = () => { const b = document.querySelector('[data-testid="egresos-sin-motivo"]'); return b ? (b.textContent || '') + ' [n=' + b.dataset.n + ']' : ''; };
     const antes = banner();
     const sel0 = document.querySelector('[data-testid="egreso-tipo-0"]'); sel0.value = 'alta'; await setEgresoTipo(0, sel0);
     const despues = banner();
@@ -433,7 +434,7 @@ const store = {
   });
   check('S19b Papelera: aviso de egresos sin motivo; elegir uno lo guarda en la nube (archive_set_egreso con id, tipo y quién) y el aviso baja',
     /egresos? sin motivo/.test(s19b.antes) && s19b.tipo0 === 'alta' && store.rpc.length === 1 && store.rpc[0].p_id === 'aaaa-10' && store.rpc[0].p_tipo === 'alta' && store.rpc[0].p_por === 'Tester Uno'
-    && (parseInt(s19b.antes.replace(/\D+/g, ' ').trim(), 10) - 1 === (parseInt(s19b.despues.replace(/\D+/g, ' ').trim(), 10) || 0)), JSON.stringify({ s19b, rpc: store.rpc }));
+    && (parseInt((/\[n=(\d+)\]/.exec(s19b.antes) || [])[1], 10) - 1 === (parseInt((/\[n=(\d+)\]/.exec(s19b.despues) || [])[1], 10) || 0)), JSON.stringify({ s19b, rpc: store.rpc }));
   check('S19c sin copia en la nube todavía: no se guarda a medias (aviso y el selector vuelve); las copias de rescate no se clasifican',
     s19b.tipo1 === '' && s19b.sel1 === '' && /todavía no sube/.test(s19b.alerta) && s19b.rescate && store.rpc.length === 1, JSON.stringify(s19b));
   store.rpcFalla = true;
