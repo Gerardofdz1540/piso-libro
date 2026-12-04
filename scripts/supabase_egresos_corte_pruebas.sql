@@ -187,7 +187,34 @@ begin
   a3 := pg_temp.arch('E-092', 'TORRES MEJIA ROSA', '3 days', 'ESTABLE', 'RETIRADO DEL CENSO (hoja)', 'alta', '2026-11-28');
   a4 := pg_temp.arch('E-092', 'TORRES MEJIA ROSA', '2 hours', 'ESTABLE', 'RETIRADO DEL CENSO (hoja)', null, '2026-11-28');
   r := public.pl_egresos_corte();
-  assert pg_temp.reg(a3) = 'alta' and pg_temp.auto(a3) = '' and pg_temp.auto(a4) = 'alta', 'H3'; n := n + 1;
+  -- …y la copia nueva no es otro egreso: la hospitalización ya tiene su alta registrada
+  assert pg_temp.reg(a3) = 'alta' and pg_temp.auto(a3) = '' and pg_temp.auto(a4) = 'no_egreso', 'H3 ' || pg_temp.auto(a4); n := n + 1;
+
+  -- J1/J2 la copia POSTERIOR duplicada la descartó una persona («no fue egreso» o borrada): la anterior es el egreso
+  a1 := pg_temp.arch('E-101', 'HERNANDEZ CRUZ PEDRO', '30 hours', 'DEFUNCIÓN 04:10 HRS', 'RETIRADO DEL CENSO (hoja)', null, '2026-11-28');
+  a2 := pg_temp.arch('E-101', 'HERNANDEZ CRUZ PEDRO', '29 hours', 'DEFUNCIÓN 04:10 HRS', 'RETIRADO DEL CENSO (hoja)', null, '2026-11-28');
+  x := public.archive_set_egreso(a2, 'no_egreso', 'Diego');
+  a3 := pg_temp.arch('E-102', 'HERNANDEZ CRUZ JUAN', '30 hours', 'DEFUNCIÓN 04:10 HRS', 'RETIRADO DEL CENSO (hoja)', null, '2026-11-28');
+  a4 := pg_temp.arch('E-102', 'HERNANDEZ CRUZ JUAN', '29 hours', 'DEFUNCIÓN 04:10 HRS', 'RETIRADO DEL CENSO (hoja)', null, '2026-11-28');
+  x := public.archive_set_egreso(a4, 'alta', 'Diego'); x := public.archive_set_egreso(a4, '', 'Diego');
+  -- J3 la hoja YA registró la defunción en la copia anterior; la copia nueva (la volvieron a poner) no es otro egreso
+  a5 := pg_temp.arch('E-103', 'RAMIREZ TORRES JOSE LUIS', '30 hours', 'DELICADO, PO LAPE', 'RETIRADO DEL CENSO (hoja)', null, '2026-11-28');
+  x := public.archive_set_egreso_si_vacio(a5, 'defuncion', 'Censo (hoja · DEFUNCIONES)');
+  a6 := pg_temp.arch('E-103', 'RAMIREZ TORRES JOSE LUIS', '20 hours', 'DELICADO, PO LAPE', 'RETIRADO DEL CENSO (hoja)', null, '2026-11-28');
+  r := public.pl_egresos_corte();
+  assert pg_temp.auto(a1) = 'defuncion' and pg_temp.auto(a2) = '' and pg_temp.reg(a2) = 'no_egreso', 'J1 ' || pg_temp.auto(a1); n := n + 1;
+  assert pg_temp.auto(a3) = 'defuncion' and pg_temp.auto(a4) = '', 'J2 ' || pg_temp.auto(a3); n := n + 1;
+  assert pg_temp.auto(a6) = 'no_egreso' and pg_temp.mot(a6) = 'egreso registrado en otra copia' and pg_temp.reg(a5) = 'defuncion', 'J3 ' || pg_temp.auto(a6); n := n + 1;
+  -- J4 un corte ya dijo «alta» de la copia vieja; regresó, falleció y la hoja registró la defunción en la copia nueva
+  a7 := pg_temp.arch('E-104', 'TORRES MEJIA ANA', '3 days', 'GRAVE', 'RETIRADO DEL CENSO (hoja)', null, '2026-11-28');
+  r := public.pl_egresos_corte(); assert pg_temp.auto(a7) = 'alta', 'J4a';
+  a8 := pg_temp.arch('E-104', 'TORRES MEJIA ANA', '30 minutes', 'GRAVE', 'RETIRADO DEL CENSO (hoja)', null, '2026-11-28');
+  x := public.archive_set_egreso_si_vacio(a8, 'defuncion', 'Censo (hoja · DEFUNCIONES)');
+  r := public.pl_egresos_corte();
+  assert pg_temp.auto(a7) = 'no_egreso' and (r->>'reclasificadas')::int = 1, 'J4 ' || pg_temp.auto(a7) || ' ' || r::text; n := n + 1;
+  -- J5 datos raros no rompen el corte
+  insert into public.archive (patient_data, note_data, archived_at, archived_by) values ('null'::jsonb, null, now() - interval '5 hours', 'x'), ('"texto"'::jsonb, '{}'::jsonb, now() - interval '5 hours', 'x');
+  r := public.pl_egresos_corte(); n := n + 1;
 
   raise notice 'TODAS LAS PRUEBAS DEL CORTE PASARON (%)', n;
 end $t$;

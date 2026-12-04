@@ -61,6 +61,29 @@ end $function$;
 -- Búsqueda de las otras copias del mismo expediente (el corte la hace por cada copia candidata).
 create index if not exists archive_exp_btrim_idx on public.archive ((btrim(coalesce(patient_data->>'exp', ''))));
 
+-- ¿Las dos copias (patient_data + archived_at) son la MISMA hospitalización de la MISMA persona?
+-- Persona: mismo exp y nombre compatible; si ninguna tiene exp, el MISMO nombre y nunca un «no identificado» (si solo una
+-- tiene exp no se emparejan). Hospitalización: misma fecha de ingreso; si falta en alguna, ≤ 2 días entre copias.
+create or replace function public.pl_misma_hosp(a jsonb, a_at timestamptz, b jsonb, b_at timestamptz)
+ returns boolean
+ language plpgsql
+ stable
+ set search_path to 'public'
+as $function$
+declare ea text := btrim(coalesce(a->>'exp', '')); eb text := btrim(coalesce(b->>'exp', ''));
+        ia text; ib text; na text;
+begin
+  if ea <> '' then
+    if eb <> ea or not public.pl_same_person(a->>'nombre', b->>'nombre') then return false; end if;
+  else
+    na := public.pl_name_norm(a->>'nombre');
+    if eb <> '' or na = '' or public.pl_name_placeholder(a->>'nombre') or public.pl_name_norm(b->>'nombre') <> na then return false; end if;
+  end if;
+  ia := public.pl_fecha_iso(a->>'ingreso'); ib := public.pl_fecha_iso(b->>'ingreso');
+  if ia <> '' and ib <> '' then return ia = ib; end if;
+  return abs(extract(epoch from b_at - a_at)) < 2 * 86400;
+end $function$;
+
 create or replace function public.pl_egresos_corte(p_dias int default 14, p_min_horas int default 1)
  returns jsonb
  language plpgsql
@@ -68,8 +91,8 @@ create or replace function public.pl_egresos_corte(p_dias int default 14, p_min_
  set search_path to 'public'
 as $function$
 declare
-  r record; v_tipo text; v_mot text; v_exp text; v_ing text; v_nom text; v_pla boolean; v_est text; v_et text; n int;
-  v_vivo boolean; v_despues boolean; v_murio boolean; v_antes uuid[];
+  r record; v_tipo text; v_mot text; v_exp text; v_ing text; v_nom text; v_est text; v_et text; n int;
+  v_vivo boolean; v_reg boolean; v_despues boolean; v_murio boolean; v_antes uuid[];
   ts text := to_char(now() at time zone 'utc', 'YYYY-MM-DD"T"HH24:MI:SS"Z"');
   cuenta jsonb := '{}'::jsonb;
 begin
@@ -78,6 +101,7 @@ begin
       from public.archive a
      where a.archived_at > now() - make_interval(days => greatest(p_dias, 1))
        and a.archived_at <= now() - make_interval(hours => greatest(p_min_horas, 0))
+       and jsonb_typeof(a.patient_data) = 'object'
        and coalesce(a.note_data->>'_egreso_tipo', '') = ''
        and coalesce(a.note_data->>'_egreso_auto_tipo', '') = ''
        and not (coalesce(a.note_data, '{}'::jsonb) ? '_egreso_tipo_ts')
@@ -87,64 +111,43 @@ begin
      order by a.archived_at
      for update of a skip locked
   loop
-    v_exp := nullif(btrim(coalesce(r.pd->>'exp', '')), '');
+    v_exp := btrim(coalesce(r.pd->>'exp', ''));
     v_est := btrim(upper(translate(coalesce(r.pd->>'estado', ''), 'ÁÉÍÓÚÜáéíóúü', 'AEIOUUaeiouu')));
     v_et  := btrim(upper(translate(coalesce(r.nd->>'_egreso', ''), 'ÁÉÍÓÚÜáéíóúü', 'AEIOUUaeiouu')));
     v_ing := public.pl_fecha_iso(r.pd->>'ingreso');
     v_nom := public.pl_name_norm(r.pd->>'nombre');
-    v_pla := public.pl_name_placeholder(r.pd->>'nombre');
-    -- Misma persona: mismo exp y nombre compatible; sin exp (los dos), el MISMO nombre y nunca un «no identificado».
-    -- Misma hospitalización: misma fecha de ingreso; si falta en alguno, cercanía. Fechas distintas = reingreso.
-    if v_exp is not null then
-      v_vivo := exists (select 1 from public.patients p
-                         where btrim(coalesce(p.exp, '')) = v_exp and public.pl_same_person(p.nombre, r.pd->>'nombre')
-                           and case when v_ing <> '' and public.pl_fecha_iso(p.ingreso::text) <> ''
-                                    then public.pl_fecha_iso(p.ingreso::text) = v_ing
-                                    else coalesce(p.created_at, now()) < r.archived_at + interval '1 day' end);
-      select coalesce(bool_or(b.archived_at > r.archived_at), false),
-             coalesce(bool_or(b.archived_at < r.archived_at
-                              and (btrim(upper(translate(coalesce(b.patient_data->>'estado', ''), 'ÁÉÍÓÚÜáéíóúü', 'AEIOUUaeiouu'))) ~ '^(DEFUNCI|FALLEC|FINAD|OBITO|MURIO|MUERT|ALTA POR (DEFUNCI|FALLEC|OBITO|MUERT))'
-                                   or btrim(upper(translate(coalesce(b.note_data->>'_egreso', ''), 'ÁÉÍÓÚÜáéíóúü', 'AEIOUUaeiouu'))) ~ '^(DEFUNCI|FALLEC|FINAD|OBITO|MURIO|MUERT|ALTA POR (DEFUNCI|FALLEC|OBITO|MUERT))')), false),
-             coalesce(array_agg(b.id) filter (where b.archived_at < r.archived_at), '{}')
-        into v_despues, v_murio, v_antes
-        from public.archive b
-       where b.id <> r.id and btrim(coalesce(b.patient_data->>'exp', '')) = v_exp
-         and coalesce(b.note_data->>'_egreso', '') !~* 'CAMBIOS DE ESTE iPad|DUPLICADO|CAMA REASIGNADA \(otra persona'
-         and public.pl_same_person(b.patient_data->>'nombre', r.pd->>'nombre')
-         and case when v_ing <> '' and public.pl_fecha_iso(b.patient_data->>'ingreso') <> ''
-                  then public.pl_fecha_iso(b.patient_data->>'ingreso') = v_ing
-                  else abs(extract(epoch from b.archived_at - r.archived_at)) < 2 * 86400 end;
-    elsif v_nom <> '' and not v_pla then
-      v_vivo := exists (select 1 from public.patients p
-                         where btrim(coalesce(p.exp, '')) = '' and public.pl_name_norm(p.nombre) = v_nom
-                           and case when v_ing <> '' and public.pl_fecha_iso(p.ingreso::text) <> ''
-                                    then public.pl_fecha_iso(p.ingreso::text) = v_ing
-                                    else coalesce(p.created_at, now()) < r.archived_at + interval '1 day' end);
-      select coalesce(bool_or(b.archived_at > r.archived_at), false),
-             coalesce(bool_or(b.archived_at < r.archived_at
-                              and (btrim(upper(translate(coalesce(b.patient_data->>'estado', ''), 'ÁÉÍÓÚÜáéíóúü', 'AEIOUUaeiouu'))) ~ '^(DEFUNCI|FALLEC|FINAD|OBITO|MURIO|MUERT|ALTA POR (DEFUNCI|FALLEC|OBITO|MUERT))'
-                                   or btrim(upper(translate(coalesce(b.note_data->>'_egreso', ''), 'ÁÉÍÓÚÜáéíóúü', 'AEIOUUaeiouu'))) ~ '^(DEFUNCI|FALLEC|FINAD|OBITO|MURIO|MUERT|ALTA POR (DEFUNCI|FALLEC|OBITO|MUERT))')), false),
-             coalesce(array_agg(b.id) filter (where b.archived_at < r.archived_at), '{}')
-        into v_despues, v_murio, v_antes
-        from public.archive b
-       where b.id <> r.id and btrim(coalesce(b.patient_data->>'exp', '')) = ''
-         and coalesce(b.note_data->>'_egreso', '') !~* 'CAMBIOS DE ESTE iPad|DUPLICADO|CAMA REASIGNADA \(otra persona'
-         and public.pl_name_norm(b.patient_data->>'nombre') = v_nom
-         and case when v_ing <> '' and public.pl_fecha_iso(b.patient_data->>'ingreso') <> ''
-                  then public.pl_fecha_iso(b.patient_data->>'ingreso') = v_ing
-                  else abs(extract(epoch from b.archived_at - r.archived_at)) < 2 * 86400 end;
-    else
-      v_vivo := false; v_despues := false; v_murio := false; v_antes := '{}';
-    end if;
-    -- (1) sigue en el censo, o (2) hay una copia POSTERIOR de la misma hospitalización: esta copia no es el egreso
-    --     (cambio de cama, fila reescrita, copia repetida). Solo la ÚLTIMA copia de una hospitalización se clasifica.
+    -- (1) ¿sigue viva en el censo, en la misma hospitalización? (fila creada ≤ 1 día después si falta la fecha)
+    v_vivo := exists (select 1 from public.patients p
+                       where btrim(coalesce(p.exp, '')) = v_exp
+                         and (case when v_exp <> '' then public.pl_same_person(p.nombre, r.pd->>'nombre')
+                                   else v_nom <> '' and not public.pl_name_placeholder(r.pd->>'nombre') and public.pl_name_norm(p.nombre) = v_nom end)
+                         and case when v_ing <> '' and public.pl_fecha_iso(p.ingreso::text) <> ''
+                                  then public.pl_fecha_iso(p.ingreso::text) = v_ing
+                                  else coalesce(p.created_at, now()) < r.archived_at + interval '1 day' end);
+    -- Las otras copias de la misma hospitalización:
+    --   v_reg     una tiene motivo REGISTRADO de egreso (hoja o persona) → el egreso ya está decidido en esa;
+    --   v_despues hay una POSTERIOR que no se descartó a mano («no fue egreso» o borrada) → esta no es la última;
+    --   v_murio   una ANTERIOR dice defunción (una posterior puede traer el ESTADO viejo).
+    select coalesce(bool_or(coalesce(b.note_data->>'_egreso_tipo', '') not in ('', 'no_egreso')), false),
+           coalesce(bool_or(b.archived_at > r.archived_at and coalesce(b.note_data->>'_egreso_tipo', '') <> 'no_egreso'
+                            and not (coalesce(b.note_data->>'_egreso_tipo', '') = '' and coalesce(b.note_data, '{}'::jsonb) ? '_egreso_tipo_ts')), false),
+           coalesce(bool_or(b.archived_at < r.archived_at
+                            and (btrim(upper(translate(coalesce(b.patient_data->>'estado', ''), 'ÁÉÍÓÚÜáéíóúü', 'AEIOUUaeiouu'))) ~ '^(DEFUNCI|FALLEC|FINAD|OBITO|MURIO|MUERT|ALTA POR (DEFUNCI|FALLEC|OBITO|MUERT))'
+                                 or btrim(upper(translate(coalesce(b.note_data->>'_egreso', ''), 'ÁÉÍÓÚÜáéíóúü', 'AEIOUUaeiouu'))) ~ '^(DEFUNCI|FALLEC|FINAD|OBITO|MURIO|MUERT|ALTA POR (DEFUNCI|FALLEC|OBITO|MUERT))')), false),
+           coalesce(array_agg(b.id) filter (where b.archived_at < r.archived_at), '{}')
+      into v_reg, v_despues, v_murio, v_antes
+      from public.archive b
+     where b.id <> r.id and btrim(coalesce(b.patient_data->>'exp', '')) = v_exp
+       and jsonb_typeof(b.patient_data) = 'object'
+       and coalesce(b.note_data->>'_egreso', '') !~* 'CAMBIOS DE ESTE iPad|DUPLICADO|CAMA REASIGNADA \(otra persona'
+       and public.pl_misma_hosp(r.pd, r.archived_at, b.patient_data, b.archived_at);
     if v_vivo then
       v_tipo := 'no_egreso'; v_mot := 'sigue en el censo';
+    elsif v_reg then
+      v_tipo := 'no_egreso'; v_mot := 'egreso registrado en otra copia';
     elsif v_despues then
       v_tipo := 'no_egreso'; v_mot := 'siguió en el censo';
-    -- (3) DEFUNCIÓN en esta copia o en una anterior de la misma hospitalización (una copia posterior puede traer el ESTADO
-    --     viejo). El ESTADO se lee solo por cómo EMPIEZA: «DEFUNCIÓN…», «ALTA VOLUNTARIA…», «PASA A UCI», «TRASLADO A…»,
-    --     «ALTA…». Lo que dice en medio del texto libre no se interpreta.
+    -- (3) DEFUNCIÓN en esta copia o en una anterior. El ESTADO se lee solo por cómo EMPIEZA.
     elsif v_murio or v_est ~ '^(DEFUNCI|FALLEC|FINAD|OBITO|MURIO|MUERT|ALTA POR (DEFUNCI|FALLEC|OBITO|MUERT))' or v_et ~ '^(DEFUNCI|FALLEC|FINAD|OBITO|MURIO|MUERT|ALTA POR (DEFUNCI|FALLEC|OBITO|MUERT))' then
       v_tipo := 'defuncion'; v_mot := 'estado del censo';
     elsif v_est ~ '^ALTA VOLUNTARI' or v_et ~ '^ALTA VOLUNTARI' then
@@ -155,10 +158,10 @@ begin
       v_tipo := 'traslado'; v_mot := 'estado del censo';
     elsif v_est ~ '^ALTA([^A-Z]|$)' or v_et ~ '^ALTA([^A-Z]|$)' then
       v_tipo := 'alta'; v_mot := 'estado del censo';
-    elsif v_exp is not null and exists (select 1 from public.altas_docs d
-                                         where btrim(coalesce(d.exp, '')) = v_exp
-                                           and d.creado_en > r.archived_at - interval '5 days'
-                                           and d.creado_en < r.archived_at + interval '2 days') then
+    elsif v_exp <> '' and exists (select 1 from public.altas_docs d
+                                   where btrim(coalesce(d.exp, '')) = v_exp
+                                     and d.creado_en > r.archived_at - interval '5 days'
+                                     and d.creado_en < r.archived_at + interval '2 days') then
       v_tipo := 'alta'; v_mot := 'nota de egreso en la app';
     else
       v_tipo := 'alta'; v_mot := 'sin dato, presunta';
@@ -170,23 +173,40 @@ begin
     get diagnostics n = row_count;
     if n = 1 then
       cuenta := jsonb_set(cuenta, array[v_tipo], to_jsonb(coalesce((cuenta->>v_tipo)::int, 0) + 1));
-      -- Esta es la ÚLTIMA copia de la hospitalización: las anteriores que un corte previo ya había clasificado como
-      -- egreso (p. ej. la quitaron de la hoja por error y la volvieron a poner) pasan a «no fue egreso». Nunca toca un
-      -- motivo registrado ni uno que una persona borró a propósito.
-      if v_tipo <> 'no_egreso' and cardinality(v_antes) > 0 then
-        update public.archive
-           set note_data = note_data || jsonb_build_object('_egreso_auto_tipo', 'no_egreso', '_egreso_auto_motivo', 'siguió en el censo', '_egreso_auto_ts', ts)
-         where id = any(v_antes) and coalesce(note_data->>'_egreso_tipo', '') = '' and not (note_data ? '_egreso_tipo_ts')
-           and coalesce(note_data->>'_egreso_auto_tipo', '') not in ('', 'no_egreso');
-        get diagnostics n = row_count;
-        if n > 0 then cuenta := jsonb_set(cuenta, array['reclasificadas'], to_jsonb(coalesce((cuenta->>'reclasificadas')::int, 0) + n)); end if;
-      end if;
+    end if;
+  end loop;
+  -- Segunda pasada: una copia que un corte ANTERIOR clasificó como egreso deja de serlo si su hospitalización ya tiene el
+  -- egreso en otra copia: con motivo REGISTRADO (hoja o persona), o automático en una copia POSTERIOR (la quitaron de la
+  -- hoja por error y regresó). Nunca toca un motivo registrado ni uno borrado a propósito.
+  for r in
+    select a.id, a.patient_data pd, a.archived_at
+      from public.archive a
+     where a.archived_at > now() - make_interval(days => greatest(p_dias, 1) + 60)
+       and jsonb_typeof(a.patient_data) = 'object'
+       and coalesce(a.note_data->>'_egreso_tipo', '') = ''
+       and not (coalesce(a.note_data, '{}'::jsonb) ? '_egreso_tipo_ts')
+       and coalesce(a.note_data->>'_egreso_auto_tipo', '') not in ('', 'no_egreso')
+     for update of a skip locked
+  loop
+    if exists (select 1 from public.archive b
+                where b.id <> r.id and btrim(coalesce(b.patient_data->>'exp', '')) = btrim(coalesce(r.pd->>'exp', ''))
+                  and jsonb_typeof(b.patient_data) = 'object'
+                  and coalesce(b.note_data->>'_egreso', '') !~* 'CAMBIOS DE ESTE iPad|DUPLICADO|CAMA REASIGNADA \(otra persona'
+                  and (coalesce(b.note_data->>'_egreso_tipo', '') not in ('', 'no_egreso')
+                       or (b.archived_at > r.archived_at and coalesce(b.note_data->>'_egreso_tipo', '') = ''
+                           and coalesce(b.note_data->>'_egreso_auto_tipo', '') not in ('', 'no_egreso')))
+                  and public.pl_misma_hosp(r.pd, r.archived_at, b.patient_data, b.archived_at)) then
+      update public.archive
+         set note_data = note_data || jsonb_build_object('_egreso_auto_tipo', 'no_egreso', '_egreso_auto_motivo', 'egreso en otra copia', '_egreso_auto_ts', ts)
+       where id = r.id;
+      cuenta := jsonb_set(cuenta, array['reclasificadas'], to_jsonb(coalesce((cuenta->>'reclasificadas')::int, 0) + 1));
     end if;
   end loop;
   return cuenta;
 end $function$;
 revoke all on function public.pl_egresos_corte(int, int) from public, anon, authenticated;
 revoke all on function public.pl_fecha_iso(text) from public, anon, authenticated;
+revoke all on function public.pl_misma_hosp(jsonb, timestamptz, jsonb, timestamptz) from public, anon, authenticated;
 
 -- 06:00 de León = 12:00 UTC (México sin horario de verano desde 2022). Reprograma si ya existe.
 do $c$
@@ -201,6 +221,7 @@ end $c$;
 -- REVERSA (comentada):
 --   select cron.unschedule('egresos-corte-0600-leon');
 --   drop function public.pl_egresos_corte(int, int); drop function public.pl_fecha_iso(text);
+--   drop function public.pl_misma_hosp(jsonb, timestamptz, jsonb, timestamptz);
 --   drop index if exists public.archive_exp_btrim_idx;
 --   Para quitar lo que clasificó el corte (no toca ningún motivo registrado por la hoja o una persona):
 --   update public.archive set note_data = note_data - '_egreso_auto_tipo' - '_egreso_auto_motivo' - '_egreso_auto_ts'
