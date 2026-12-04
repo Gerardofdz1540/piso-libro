@@ -4,14 +4,17 @@
 -- Antes la app preguntaba «🚪 Egreso sin motivo · ¿Cuál fue el motivo del egreso?» por cada paciente que salía del
 -- censo sin estar en las secciones ALTAS / DEFUNCIONES de la hoja. Ya no se pregunta: a las 06:00 la base clasifica
 -- sola cada copia de `archive` que siga sin motivo, con lo que dice el censo, en este orden:
---   1. NO FUE EGRESO: la misma persona (mismo expediente y nombre compatible; sin expediente, mismo nombre) siguió en el
---      censo después de esta copia — está viva en patients, o hay una copia POSTERIOR suya — con la MISMA fecha de
---      ingreso (cambio de cama, fila reescrita; dd/mm/aa de la app = ISO de la hoja). Si falta la fecha en alguno,
---      cercanía: fila creada ≤ 1 día / copia ≤ 2 días después. Con las dos fechas distintas es un reingreso: cuenta;
---   2. el ESTADO del censo o la etiqueta del egreso dicen defunción / alta voluntaria / UCI (cambio de servicio) /
---      traslado / alta → ese tipo (un ESTADO dudoso o de procedencia —PROBABLE, RIESGO, PROCEDENTE DE…— no cuenta);
---   3. se hizo la nota de egreso en la app (altas_docs del mismo expediente, −5 a +2 días) → alta;
---   4. sin ningún dato → alta (presunta).
+--   1. SIGUE en el censo: la misma persona (mismo expediente y nombre compatible; si a alguno le falta el expediente,
+--      por nombre, nunca con un «no identificado») está viva en patients en la MISMA hospitalización (misma fecha de
+--      ingreso —dd/mm/aa de la app = ISO de la hoja—; si falta la fecha, fila creada ≤ 1 día después) → no fue egreso;
+--   2. el ESTADO del censo o la etiqueta dicen DEFUNCIÓN → defunción (manda sobre una copia posterior con ESTADO viejo);
+--   3. hay una copia POSTERIOR suya de la misma hospitalización (cambio de cama y después salió; sin fecha, ≤ 2 días)
+--      → esta no fue egreso. Fechas de ingreso distintas = reingreso: esta copia sí cuenta;
+--   4. el ESTADO dice alta voluntaria / UCI (cambio de servicio) / traslado a… / alta → ese tipo. Solo se ignoran las
+--      frases que niegan, dudan o dicen de dónde viene la palabra siguiente: «PROBABLE DEFUNCIÓN», «NO AMERITA UCI»,
+--      «PROCEDENTE DE UCI», «PENDIENTE ALTA», «TRASLADADO DE HGZ» («DEFUNCIÓN 03:20 PREVIO PARO» sí es defunción);
+--   5. se hizo la nota de egreso en la app (altas_docs del mismo expediente, −5 a +2 días) → alta;
+--   6. sin ningún dato → alta (presunta).
 -- Solo copias de los últimos 14 días (p_dias), archivadas hace ≥ 1 h (una fila a medio reescribir espera al corte
 -- siguiente), que no sean copias técnicas (rescates del iPad, duplicados, cama dada a otra persona) y en las que nadie
 -- haya tocado el motivo (_egreso_tipo_ts: una persona o la hoja lo eligió o lo borró a propósito).
@@ -28,20 +31,29 @@
 -- Se aplica completo (idempotente). Reversa al final (comentada).
 -- ═══════════════════════════════════════════════════════════════════════════════════════
 
--- Fecha de ingreso → 'YYYY-MM-DD' ('' si no se entiende). La hoja (censo-sync) guarda ISO; la app guarda dd/mm/aa.
+-- Fecha de ingreso → 'YYYY-MM-DD' ('' si no se entiende o no existe, p. ej. 31/02). La hoja (censo-sync) guarda ISO;
+-- la app guarda dd/mm/aa (también acepta dd.mm.aa y dd-mm-aaaa, con hora al final o sin ella).
 create or replace function public.pl_fecha_iso(t text)
  returns text
- language sql
+ language plpgsql
  immutable
  set search_path to 'public'
 as $function$
-  select case
-    when btrim(coalesce(t, '')) ~ '^\d{4}-\d{2}-\d{2}' then left(btrim(t), 10)
-    when btrim(coalesce(t, '')) ~ '^\d{1,2}/\d{1,2}/(\d{2}|\d{4})$' then
-      (select lpad(case when length(m[3]) = 2 then '20' || m[3] else m[3] end, 4, '0') || '-' || lpad(m[2], 2, '0') || '-' || lpad(m[1], 2, '0')
-         from regexp_match(btrim(t), '^(\d{1,2})/(\d{1,2})/(\d{2,4})$') m)
-    else '' end
-$function$;
+declare m text[]; y int;
+begin
+  m := regexp_match(btrim(coalesce(t, '')), '^(\d{4})-(\d{1,2})-(\d{1,2})(?:[T\s].*)?$');
+  if m is not null then
+    return to_char(make_date(m[1]::int, m[2]::int, m[3]::int), 'YYYY-MM-DD');
+  end if;
+  m := regexp_match(btrim(coalesce(t, '')), '^(\d{1,2})[/.-](\d{1,2})[/.-](\d{2}|\d{4})(?:\s.*)?$');
+  if m is not null then
+    y := m[3]::int; if y < 100 then y := 2000 + y; end if;
+    return to_char(make_date(y, m[2]::int, m[1]::int), 'YYYY-MM-DD');
+  end if;
+  return '';
+exception when others then
+  return '';
+end $function$;
 
 create or replace function public.pl_egresos_corte(p_dias int default 14, p_min_horas int default 1)
  returns jsonb
@@ -50,7 +62,7 @@ create or replace function public.pl_egresos_corte(p_dias int default 14, p_min_
  set search_path to 'public'
 as $function$
 declare
-  r record; v_tipo text; v_mot text; v_exp text; v_ing text; v_nom text; v_est text; v_et text; n int;
+  r record; v_tipo text; v_mot text; v_exp text; v_ing text; v_nom text; v_pla boolean; v_est text; v_et text; n int;
   ts text := to_char(now() at time zone 'utc', 'YYYY-MM-DD"T"HH24:MI:SS"Z"');
   cuenta jsonb := '{}'::jsonb;
 begin
@@ -71,40 +83,47 @@ begin
     v_exp := nullif(btrim(coalesce(r.pd->>'exp', '')), '');
     v_est := upper(translate(coalesce(r.pd->>'estado', ''), 'ÁÉÍÓÚÜáéíóúü', 'AEIOUUaeiouu'));
     v_et  := upper(translate(coalesce(r.nd->>'_egreso', ''), 'ÁÉÍÓÚÜáéíóúü', 'AEIOUUaeiouu'));
-    -- ESTADO es texto libre: «PROBABLE DEFUNCIÓN», «PROCEDENTE DE UCI», «TRASLADADO DE HGZ» no dicen cómo salió.
-    if v_est ~ 'PROBABLE|POSIBLE|RIESGO|PENDIENTE|PROCEDENTE|PREVI[OA]|VIENE DE|VIENEN DE|EGRESAD[OA] DE|TRASLADAD[OA] DE|DE (UCI|UTI|UCIA)([^A-Z]|$)|DESCART|\?' then
-      v_est := '';
-    end if;
+    -- ESTADO es texto libre: se quitan SOLO las frases que niegan, dudan o dicen de dónde viene la palabra que sigue
+    -- («PROBABLE DEFUNCIÓN», «NO AMERITA UCI», «PROCEDENTE DE UCI», «PENDIENTE ALTA»); el resto se lee igual
+    -- («DEFUNCIÓN 03:20 PREVIO PARO» sigue siendo defunción).
+    v_est := regexp_replace(v_est, '(PROBABLE|POSIBLE|RIESGO( ALTO)? DE|ALTO RIESGO DE|INMINENTE|NO)\s+(LA\s+)?(DEFUNCI|FALLEC)[A-Z]*', ' ', 'g');
+    v_est := regexp_replace(v_est, '(NO AMERITA|NO REQUIERE|NO|PROCEDENTE DE|PROVENIENTE DE|VIENE DE|VIENEN DE|EGRES[OA] DE|EGRESAD[OA] DE|DE|DEL)\s+(LA\s+)?(UCI|UTI|UCIA|TERAPIA INTENSIVA)([^A-Z]|$)', ' ', 'g');
+    v_est := regexp_replace(v_est, '(PROBABLE|POSIBLE|NO|PENDIENTE|PENDIENTE DE|PREVI[OA] A|EN ESPERA DE)\s+(SU\s+|EL\s+|LA\s+)?(ALTA|TRASLADO)', ' ', 'g');
+    v_est := btrim(v_est);
     v_ing := public.pl_fecha_iso(r.pd->>'ingreso');
     v_nom := public.pl_name_norm(r.pd->>'nombre');
-    -- «Siguió en el censo» = la MISMA persona (mismo exp y nombre compatible; sin exp, mismo nombre) aparece DESPUÉS de esta
-    -- copia —viva en patients o en una copia posterior no técnica— en la MISMA hospitalización: misma fecha de ingreso; si
-    -- falta la fecha en alguno de los dos, cercanía (fila creada ≤ 1 día / copia ≤ 2 días después). Con las dos fechas y
-    -- distintas es un REINGRESO: este egreso cuenta.
+    v_pla := public.pl_name_placeholder(r.pd->>'nombre');
+    -- Misma persona: mismo exp y nombre compatible; si a alguno le falta el exp, por nombre (nunca con un «no identificado»).
+    -- Misma hospitalización: misma fecha de ingreso; si falta en alguno, cercanía. Fechas distintas = reingreso: cuenta.
+    -- (1) SIGUE VIVA en el censo → no fue egreso (lo más fuerte: está en el censo ahora).
     if exists (select 1 from public.patients p
                 where ((v_exp is not null and btrim(coalesce(p.exp, '')) = v_exp and public.pl_same_person(p.nombre, r.pd->>'nombre'))
-                    or (v_exp is null and v_nom <> '' and public.pl_name_norm(p.nombre) = v_nom))
+                    or ((v_exp is null or btrim(coalesce(p.exp, '')) = '') and v_nom <> '' and not v_pla
+                        and public.pl_name_norm(p.nombre) <> '' and public.pl_same_person(p.nombre, r.pd->>'nombre')))
                   and case when v_ing <> '' and public.pl_fecha_iso(p.ingreso::text) <> ''
                            then public.pl_fecha_iso(p.ingreso::text) = v_ing
-                           else coalesce(p.created_at, now()) < r.archived_at + interval '1 day' end)
-       or exists (select 1 from public.archive b
+                           else coalesce(p.created_at, now()) < r.archived_at + interval '1 day' end) then
+      v_tipo := 'no_egreso'; v_mot := 'sigue en el censo';
+    -- (2) DEFUNCIÓN en esta copia: manda sobre una copia posterior (que puede traer el ESTADO viejo).
+    elsif v_est ~ 'DEFUNCI|FALLEC' or v_et ~ '^(DEFUNCI|FALLEC)' then
+      v_tipo := 'defuncion'; v_mot := 'estado del censo';
+    -- (3) hay una copia POSTERIOR suya de la misma hospitalización (cambio de cama y luego salió) → esta no fue egreso.
+    elsif exists (select 1 from public.archive b
                    where b.id <> r.id and b.archived_at > r.archived_at
                      and ((v_exp is not null and btrim(coalesce(b.patient_data->>'exp', '')) = v_exp
                            and public.pl_same_person(b.patient_data->>'nombre', r.pd->>'nombre'))
-                       or (v_exp is null and v_nom <> '' and public.pl_name_norm(b.patient_data->>'nombre') = v_nom))
+                       or ((v_exp is null or btrim(coalesce(b.patient_data->>'exp', '')) = '') and v_nom <> '' and not v_pla
+                           and public.pl_name_norm(b.patient_data->>'nombre') <> '' and public.pl_same_person(b.patient_data->>'nombre', r.pd->>'nombre')))
                      and coalesce(b.note_data->>'_egreso', '') !~* 'CAMBIOS DE ESTE iPad|DUPLICADO|CAMA REASIGNADA \(otra persona'
                      and case when v_ing <> '' and public.pl_fecha_iso(b.patient_data->>'ingreso') <> ''
                               then public.pl_fecha_iso(b.patient_data->>'ingreso') = v_ing
-                              else b.archived_at < r.archived_at + interval '2 days' end)
-    then
+                              else b.archived_at < r.archived_at + interval '2 days' end) then
       v_tipo := 'no_egreso'; v_mot := 'siguió en el censo';
-    elsif v_est ~ 'DEFUNCI|FALLEC' or v_et ~ '^(DEFUNCI|FALLEC)' then
-      v_tipo := 'defuncion'; v_mot := 'estado del censo';
     elsif v_est ~ 'VOLUNTARI' or v_et ~ '^ALTA VOLUNTARI' then
       v_tipo := 'alta_voluntaria'; v_mot := 'estado del censo';
     elsif v_est ~ '(^|[^A-Z])(UCI|UTI|UCIA|TERAPIA INTENSIVA)([^A-Z]|$)' then
       v_tipo := 'cambio_servicio'; v_mot := 'estado del censo';
-    elsif v_est ~ 'TRASLAD' or v_et ~ '^TRASLAD' then
+    elsif v_est ~ '(^|[^A-Z])(TRASLADO|TRASLADAD[OA]|SE TRASLADA)(\s+A(\s|$)|\s*$|\s*[,.;])' or v_et ~ '^TRASLAD' then
       v_tipo := 'traslado'; v_mot := 'estado del censo';
     elsif v_est ~ '^ALTA' or v_et ~ '^ALTA' then
       v_tipo := 'alta'; v_mot := 'estado del censo';

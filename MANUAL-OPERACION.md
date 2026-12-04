@@ -923,13 +923,17 @@ una copia: además trae pestañas listas para estadística.
     ya no pregunta nada. Todos los días a las 06:00 de León la base (`pl_egresos_corte`, programada en pg_cron
     `egresos-corte-0600-leon`; `scripts/supabase_egresos_corte.sql`) clasifica cada egreso de los últimos 14 días que
     siga sin motivo, archivado hace 1 h o más (lo más reciente espera al día siguiente), con lo que dice el censo:
-    1. el paciente sigue o volvió al censo en un día o menos (mismo expediente y nombre) → «No fue egreso»;
-    2. el ESTADO del censo dice defunción, alta voluntaria, UCI (cambio de servicio), traslado o alta → ese motivo;
-    3. se hizo la nota de egreso en la app (🧾) → alta a domicilio;
-    4. sin ningún dato → alta a domicilio **presunta**.
-    «Siguió en el censo» también cuenta cuando hay una copia POSTERIOR de la misma persona con la misma fecha de ingreso
-    (cambio de cama y después alta antes del corte); un reingreso (otra fecha de ingreso) sí es otro egreso.
-    Se guarda APARTE del motivo registrado (`_egreso_auto_tipo`): en la Papelera dice «(automático)»; la hoja (ALTAS /
+    1. el paciente **sigue en el censo** en la misma hospitalización (misma fecha de ingreso) → «No fue egreso»;
+    2. el ESTADO dice **DEFUNCIÓN** → defunción (manda sobre una copia posterior con el estado viejo);
+    3. hay una copia posterior de la misma hospitalización (cambio de cama y después salió) → esa primera no fue egreso;
+    4. el ESTADO dice alta voluntaria, UCI (cambio de servicio), traslado a… o alta → ese motivo. Se ignoran solo las
+       frases que niegan o dudan de la palabra siguiente («PROBABLE DEFUNCIÓN», «NO AMERITA UCI», «PROCEDENTE DE UCI»,
+       «PENDIENTE ALTA»);
+    5. se hizo la nota de egreso en la app (🧾) → alta a domicilio;
+    6. sin ningún dato → alta a domicilio **presunta**.
+    Los «no identificados» (DESCONOCIDO, NN…) sin expediente nunca se confunden entre sí.
+    Un reingreso (otra fecha de ingreso, aunque sea en menos de 24 h) sí es otro egreso.
+    Se guarda APARTE del motivo registrado (`_egreso_auto_tipo`): en la Papelera dice «(automático)» con un botón **✓ Confirmar** para registrarlo; la hoja (ALTAS /
     DEFUNCIONES) y lo que elige una persona en la Papelera siguen mandando, y el **registro de pacientes no cuenta una
     alta presunta como motivo registrado** (no baja la mortalidad). Si alguien borra a propósito el motivo, el corte no
     lo vuelve a poner. Las copias técnicas (rescates del iPad, duplicados, cama dada a otra persona) no se clasifican;

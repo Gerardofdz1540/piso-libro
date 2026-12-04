@@ -29496,7 +29496,8 @@ Esquema exacto a devolver (deja "" si el campo no está en el documento, false p
       const arc = archivados[idx]; if (!arc || !sel) return;
       // Solo el motivo REGISTRADO: confirmar el automático (botón ✓) también lo registra.
       const previo = (arc._note && PL_EGRESO_TIPOS[arc._note._egreso_tipo] ? arc._note._egreso_tipo : ""), tipo = sel.value;
-      if (tipo === previo) return;
+      // «—» sobre un automático sí se guarda: queda borrado a propósito (_egreso_tipo_ts) y el corte ya no lo decide.
+      if (tipo === previo && !(tipo === "" && _egresoAutoTipo(arc._note))) return;
       if (!arc._supaArchiveId) { alert("Este egreso todavía no sube a la nube (sin red). Inténtalo en un momento."); sel.value = previo; return; }
       if (tipo === "defuncion" && !confirm("¿Registrar DEFUNCIÓN de " + (arc.nombre || "este paciente") + "?")) { sel.value = previo; return; }
       sel.disabled = true;
@@ -29518,7 +29519,8 @@ Esquema exacto a devolver (deja "" si el campo no está en el documento, false p
     function _egresoConfirmarAuto(idx, btn) {
       const arc = archivados[idx], t = _egresoAutoTipo(arc && arc._note); if (!t) return;
       if (btn) btn.disabled = true;
-      return setEgresoTipo(idx, { value: t, disabled: false });
+      // Si se cancela (DEFUNCIÓN pide confirmar) o aún no sube a la nube, el botón vuelve a servir.
+      return Promise.resolve(setEgresoTipo(idx, { value: t, disabled: false })).finally(function () { if (btn && btn.isConnected) btn.disabled = false; });
     }
     // ─── Egresos: corte automático de las 06:00 (4 dic 2026, pedido de Gera) ──────────────────────────────────────
     // Ya no hay aviso «🚪 Egreso sin motivo» ni chip: la base clasifica sola los egresos que nadie clasificó, cada día a

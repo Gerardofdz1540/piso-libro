@@ -93,6 +93,19 @@ const ARCH = [
     banner: ((document.querySelector('[data-testid="egresos-sin-motivo"]') || {}).textContent || '').replace(/\s+/g, ' ') }));
   check('E4c al borrar el motivo a propósito no reaparece el automático, y el aviso no promete clasificarlo a las 06:00',
     e4c.sel === '' && !e4c.marca && /que el corte no clasifica/.test(e4c.banner) && rpc.length === 2 && rpc[1].p_tipo === '', JSON.stringify({ e4c, rpc }));
+  // «—» directamente sobre un automático (sin confirmarlo antes): se guarda como borrado a propósito
+  await page.evaluate((id) => { archivados.push({ nombre: 'EVA SOLIS CANO', cama: '3-161', exp: '26-90011', _supaArchiveId: id, _archivedAt: new Date().toISOString(), _archiveKey: 'k3', _note: { _egreso: 'RETIRADO DEL CENSO (hoja)', _egreso_auto_tipo: 'defuncion', _egreso_auto_motivo: 'estado del censo' } }); renderPapelera(); }, '11111111-2222-4333-8444-777777777777');
+  const n4 = rpc.length;
+  await page.evaluate(async () => { const s = document.querySelector('[data-testid="egreso-tipo-2"]'); s.value = ''; await setEgresoTipo(2, s); });
+  const e4d = await page.evaluate(() => ({ sel: document.querySelector('[data-testid="egreso-tipo-2"]').value, marca: !!document.querySelector('[data-testid="egreso-auto-2"]'), ts: !!archivados[2]._note._egreso_tipo_ts }));
+  check('E4d «—» sobre un automático sin confirmar: se guarda (archive_set_egreso con \'\') y el automático no reaparece', rpc.length === n4 + 1 && rpc[rpc.length - 1].p_tipo === '' && e4d.sel === '' && !e4d.marca && e4d.ts, JSON.stringify({ e4d, rpc }));
+  // ✓ Confirmar una DEFUNCIÓN automática y cancelar: el botón vuelve a servir
+  await page.evaluate(() => { archivados[2]._note = { _egreso: 'RETIRADO DEL CENSO (hoja)', _egreso_auto_tipo: 'defuncion', _egreso_auto_motivo: 'estado del censo' }; renderPapelera(); window.__confirmNo = true; window.confirm = function (m) { window.__confirms.push(String(m)); return !window.__confirmNo; }; });
+  const n5 = rpc.length;
+  await page.evaluate(async () => { const b = document.querySelector('[data-testid="egreso-confirmar-2"]'); await _egresoConfirmarAuto(2, b); });
+  const e4e = await page.evaluate(() => ({ dis: (document.querySelector('[data-testid="egreso-confirmar-2"]') || {}).disabled, pidio: /DEFUNCIÓN/.test(window.__confirms.slice(-1)[0] || '') }));
+  await page.evaluate(() => { window.__confirmNo = false; });
+  check('E4e «✓ Confirmar» de una DEFUNCIÓN pide confirmar; si se cancela no guarda y el botón sigue sirviendo', e4e.pidio && e4e.dis === false && rpc.length === n5, JSON.stringify({ e4e, rpc: rpc.length - n5 }));
   rpc.length = 0;
   // Una persona lo corrige: se guarda el suyo y se quita la marca automática.
   await page.evaluate(async () => { const s = document.querySelector('[data-testid="egreso-tipo-0"]'); s.value = 'contrarreferencia'; s.dispatchEvent(new Event('change')); await new Promise(r => setTimeout(r, 400)); });

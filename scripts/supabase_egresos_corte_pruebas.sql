@@ -27,6 +27,7 @@ do $t$
 declare a1 uuid; a2 uuid; a3 uuid; a4 uuid; a5 uuid; a6 uuid; a7 uuid; a8 uuid; a9 uuid; a10 uuid; a11 uuid; a12 uuid;
         a13 uuid; a14 uuid; a15 uuid; a16 uuid; a17 uuid; a18 uuid; a19 uuid; a20 uuid;
         b1 uuid; b2 uuid; b3 uuid; b4 uuid; b5 uuid; b6 uuid; b7 uuid; b8 uuid; b9 uuid;
+        c1 uuid; c2 uuid; c3 uuid; c4 uuid; c5 uuid; c6 uuid; c7 uuid; c8 uuid; c9 uuid; c10 uuid; c11 uuid; c12 uuid; c13 uuid; c14 uuid; c15 uuid;
         r jsonb; n int := 0; x text;
 begin
   -- C1 sin ningún dato → alta presunta (solo en los campos automáticos; el motivo registrado sigue vacío)
@@ -86,8 +87,39 @@ begin
   b8 := pg_temp.arch('E-038', 'LARA MENA JUAN', '10 hours', 'ESTABLE, PROCEDENTE DE UCI');
   b9 := pg_temp.arch('E-039', 'LARA MENA LUIS', '10 hours', 'TRASLADADO DE HGZ 4');
 
+  -- F1 ESTADOS reales con palabras «de duda» que NO tocan al motivo → se respetan
+  c1 := pg_temp.arch('E-051', 'ALBA ROCA UNO', '10 hours', 'DEFUNCIÓN 03:20 HRS PREVIO PARO');
+  c2 := pg_temp.arch('E-052', 'ALBA ROCA DOS', '10 hours', 'DEFUNCION, PENDIENTE CERTIFICADO');
+  c3 := pg_temp.arch('E-053', 'ALBA ROCA TRES', '10 hours', 'DEFUNCION DE UCI');
+  c4 := pg_temp.arch('E-054', 'ALBA ROCA CUATRO', '10 hours', 'DEFUNCION ¿?');
+  c5 := pg_temp.arch('E-055', 'ALBA ROCA CINCO', '10 hours', 'ALTA VOLUNTARIA PREVIA FIRMA');
+  c6 := pg_temp.arch('E-056', 'ALBA ROCA SEIS', '10 hours', 'TRASLADO A HGZ 2, PENDIENTE AMBULANCIA');
+  c7 := pg_temp.arch('E-057', 'ALBA ROCA SIETE', '10 hours', 'PASA A UCI (PROCEDENTE DE URG)');
+  c8 := pg_temp.arch('E-058', 'ALBA ROCA OCHO', '10 hours', 'NO AMERITA UCI');
+  c9 := pg_temp.arch('E-059', 'ALBA ROCA NUEVE', '10 hours', 'PENDIENTE ALTA');
+  -- F2 «no identificados» sin expediente no se confunden entre sí: la defunción se queda
+  perform pg_temp.vivo('', 'DESCONOCIDO', '3 days', null);
+  c10 := pg_temp.arch('', 'DESCONOCIDO', '10 hours', 'DEFUNCION', 'RETIRADO DEL CENSO (hoja)', null, '');
+  c11 := pg_temp.arch('', 'NN FEMENINO', '30 hours', 'DEFUNCION', 'RETIRADO DEL CENSO (hoja)', null, '');
+  c12 := pg_temp.arch('', 'NN FEMENINO', '10 hours', 'ESTABLE', 'RETIRADO DEL CENSO (hoja)', null, '2026-12-03');
+  -- F3 copia posterior con ESTADO viejo no esconde la defunción
+  c13 := pg_temp.arch('E-063', 'GALA RUIZ PIA', '10 hours', 'DEFUNCION');
+  c14 := pg_temp.arch('E-063', 'GALA RUIZ PIA', '8 hours', 'GRAVE', 'Eliminado (app)');
+  -- F4 cambio de cama: la primera copia con exp y la segunda sin exp (mismo nombre, sin fecha) → la primera no fue egreso
+  c15 := pg_temp.arch('E-065', 'HUGO LARA PEPE', '20 hours', 'ESTABLE', 'RETIRADO DEL CENSO (hoja)', null, '');
+  perform pg_temp.arch('', 'HUGO LARA PEPE', '10 hours', 'ESTABLE', 'RETIRADO DEL CENSO (hoja)', null, '');
+
   r := public.pl_egresos_corte();
   raise notice 'corte: %', r;
+  assert pg_temp.auto(c1) = 'defuncion' and pg_temp.auto(c2) = 'defuncion' and pg_temp.auto(c3) = 'defuncion' and pg_temp.auto(c4) = 'defuncion',
+    'F1 defunciones ' || pg_temp.auto(c1) || pg_temp.auto(c2) || pg_temp.auto(c3) || pg_temp.auto(c4); n := n + 1;
+  assert pg_temp.auto(c5) = 'alta_voluntaria' and pg_temp.auto(c6) = 'traslado' and pg_temp.auto(c7) = 'cambio_servicio', 'F1b ' || pg_temp.auto(c5) || pg_temp.auto(c6) || pg_temp.auto(c7); n := n + 1;
+  assert pg_temp.auto(c8) = 'alta' and pg_temp.mot(c8) = 'sin dato, presunta' and pg_temp.auto(c9) = 'alta' and pg_temp.mot(c9) = 'sin dato, presunta', 'F1c ' || pg_temp.mot(c8) || '/' || pg_temp.mot(c9); n := n + 1;
+  assert pg_temp.auto(c10) = 'defuncion' and pg_temp.auto(c11) = 'defuncion' and pg_temp.auto(c12) = 'alta', 'F2 ' || pg_temp.auto(c10) || pg_temp.auto(c11) || pg_temp.auto(c12); n := n + 1;
+  assert pg_temp.auto(c13) = 'defuncion' and pg_temp.auto(c14) = 'alta', 'F3 ' || pg_temp.auto(c13) || pg_temp.auto(c14); n := n + 1;
+  assert pg_temp.auto(c15) = 'no_egreso', 'F4 ' || pg_temp.auto(c15); n := n + 1;
+  assert public.pl_fecha_iso('20.11.26') = '2026-11-20' and public.pl_fecha_iso('20-11-2026') = '2026-11-20' and public.pl_fecha_iso('31/02/26') = ''
+     and public.pl_fecha_iso('05/03/26 10:30') = '2026-03-05' and public.pl_fecha_iso('2026-13-01') = '', 'F5 fechas'; n := n + 1;
   assert pg_temp.auto(b1) = 'no_egreso' and pg_temp.auto(b2) = 'alta', 'D1 ' || pg_temp.auto(b1); n := n + 1;
   assert pg_temp.auto(b3) = 'no_egreso' and pg_temp.auto(b4) = 'alta', 'D2 ' || pg_temp.auto(b3); n := n + 1;
   assert pg_temp.auto(b5) = 'no_egreso' and pg_temp.auto(b6) = '' and pg_temp.reg(b6) = 'alta', 'D3 ' || pg_temp.auto(b5); n := n + 1;
@@ -96,7 +128,7 @@ begin
      and public.pl_fecha_iso('2026-11-20T00:00:00') = '2026-11-20' and public.pl_fecha_iso('mañana') = '' and public.pl_fecha_iso(null) = '', 'D5 fechas'; n := n + 1;
   assert pg_temp.auto(a1) = 'alta' and pg_temp.mot(a1) = 'sin dato, presunta' and pg_temp.reg(a1) = '', 'C1'; n := n + 1;
   assert (select not (note_data ? '_egreso_tipo_ts') and not (note_data ? '_egreso_tipo_por') from public.archive where id = a1), 'C1 no toca el motivo registrado'; n := n + 1;
-  assert pg_temp.auto(a2) = 'no_egreso', 'C2'; n := n + 1;
+  assert pg_temp.auto(a2) = 'no_egreso' and pg_temp.mot(a2) = 'sigue en el censo', 'C2'; n := n + 1;
   assert pg_temp.auto(a3) = 'alta', 'C3 reingreso: ' || pg_temp.auto(a3); n := n + 1;
   assert pg_temp.auto(a4) = 'alta', 'C4: ' || pg_temp.auto(a4); n := n + 1;
   assert pg_temp.auto(a5) = 'defuncion', 'C5'; n := n + 1;
