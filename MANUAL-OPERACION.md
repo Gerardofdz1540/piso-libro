@@ -924,11 +924,11 @@ una copia: además trae pestañas listas para estadística.
     `egresos-corte-0600-leon`; `scripts/supabase_egresos_corte.sql`) clasifica cada egreso de los últimos 14 días que
     siga sin motivo, archivado hace 1 h o más (lo más reciente espera al día siguiente), con lo que dice el censo:
     1. el paciente **sigue en el censo** en la misma hospitalización (misma fecha de ingreso) → «No fue egreso»;
-    2. el ESTADO dice **DEFUNCIÓN** → defunción (manda sobre una copia posterior con el estado viejo);
-    3. hay una copia posterior de la misma hospitalización (cambio de cama y después salió) → esa primera no fue egreso;
-    4. el ESTADO dice alta voluntaria, UCI (cambio de servicio), traslado a… o alta → ese motivo. Se ignoran solo las
-       frases que niegan o dudan de la palabra siguiente («PROBABLE DEFUNCIÓN», «NO AMERITA UCI», «PROCEDENTE DE UCI»,
-       «PENDIENTE ALTA»);
+    2. hay una copia posterior de la misma hospitalización (cambio de cama, copia repetida) → esa no fue egreso: solo
+       la **última copia** de cada hospitalización es el egreso;
+    3. esa copia o una anterior de la misma hospitalización dice **DEFUNCIÓN** → defunción (una sola vez);
+    4. el ESTADO **empieza** con alta voluntaria, (pasa a) UCI (cambio de servicio), traslado a… o alta → ese motivo. Lo
+       que diga en medio del texto («GRAVE, PROBABLE DEFUNCIÓN», «NO AMERITA UCI») no se interpreta;
     5. se hizo la nota de egreso en la app (🧾) → alta a domicilio;
     6. sin ningún dato → alta a domicilio **presunta**.
     Los «no identificados» (DESCONOCIDO, NN…) sin expediente nunca se confunden entre sí.
