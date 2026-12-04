@@ -934,6 +934,8 @@ una copia: además trae pestañas listas para estadística.
     5. se hizo la nota de egreso en la app (🧾) → alta a domicilio;
     6. sin ningún dato → alta a domicilio **presunta**.
     Los «no identificados» (DESCONOCIDO, NN…) sin expediente nunca se confunden entre sí.
+    Si otra copia de la misma hospitalización ya tiene motivo registrado (hoja o persona), esta es «no fue egreso»;
+    un «cambio de servicio» registrado en una copia anterior (pasó a UCI) no cierra la hospitalización.
     Un reingreso (otra fecha de ingreso, aunque sea en menos de 24 h) sí es otro egreso.
     Se guarda APARTE del motivo registrado (`_egreso_auto_tipo`): en la Papelera dice «(automático)» con un botón **✓ Confirmar** para registrarlo; la hoja (ALTAS /
     DEFUNCIONES) y lo que elige una persona en la Papelera siguen mandando, y el **registro de pacientes no cuenta una

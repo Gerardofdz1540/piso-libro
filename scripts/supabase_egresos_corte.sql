@@ -62,7 +62,7 @@ end $function$;
 create index if not exists archive_exp_btrim_idx on public.archive ((btrim(coalesce(patient_data->>'exp', ''))));
 
 -- ¿Las dos copias (patient_data + archived_at) son la MISMA hospitalización de la MISMA persona?
--- Persona: mismo exp y nombre compatible; si ninguna tiene exp, el MISMO nombre y nunca un «no identificado» (si solo una
+-- Persona: mismo exp y nombre compatible (con la misma fecha de ingreso, 2 palabras en común); si ninguna tiene exp, el MISMO nombre y nunca un «no identificado» (si solo una
 -- tiene exp no se emparejan). Hospitalización: misma fecha de ingreso; si falta en alguna, ≤ 2 días entre copias.
 create or replace function public.pl_misma_hosp(a jsonb, a_at timestamptz, b jsonb, b_at timestamptz)
  returns boolean
@@ -73,13 +73,20 @@ as $function$
 declare ea text := btrim(coalesce(a->>'exp', '')); eb text := btrim(coalesce(b->>'exp', ''));
         ia text; ib text; na text;
 begin
+  ia := public.pl_fecha_iso(a->>'ingreso'); ib := public.pl_fecha_iso(b->>'ingreso');
   if ea <> '' then
-    if eb <> ea or not public.pl_same_person(a->>'nombre', b->>'nombre') then return false; end if;
+    if eb <> ea then return false; end if;
+    -- nombre compatible; con la MISMA fecha de ingreso basta compartir 2 palabras (PERES→PEREZ, MA.→MARIA)
+    if not public.pl_same_person(a->>'nombre', b->>'nombre')
+       and not (ia <> '' and ia = ib
+                and (select count(distinct w) from unnest(regexp_split_to_array(public.pl_name_norm(a->>'nombre'), '\s+')) w
+                      where length(w) >= 2 and w = any(regexp_split_to_array(public.pl_name_norm(b->>'nombre'), '\s+'))) >= 2) then
+      return false;
+    end if;
   else
     na := public.pl_name_norm(a->>'nombre');
     if eb <> '' or na = '' or public.pl_name_placeholder(a->>'nombre') or public.pl_name_norm(b->>'nombre') <> na then return false; end if;
   end if;
-  ia := public.pl_fecha_iso(a->>'ingreso'); ib := public.pl_fecha_iso(b->>'ingreso');
   if ia <> '' and ib <> '' then return ia = ib; end if;
   return abs(extract(epoch from b_at - a_at)) < 2 * 86400;
 end $function$;
@@ -125,10 +132,12 @@ begin
                                   then public.pl_fecha_iso(p.ingreso::text) = v_ing
                                   else coalesce(p.created_at, now()) < r.archived_at + interval '1 day' end);
     -- Las otras copias de la misma hospitalización:
-    --   v_reg     una tiene motivo REGISTRADO de egreso (hoja o persona) → el egreso ya está decidido en esa;
+    --   v_reg     una POSTERIOR tiene motivo registrado (hoja o persona), o una ANTERIOR tiene uno FINAL (no «cambio de
+    --             servicio»: de UCI puede regresar a piso y salir después) → el egreso ya está decidido en esa;
     --   v_despues hay una POSTERIOR que no se descartó a mano («no fue egreso» o borrada) → esta no es la última;
     --   v_murio   una ANTERIOR dice defunción (una posterior puede traer el ESTADO viejo).
-    select coalesce(bool_or(coalesce(b.note_data->>'_egreso_tipo', '') not in ('', 'no_egreso')), false),
+    select coalesce(bool_or(case when b.archived_at > r.archived_at then coalesce(b.note_data->>'_egreso_tipo', '') not in ('', 'no_egreso')
+                                 else coalesce(b.note_data->>'_egreso_tipo', '') not in ('', 'no_egreso', 'cambio_servicio') end), false),
            coalesce(bool_or(b.archived_at > r.archived_at and coalesce(b.note_data->>'_egreso_tipo', '') <> 'no_egreso'
                             and not (coalesce(b.note_data->>'_egreso_tipo', '') = '' and coalesce(b.note_data, '{}'::jsonb) ? '_egreso_tipo_ts')), false),
            coalesce(bool_or(b.archived_at < r.archived_at
@@ -192,7 +201,8 @@ begin
                 where b.id <> r.id and btrim(coalesce(b.patient_data->>'exp', '')) = btrim(coalesce(r.pd->>'exp', ''))
                   and jsonb_typeof(b.patient_data) = 'object'
                   and coalesce(b.note_data->>'_egreso', '') !~* 'CAMBIOS DE ESTE iPad|DUPLICADO|CAMA REASIGNADA \(otra persona'
-                  and (coalesce(b.note_data->>'_egreso_tipo', '') not in ('', 'no_egreso')
+                  and ((b.archived_at > r.archived_at and coalesce(b.note_data->>'_egreso_tipo', '') not in ('', 'no_egreso'))
+                       or (b.archived_at < r.archived_at and coalesce(b.note_data->>'_egreso_tipo', '') not in ('', 'no_egreso', 'cambio_servicio'))
                        or (b.archived_at > r.archived_at and coalesce(b.note_data->>'_egreso_tipo', '') = ''
                            and coalesce(b.note_data->>'_egreso_auto_tipo', '') not in ('', 'no_egreso')))
                   and public.pl_misma_hosp(r.pd, r.archived_at, b.patient_data, b.archived_at)) then

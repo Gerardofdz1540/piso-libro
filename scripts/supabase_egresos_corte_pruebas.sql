@@ -216,6 +216,17 @@ begin
   insert into public.archive (patient_data, note_data, archived_at, archived_by) values ('null'::jsonb, null, now() - interval '5 hours', 'x'), ('"texto"'::jsonb, '{}'::jsonb, now() - interval '5 hours', 'x');
   r := public.pl_egresos_corte(); n := n + 1;
 
+  -- K1 pasó a UCI (cambio de servicio REGISTRADO en esa copia), regresó a piso y falleció → la defunción cuenta
+  a1 := pg_temp.arch('E-111', 'GOMEZ TORRES MARIA', '3 days', 'PASA A UCI', 'RETIRADO DEL CENSO (hoja)', null, '2026-11-25');
+  x := public.archive_set_egreso(a1, 'cambio_servicio', 'Diego');
+  a2 := pg_temp.arch('E-111', 'GOMEZ TORRES MARIA', '10 hours', 'DEFUNCIÓN 03:20 HRS', 'RETIRADO DEL CENSO (hoja)', null, '2026-11-25');
+  -- K2 nombre corregido una letra entre copias (mismo exp y fecha de ingreso) → una sola hospitalización
+  a3 := pg_temp.arch('E-112', 'GARCIA PERES JOSE', '30 hours', 'ESTABLE', 'RETIRADO DEL CENSO (hoja)', null, '2026-11-28');
+  a4 := pg_temp.arch('E-112', 'GARCIA PEREZ JOSE', '10 hours', 'DEFUNCIÓN 04:10', 'RETIRADO DEL CENSO (hoja)', null, '2026-11-28');
+  r := public.pl_egresos_corte();
+  assert pg_temp.auto(a2) = 'defuncion' and pg_temp.reg(a1) = 'cambio_servicio', 'K1 ' || pg_temp.auto(a2); n := n + 1;
+  assert pg_temp.auto(a3) = 'no_egreso' and pg_temp.auto(a4) = 'defuncion', 'K2 ' || pg_temp.auto(a3) || '/' || pg_temp.auto(a4); n := n + 1;
+
   raise notice 'TODAS LAS PRUEBAS DEL CORTE PASARON (%)', n;
 end $t$;
 
