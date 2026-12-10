@@ -111,7 +111,7 @@ const PTS = [
     };
   });
   check('N5 indicador del robot: sábado y domingo la última corrida esperada a las 21:30 UTC es la de 19:00 UTC (13:00 León); viernes y lunes sigue siendo la de 18:30 UTC (12:30); antes de las 2 h de margen tampoco cuenta; el indicador (al día) dice el horario nuevo',
-    n5.sab === '2026-11-07T19:00:00.000Z' && n5.dom === '2026-11-08T19:00:00.000Z' && n5.vie === '2026-11-06T18:30:00.000Z' && n5.lun === '2026-11-09T18:30:00.000Z' && n5.sabAntes === '2026-11-07T18:30:00.000Z' && n5.status === 'fresh' && /Corre a las 05:00, 12:30 y 20:07; sábado y domingo también a las 13:00\./.test(n5.titulo), JSON.stringify(n5));
+    n5.sab === '2026-11-07T19:00:00.000Z' && n5.dom === '2026-11-08T19:00:00.000Z' && n5.vie === '2026-11-06T18:30:00.000Z' && n5.lun === '2026-11-09T18:30:00.000Z' && n5.sabAntes === '2026-11-07T18:30:00.000Z' && n5.status === 'fresh' && /Corre a las 05:00, 10:30, 12:30, 15:00, 17:30 y 20:07; sábado y domingo también a las 13:00\./.test(n5.titulo), JSON.stringify(n5));
 
   // ── N6: presencia con freno ──
   const n6 = await page.evaluate(async () => {

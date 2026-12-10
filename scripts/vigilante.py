@@ -5,7 +5,7 @@ pacientes (la bitácora de GitHub Actions es pública).
 
   SUPABASE_URL=… SUPABASE_SERVICE_KEY=… python3 scripts/vigilante.py
 
-Límites (horas): el robot de labs corre a las 05:00, 12:30 y 20:07 (hueco máximo 8 h 53 min + la corrida); el del RIS
+Límites (horas): el robot de labs corre a las 05:00, 10:30, 12:30, 15:00, 17:30 y 20:07 (hueco máximo 8 h 53 min, de noche, + la corrida); el del RIS
 cada 2 h (respaldo de GitHub cada 4-6 h); la descarga del Doc de indicaciones cada 15 min; el censo cambia varias veces
 al día (si nada cambia en 18 h, el script del censo probablemente se detuvo). Además: la última respuesta del worker a
 cada disparo de Supabase (winlab_dispatch_log) y que sigan puestas las protecciones de la base (pl_salud_catalogo)."""
@@ -23,7 +23,7 @@ AHORA = dt.datetime.now(dt.timezone.utc)
 CHEQUEOS = [
     # (nombre, tabla, columna, límite en horas, qué hacer)
     ("Robot de labs (última revisión)", "winlab_match", "checked_at", 11,
-     "Revisa la última corrida de winlab-scraper.yml y winlab_dispatch_log en Supabase (disparos de las 05:00, 12:30 y 20:07)."),
+     "Revisa la última corrida de winlab-scraper.yml y winlab_dispatch_log en Supabase (disparos de las 05:00, 10:30, 12:30, 15:00, 17:30 y 20:07)."),
     ("Labs guardados", "winlab_labs", "scraped_at", 26,
      "El robot corre pero no guarda labs: revisa su bitácora (login de WinLab, contraseña vencida)."),
     ("Estudios de imagen (RIS)", "ris_estudios", "scraped_at", 10,

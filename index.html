@@ -4590,7 +4590,7 @@ body.dark #board-nav .bn-jump button{ color:#cbd5e1; }
         <button class="btn-green" onclick="exportCensoFormatoDrive()" title="Exportar censo con formato idéntico al Google Drive">📊 Exportar</button>
         <button class="btn-blue" onclick="window.print()">🖨 Imprimir</button>
         <div id="sync-status" class="offline"><span class="sync-dot"></span><span id="sync-label">Sin sync</span></div>
-        <button id="winlab-refresh-pill" onclick="refreshWinlabLabs()" title="Recargar labs de WinLab desde Supabase. El robot corre solo a las 05:00, 12:30 y 20:07 (sábado y domingo también 13:00). Si necesitas forzar un scraping ahora, click derecho aqui."
+        <button id="winlab-refresh-pill" onclick="refreshWinlabLabs()" title="Recargar labs de WinLab desde Supabase. El robot corre solo a las 05:00, 10:30, 12:30, 15:00, 17:30 y 20:07 (sábado y domingo también 13:00). Si necesitas forzar un scraping ahora, click derecho aqui."
           oncontextmenu="event.preventDefault(); openWinlabScrape();"
           style="background:rgba(14,165,233,.18);border:1px solid rgba(14,165,233,.4);color:#0369a1;padding:4px 9px;border-radius:14px;cursor:pointer;font-size:11px;font-weight:600;white-space:nowrap">
           <span id="winlab-pill-icon">🧪</span> <span id="winlab-pill-lbl">Labs</span>
@@ -10446,7 +10446,7 @@ function plExportBackup() {
         const aviso = edadMal ? `<div class="rb-sub" data-testid="robot-edad" style="color:#92400e;font-weight:700">⚠️ WinLab: ${esc(edadMal[1] || "?")} años · censo: ${esc(edadMal[2] || "?")}. Confirma que los labs son de este paciente (corrige la edad en la hoja del censo o fija el nombre en WinLab).</div>` : "";
         return `<div class="rb-line ${edadMal ? "rb-warn" : "rb-ok"}" data-testid="robot-line">🤖 Robot: encontrado${m.encontrado_como ? ` como «${esc(m.encontrado_como)}»` : ""}${alias ? " (nombre en WinLab fijado en la app)" : ""} · ${_robotFecha(m.checked_at)} ${pend}<div class="rb-acts">${btnAlias}</div>${aviso}</div>`;
       }
-      const why = !m ? (hasWl ? "" : "El robot aún no ha buscado a este paciente (corre a las 05:00, 12:30 y 20:07; sábado y domingo también a las 13:00).")
+      const why = !m ? (hasWl ? "" : "El robot aún no ha buscado a este paciente (corre a las 05:00, 10:30, 12:30, 15:00, 17:30 y 20:07; sábado y domingo también a las 13:00).")
         : m.status === "sin_registro" ? "El robot no encontró a este paciente en WinLab."
         : m.status === "homonimos" ? "WinLab devolvió otras personas y ninguna coincide con el nombre del censo."
         : m.status === "error" ? "El robot tuvo un error con este paciente" + (m.detalle ? " (" + esc(String(m.detalle).slice(0, 80)) + ")" : "") + "."
@@ -10480,7 +10480,7 @@ function plExportBackup() {
       if (!exp) { alert("Este paciente no tiene expediente en el censo; el robot busca por nombre y guarda por expediente."); return; }
       const proxyUrl = (typeof getProxyUrl === "function") ? getProxyUrl() : "";
       if (!proxyUrl) { alert("⚙️ Falta la URL del worker en Configuración (es la que dispara al robot)."); return; }
-      if (navigator.onLine === false) { alert("📴 Sin internet no se puede pedir al robot. El nombre en WinLab que fijes se guarda y se usa en la siguiente corrida (05:00, 12:30 y 20:07; sábado y domingo también 13:00)."); return; }
+      if (navigator.onLine === false) { alert("📴 Sin internet no se puede pedir al robot. El nombre en WinLab que fijes se guarda y se usa en la siguiente corrida (05:00, 10:30, 12:30, 15:00, 17:30 y 20:07; sábado y domingo también 13:00)."); return; }
       try {
         // El dato de la corrida dirigida es PÚBLICO en GitHub (27 oct 2026): se manda el id del paciente en la base (un uuid
         // que no identifica a nadie) y el robot lo busca en el censo; el expediente solo si aún no tiene id.
@@ -11211,7 +11211,7 @@ function plExportBackup() {
     }
 
     // ─── WINLAB: refresh manual + abrir GH Action ─────────────────────────────────
-    // El robot corre solo a las 05:00, 12:30 y 20:07 (sábado y domingo también 13:00; hora de León, pg_cron). Estos handlers
+    // El robot corre solo a las 05:00, 10:30, 12:30, 15:00, 17:30 y 20:07 (sábado y domingo también 13:00; hora de León, pg_cron). Estos handlers
     // permiten al usuario:
     //   - click izq:    recargar winlab_labs desde Supabase (rapido, sin esperar cron)
     //   - click derecho: abrir el workflow en GitHub para forzar scraping ahora
@@ -11262,7 +11262,7 @@ function plExportBackup() {
       const url = "https://github.com/Gerardofdz1540/piso-libro/actions/workflows/winlab-scraper.yml";
       const ok = confirm(
         "Abrir GitHub Actions para forzar scraping ahora?\n\n" +
-        "El robot corre solo a las 05:00, 12:30 y 20:07; sábado y domingo también a las 13:00 (hora de León).\n" +
+        "El robot corre solo a las 05:00, 10:30, 12:30, 15:00, 17:30 y 20:07; sábado y domingo también a las 13:00 (hora de León).\n" +
         "Si necesitas datos AHORA:\n" +
         "  1. Click OK (se abre GitHub).\n" +
         "  2. Click 'Run workflow' (boton verde arriba a la derecha).\n" +
@@ -32888,7 +32888,7 @@ Esquema exacto a devolver (deja "" si el campo no está en el documento, false p
     // que volvió— se actualiza sola (_plVersionAutoActualizar); si algo no se alcanza a subir, no recarga y queda la barra.
     // Sin red o si version.json falla, nada. En pruebas automatizadas (navigator.webdriver) y en copias
     // locales (localhost, file://) no se revisa nada, salvo con window.__PL_BUILD_TEST__ (tests/headless/app_hotfix_carga.js).
-    const PL_BUILD = "2026.12.10-1";
+    const PL_BUILD = "2026.12.10-2";
     const PL_VER_PRIMERA_MS = 15000, PL_VER_CADA_MS = 3 * 60000, PL_VER_MIN_MS = 60000, PL_VER_SUBIR_MS = 8000;
     // «Actualizar»: espera máxima a que el SW nuevo tome el control y, si la recarga no ocurre, cuándo la barra se rescata.
     const PL_VER_SW_MS = 8000, PL_VER_RESCATE_MS = 15000;
@@ -36732,9 +36732,11 @@ ${nd.pendientes.trim()}` : "⚠️ Plan: (sin registrar)",
       // Consulta el último scrape en winlab_labs cada 60s y actualiza el
       // botón del toolbar con estado: fresh (<24h) / stale (1-3d) / error (>3d).
       //
-      // Horario del robot de WinLab (pg_cron, UTC): 11:00, 18:30 y 02:07 = 05:00, 12:30 y 20:07 en León; sábado y domingo
+      // Horario del robot de WinLab (pg_cron, UTC): 11:00, 18:30 y 02:07 = 05:00, 10:30, 12:30, 15:00, 17:30 y 20:07 en León; sábado y domingo
       // también 19:00 UTC = 13:00 León (7 nov 2026, cron 'winlab-scrape-1300-finde' '0 19 * * 0,6'; el día UTC es el de León).
-      const WL_ROBOT_UTC = [[11, 0], [18, 30], [2, 7], [19, 0, [0, 6]]];
+      // 10 dic 2026: + 10:30, 15:00 y 17:30 León (16:30, 21:00 y 23:30 UTC; jobs 'winlab-scrape-1030/1500/1730-leon'): la mayoría de
+      // los resultados se validan entre las 9 y las 13 h y otros en la tarde; con solo 12:30 y 20:07, lo validado a las 12:38 esperaba 7 h.
+      const WL_ROBOT_UTC = [[11, 0], [16, 30], [18, 30], [21, 0], [23, 30], [2, 7], [19, 0, [0, 6]]];
       // Última corrida programada que ya debió terminar (con 2 h de margen) → Date · null
       function _wlUltimaProgramada(ahora) {
         const t = ahora || Date.now(); let mejor = null;
@@ -36790,7 +36792,7 @@ ${nd.pendientes.trim()}` : "⚠️ Plan: (sin registrar)",
             window._wlRobotEstado = {
               last: last, status: atrasado ? "error" : "fresh",
               txt: "💧 Robot: " + fmt(last) + (atrasado ? " ⚠" : ""),
-              title: "Última corrida del robot de WinLab: " + last.toLocaleString("es-MX") + "." + (atrasado ? " ⚠️ No corrió a las " + z(prog.getHours()) + ":" + z(prog.getMinutes()) + " (hora programada): revisa GitHub Actions / el worker." : " Corre a las 05:00, 12:30 y 20:07; sábado y domingo también a las 13:00.")
+              title: "Última corrida del robot de WinLab: " + last.toLocaleString("es-MX") + "." + (atrasado ? " ⚠️ No corrió a las " + z(prog.getHours()) + ":" + z(prog.getMinutes()) + " (hora programada): revisa GitHub Actions / el worker." : " Corre a las 05:00, 10:30, 12:30, 15:00, 17:30 y 20:07; sábado y domingo también a las 13:00.")
             };
           }
         } catch (e) {
