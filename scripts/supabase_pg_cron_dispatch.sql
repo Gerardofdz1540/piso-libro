@@ -115,5 +115,11 @@ select cron.schedule('winlab-scrape-2007-leon', '7 2 * * *',   $$select public.w
 -- GitHub la encola (concurrency winlab-scraper, sin cancelar) y corre al terminar la otra, reutilizando lo ya leído.
 -- No agrega filas: el upsert (exp,fecha) reemplaza la del día y se salta si no cambió nada.
 select cron.schedule('winlab-scrape-1300-finde', '0 19 * * 0,6', $$select public.winlab_dispatch_scrape('cron 13:00 León fin de semana')$$);
+-- 10-dic-2026: tres corridas EXTRA diarias (aplicadas en producción, migración winlab_corridas_extra_20261210): la mayoría de
+-- los resultados se validan entre las 9 y las 13 h León y otros en la tarde; con solo 12:30 y 20:07, una BH validada a las 12:38
+-- esperaba hasta las 20:07. Ahora: 05:00, 10:30, 12:30, 15:00, 17:30 y 20:07 (más 13:00 sábado y domingo).
+select cron.schedule('winlab-scrape-1030-leon', '30 16 * * *', $$select public.winlab_dispatch_scrape('cron 10:30 León')$$);
+select cron.schedule('winlab-scrape-1500-leon', '0 21 * * *',  $$select public.winlab_dispatch_scrape('cron 15:00 León')$$);
+select cron.schedule('winlab-scrape-1730-leon', '30 23 * * *', $$select public.winlab_dispatch_scrape('cron 17:30 León')$$);
 select cron.schedule('winlab-dispatch-collect', '*/15 * * * *', $$select public.winlab_dispatch_collect()$$);
 select cron.schedule('cron-history-purge', '23 4 * * *', $$delete from cron.job_run_details where end_time < now() - interval '14 days'$$);

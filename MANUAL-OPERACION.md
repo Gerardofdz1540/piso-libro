@@ -19,10 +19,11 @@ Imagina una fábrica con cuatro máquinas que trabajan solas:
    fila. **Diagnóstico, servicio, estado, nombre y expediente los manda la hoja:**
    si se cambian solo en la app, la siguiente pasada pone otra vez lo que dice la
    hoja. Corrígelos en la hoja.
-3. **El robot de laboratorios** (GitHub Actions, carpeta `rpa/`). Tres veces al
+3. **El robot de laboratorios** (GitHub Actions, carpeta `rpa/`). Seis veces al
    día entra a WinLab, busca a cada paciente del censo, descarga sus
    laboratorios y los guarda en la base de datos. Horarios (hora de León):
-   05:00, 12:30 y 20:07; sábado y domingo también a las 13:00 (tarea
+   05:00, 10:30, 12:30, 15:00, 17:30 y 20:07 (10:30, 15:00 y 17:30 desde el 10 de diciembre de 2026: lo
+   validado después de las 12:30 esperaba hasta las 20:07); sábado y domingo también a las 13:00 (tarea
    `winlab-scrape-1300-finde`, desde el 7 de noviembre de 2026). **No revisa a los pacientes
    de NCX (Neurocirugía) ni de Urología** (ver «Servicios que los robots no revisan»). Quien lo despierta a la hora exacta es la base de
    datos (Supabase, tarea programada `winlab-scrape-*`), porque el reloj de
@@ -431,7 +432,7 @@ labs críticos sin reconocer y uno ámbar labs atrasados.
 ## Si los laboratorios no llegan
 
 1. Abre https://github.com/Gerardofdz1540/piso-libro/actions/workflows/winlab-scraper.yml
-2. Mira la lista de corridas. Cada día debe haber tres (05:00, 12:30 y 20:07
+2. Mira la lista de corridas. Cada día debe haber seis (05:00, 10:30, 12:30, 15:00, 17:30 y 20:07
    hora de León); sábado y domingo, una más a las 13:00. Si la de 12:30 sigue
    corriendo, la de 13:00 espera en la cola y corre al terminar. Un círculo verde es éxito; rojo es error.
 3. Si arriba aparece un aviso amarillo que dice **"This scheduled workflow is
@@ -887,7 +888,7 @@ del hospital su lista oficial de valores críticos y ajustar la tabla (solo en `
 - **Procedimientos del día:** el día se fija al crearlo; editarlo o subirlo después de medianoche ya no lo cambia de día.
 - **Críticos reconocidos:** «✓ Reconocer» guarda quién y a qué hora; la tarjeta lo muestra («🔕 Reconocidos: K 6.4 ✓ GF 07:40»).
 - **Indicador del robot** (botón 💧 de arriba): «Robot: hoy 05:12» con la última corrida; en rojo con ⚠ si no corrió a la
-  hora programada (05:00, 12:30 y 20:07, con 2 h de margen). Antes nunca funcionaba.
+  hora programada (05:00, 10:30, 12:30, 15:00, 17:30 y 20:07, con 2 h de margen). Antes nunca funcionaba.
 - **Nombres parecidos:** etiqueta «👥 Apellido igual: 3-115» en la tarjeta de dos pacientes con el mismo apellido paterno.
 - **Fotos y PDF con IA:** la nota postquirúrgica de otro paciente (nombre o expediente distinto) no llena nada; los labs
   leídos de foto/PDF se muestran para confirmar antes de guardarse, los imposibles (K 50, Hb 150) se descartan y la celda
@@ -1627,7 +1628,7 @@ error de dedo (cama 3-181: dos letras invertidas en el apellido paterno), WinLab
 3. **🔎 Buscar ahora** (también en el menú ⋯ de la tarjeta: 🤖 Pedir labs al robot) pide al robot
    una corrida solo para ese paciente: tarda 2-4 minutos y la tarjeta se actualiza sola ("encontrado
    como …"). Necesita internet; sin red, el nombre fijado se usa en la siguiente corrida automática
-   (5:00, 12:30 y 20:07; sábado y domingo también 13:00). Sirve desde el iPad, que no puede abrir la página de WinLab.
+   (5:00, 10:30, 12:30, 15:00, 17:30 y 20:07; sábado y domingo también 13:00). Sirve desde el iPad, que no puede abrir la página de WinLab.
 4. **Mientras tanto**: 📄 PDF / 📷 Foto en la sección de labs lee la hoja impresa o la pantalla con
    IA y guarda los valores en la tarjeta.
 5. **(15 nov 2026) Nombre de 3 palabras con los apellidos primero** (`PATERNO MATERNO NOMBRE`): el robot solo
