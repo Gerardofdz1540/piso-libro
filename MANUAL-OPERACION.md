@@ -2166,6 +2166,8 @@ y cita a la consulta externa con el adscrito con el que está censado. Todo se p
 - **⬇️ Descargar** baja el Word en el dispositivo. **☁️ Guardar en Drive** lo baja y además lo sube al bucket privado
   «altas» de Supabase; `censo-sync.gs` (cada 5 min) lo copia a Drive en «Altas · Piso Libro / AAAA-MM» y la ventana
   muestra «Abrir en Drive». Sin red queda en una cola del iPad (máx. 7 días) y se sube solo al volver la red.
+- **Cama** (10 dic 2026, 2026.12.10-1): el Word dice «EXPEDIENTE · CAMA · SERVICIO · CURP»; la cama sale del censo y,
+  si lo cambiaron de cama después de un borrador, se pone la actual al abrir la ventana.
 - **Borrador:** lo que se edita se guarda en la nota del paciente (se ve en los otros iPads). Si la tarjeta cambió
   desde el borrador, la ventana lo avisa; «↻ Rehacer» lo vuelve a armar desde la tarjeta.
 - **Costo:** ninguno extra; el Word se arma en el dispositivo y el almacenamiento entra en el plan Pro.
@@ -2173,4 +2175,4 @@ y cita a la consulta externa con el adscrito con el que está censado. Todo se p
   `censo-sync.gs` 2026.11.25.3 en «PisoLibro – Sync Censo» y correr **doSyncScheduled** a mano para aceptar el permiso
   de Drive. Si una alta se queda con error definitivo, se vuelve a pedir así (SQL Editor):
   `update altas_docs set intentos = 0, ultimo_intento = null, error = null where id = '<id>';`
-- Pruebas: `app_alta` (58), `censo-sync.test.js` T31a–q.
+- Pruebas: `app_alta` (63), `censo-sync.test.js` T31a–q.

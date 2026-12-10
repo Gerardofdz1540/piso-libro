@@ -134,10 +134,10 @@ function unzip(buf) {
   await page.waitForSelector('#alta-doc-modal', { state: 'visible' });
   const val = (f) => page.evaluate((f) => document.getElementById('alta-f-' + f).value, f);
   const hoy = isoMenos(0);
-  const f = {}; for (const k of ['fecha_elab', 'hora', 'nombre', 'edad', 'sexo', 'exp', 'servicio', 'ingreso', 'egreso', 'dias', 'dx_ingreso', 'dx_egreso', 'antecedentes', 'evolucion', 'pendientes', 'meds', 'recomendaciones', 'factores', 'pronostico', 'motivo', 'firma_adscrito', 'firma_residente']) f[k] = await val(k);
-  check('A2 datos generales: fecha de elaboración y egreso hoy (DD.MM.AAAA), hora HH:MM, servicio CG → CIRUGÍA GENERAL, ingreso y 5 días, sexo de la tarjeta',
+  const f = {}; for (const k of ['fecha_elab', 'hora', 'nombre', 'edad', 'sexo', 'exp', 'cama', 'servicio', 'ingreso', 'egreso', 'dias', 'dx_ingreso', 'dx_egreso', 'antecedentes', 'evolucion', 'pendientes', 'meds', 'recomendaciones', 'factores', 'pronostico', 'motivo', 'firma_adscrito', 'firma_residente']) f[k] = await val(k);
+  check('A2 datos generales: fecha de elaboración y egreso hoy (DD.MM.AAAA), hora HH:MM, cama del censo, servicio CG → CIRUGÍA GENERAL, ingreso y 5 días, sexo de la tarjeta',
     f.fecha_elab === dmy(hoy, '.') && f.egreso === dmy(hoy, '.') && /^\d{2}:\d{2}$/.test(f.hora) && f.servicio === 'CIRUGÍA GENERAL' && f.ingreso === dmy(isoMenos(5), '.') && f.dias === '5'
-      && f.sexo === 'MASCULINO' && f.nombre === 'PEDRO SALAS VIDAL' && f.edad === '45' && f.exp === '26-55501', JSON.stringify(f));
+      && f.sexo === 'MASCULINO' && f.nombre === 'PEDRO SALAS VIDAL' && f.edad === '45' && f.exp === '26-55501' && f.cama === '3-501', JSON.stringify(f));
   check('A3 DX de ingreso sin «+ PO …» y DX de egreso completo', f.dx_ingreso === 'APENDICITIS AGUDA' && f.dx_egreso === 'APENDICITIS AGUDA + PO APENDICECTOMIA ABIERTA', JSON.stringify([f.dx_ingreso, f.dx_egreso]));
   check('A4 antecedentes: «PACIENTE MASCULINO DE LA QUINTA DÉCADA DE LA VIDA SIN ANTECEDENTES…» (APP «Niega»)', f.antecedentes === 'PACIENTE MASCULINO DE LA QUINTA DÉCADA DE LA VIDA SIN ANTECEDENTES DE IMPORTANCIA PARA EL PADECIMIENTO ACTUAL.', f.antecedentes);
   const ev = f.evolucion;
@@ -180,6 +180,13 @@ function unzip(buf) {
   await page.waitForSelector('#alta-doc-modal', { state: 'visible' });
   const re = { pr: await val('pronostico'), mot: await val('motivo'), curp: await val('curp'), aviso: await page.textContent('[data-testid="alta-aviso"]'), cambio: await page.$('[data-testid="alta-cambio"]') };
   check('A13 al cerrar y volver a abrir sale el borrador (no se pierde lo editado) y, como la tarjeta no cambió, sin aviso de cambio', re.pr === 'BUENO PARA LA VIDA' && re.mot === 'PASE A OTRO HOSPITAL' && re.curp === 'XAXX010101HGTLLL09' && /Borrador guardado/.test(re.aviso) && /Tester/.test(re.aviso) && !re.cambio, JSON.stringify(re));
+  // A13b — la CAMA es la de hoy en el censo: un borrador con otra cama (lo cambiaron de cama después) toma la actual
+  await page.click('[data-testid="alta-cerrar"]');
+  await page.evaluate((k) => { const b = noteData[k].checklist.alta_borrador; b.cama = '9-999'; }, K1);
+  await page.click('#card-' + K1.replace(/([^a-zA-Z0-9_-])/g, '\\$1') + ' [data-testid="alta-doc"]');
+  await page.waitForSelector('#alta-doc-modal', { state: 'visible' });
+  const rc = { cama: await val('cama'), pr: await val('pronostico'), cambio: await page.$('[data-testid="alta-cambio"]') };
+  check('A13b un borrador con otra cama abre con la cama ACTUAL del censo, conserva lo editado y no avisa «la tarjeta cambió»', rc.cama === '3-501' && rc.pr === 'BUENO PARA LA VIDA' && !rc.cambio, JSON.stringify(rc));
 
   // A14 — Word: se descarga y se abre (zip con document.xml, encabezado con la imagen del formato). El WebKit del CI
   // (Ubuntu 24.04) cambia los espacios del nombre sugerido por «_»: se comparan con «_» → espacio.
@@ -196,7 +203,7 @@ function unzip(buf) {
   const pngSize = fs.statSync(path.join(ROOT, 'vendor', 'alta-encabezado-v2.png')).size;
   check('A14 el .docx descargado se llama «ALTA <exp> <NOMBRE> <fecha>.docx» y se abre (zip con word/document.xml)', d1.suggestedFilename().replace(/_/g, ' ') === 'ALTA 26-55501 PEDRO SALAS VIDAL ' + hoy + '.docx' && !!doc, d1.suggestedFilename() + ' ' + Object.keys(z).join(','));
   check('A15 document.xml trae los textos clave del formato y de la nota',
-    ['FECHA DE ELABORACIÓN:', 'NOMBRE DEL PACIENTE:', 'PEDRO SALAS VIDAL', 'XAXX010101HGTLLL09', 'NO. DE DÍAS DE HOSPITALIZACIÓN:', 'DIAGNÓSTICO DE INGRESO:', 'RESUMEN CLÍNICO:', 'ANTECEDENTES DE IMPORTANCIA',
+    ['FECHA DE ELABORACIÓN:', 'NOMBRE DEL PACIENTE:', 'PEDRO SALAS VIDAL', 'CAMA: 3-501', 'XAXX010101HGTLLL09', 'NO. DE DÍAS DE HOSPITALIZACIÓN:', 'DIAGNÓSTICO DE INGRESO:', 'RESUMEN CLÍNICO:', 'ANTECEDENTES DE IMPORTANCIA',
       'EVOLUCIÓN, MANEJO Y ESTADO ACTUAL', 'APENDICECTOMÍA ABIERTA EL ' + dmy(cx, '.'), 'CITA A LA CONSULTA EXTERNA DE CIRUGÍA GENERAL CON EL DR. FERRO A DISPONIBILIDAD', 'CEFALEXINA TABLETAS 500 MG', 'OMEPRAZOL',
       'RECOMENDACIONES PARA VIGILANCIA AMBULATORIA', 'BUENO PARA LA VIDA', 'MOTIVO DEL EGRESO', 'MEJORÍA / (X) PASE A OTRO HOSPITAL CUAL: HOSPITAL REGIONAL FICTICIO / DEFUNCIÓN: ________', 'DR FERRO MBCG', 'DR ROSAS R1CG',
       'SELLO Y FIRMA DE MÉDICO ADSCRITO', 'NOMBRE CÉDULA Y FIRMA DE MÉDICO RESIDENTE'].every(s => txt.indexOf(s) >= 0)
