@@ -27979,7 +27979,7 @@ Esquema exacto a devolver (deja "" si el campo no está en el documento, false p
         v: 1,
         fecha_elab: _altaFmt(ahora), hora: _altaZ(ahora.getHours()) + ":" + _altaZ(ahora.getMinutes()),
         nombre: _altaUp(p.nombre), edad: Number.isFinite(edadN) ? String(edadN) : _altaUp(p.edad), sexo: sexo,
-        exp: toSafeString(p.exp).trim(), servicio: serv, curp: _altaUp(ck.curp),
+        exp: toSafeString(p.exp).trim(), cama: toSafeString(p.cama).trim(), servicio: serv, curp: _altaUp(ck.curp),
         ingreso: _altaFmt(dIng), egreso: _altaFmt(ahora), dias: "",
         dx_ingreso: dxIng, dx_egreso: dxEg, antecedentes: antecedentes, evolucion: "",
         pendientes: [], meds: [], recomendaciones: [],
@@ -28018,7 +28018,7 @@ Esquema exacto a devolver (deja "" si el campo no está en el documento, false p
         : "SE EXPLICAN DATOS DE ALARMA CON CITA ABIERTA A URGENCIAS EN CASO DE FIEBRE, DOLOR INTENSO, VÓMITO O SANGRADO.");
       return d;
     }
-    const ALTA_CAMPOS_TXT = ["fecha_elab", "hora", "nombre", "edad", "sexo", "exp", "servicio", "curp", "ingreso", "egreso", "dias",
+    const ALTA_CAMPOS_TXT = ["fecha_elab", "hora", "nombre", "edad", "sexo", "exp", "cama", "servicio", "curp", "ingreso", "egreso", "dias",
       "dx_ingreso", "dx_egreso", "antecedentes", "evolucion", "factores", "pronostico", "motivo", "motivo_hosp", "firma_adscrito", "firma_residente"];
     const ALTA_CAMPOS_LISTA = ["pendientes", "meds", "recomendaciones"];
     function _altaNorm(b) {
@@ -28043,7 +28043,7 @@ Esquema exacto a devolver (deja "" si el campo no está en el documento, false p
     // Huella del prellenado: sin lo que cambia solo con el reloj (fecha, hora, egreso, días) ni la CURP (la guarda la ventana).
     function _altaHuellaDe(d) {
       if (!d) return "";
-      const c = {}; ALTA_CAMPOS_TXT.concat(ALTA_CAMPOS_LISTA).forEach(function (f) { if (["fecha_elab", "hora", "egreso", "dias", "curp"].indexOf(f) < 0) c[f] = d[f]; });
+      const c = {}; ALTA_CAMPOS_TXT.concat(ALTA_CAMPOS_LISTA).forEach(function (f) { if (["fecha_elab", "hora", "egreso", "dias", "curp", "cama"].indexOf(f) < 0) c[f] = d[f]; });
       const t = JSON.stringify(c); let h = 5381;
       for (let i = 0; i < t.length; i++) h = ((h << 5) + h + t.charCodeAt(i)) | 0;
       return "h" + (h >>> 0).toString(36) + "." + t.length.toString(36);
@@ -28093,7 +28093,7 @@ Esquema exacto a devolver (deja "" si el campo no está en el documento, false p
         + '<div class="alta-grid">'
         + C("fecha_elab", "FECHA DE ELABORACIÓN", "in", { ph: "DD.MM.AAAA" }) + C("hora", "HORA", "in", { ph: "HH:MM" })
         + C("nombre", "NOMBRE DEL PACIENTE", "in") + C("edad", "EDAD", "in", { ph: "AÑOS (o «8 MESES»)" }) + C("sexo", "SEXO", "sel", { opts: ["", "FEMENINO", "MASCULINO"] })
-        + C("exp", "EXPEDIENTE", "in") + C("servicio", "SERVICIO", "in") + C("curp", "CURP", "in", { ph: "Se guarda para la próxima" })
+        + C("exp", "EXPEDIENTE", "in") + C("cama", "CAMA", "in") + C("servicio", "SERVICIO", "in") + C("curp", "CURP", "in", { ph: "Se guarda para la próxima" })
         + C("ingreso", "FECHA DE INGRESO", "in", { ph: "DD.MM.AAAA" }) + C("egreso", "FECHA DE EGRESO", "in", { ph: "DD.MM.AAAA" }) + C("dias", "NO. DE DÍAS DE HOSPITALIZACIÓN", "in")
         + C("dx_ingreso", "DIAGNÓSTICO DE INGRESO", "ta", { full: true, rows: 2 }) + C("dx_egreso", "DIAGNÓSTICO DE EGRESO", "ta", { full: true, rows: 2 })
         + "</div>"
@@ -28158,6 +28158,8 @@ Esquema exacto a devolver (deja "" si el campo no está en el documento, false p
       let cambio = false;
       if (b) {
         d = Object.assign({}, fresco, _altaNorm(b));
+        // La cama es la de HOY en el censo (10 dic 2026): si lo cambiaron de cama después del borrador, va la actual.
+        if (fresco.cama) d.cama = fresco.cama;
         // Borrador de otro día: fecha de elaboración, hora, egreso y días se ponen en hoy.
         if (b.dia && b.dia !== todayStr()) { d.fecha_elab = fresco.fecha_elab; d.hora = fresco.hora; d.egreso = fresco.egreso; d.dias = _altaDias(d.ingreso, d.egreso); }
         const t = b.ts ? new Date(b.ts) : null;
@@ -28329,7 +28331,7 @@ Esquema exacto a devolver (deja "" si el campo no está en el documento, false p
       const children = [];
       children.push(linea([lbl("FECHA DE ELABORACIÓN: "), val(d.fecha_elab), gap(), lbl("HORA: "), val(d.hora ? d.hora.replace(/\s*hrs?\.?$/i, "") + " hrs" : "")], { spacing: { before: 900, after: 160, line: 240 } }));
       children.push(linea([lbl("NOMBRE DEL PACIENTE: "), val(up(d.nombre)), gap(), lbl("EDAD: "), val(up(d.edad)), run(/^\s*\d+\s*$/.test(toSafeString(d.edad)) ? " AÑOS" : ""), gap(), lbl("SEXO: "), val(up(d.sexo))]));
-      children.push(linea([lbl("EXPEDIENTE: "), val(d.exp), gap(), lbl("SERVICIO: "), val(up(d.servicio)), gap(), lbl("CURP: "), val(up(d.curp))]));
+      children.push(linea([lbl("EXPEDIENTE: "), val(d.exp), gap(), lbl("CAMA: "), val(up(d.cama)), gap(), lbl("SERVICIO: "), val(up(d.servicio)), gap(), lbl("CURP: "), val(up(d.curp))]));
       children.push(linea([lbl("FECHA DE INGRESO: "), val(d.ingreso), gap(), lbl("FECHA DE EGRESO: "), val(d.egreso), gap(), lbl("NO. DE DÍAS DE HOSPITALIZACIÓN: "), val(d.dias)]));
       children.push(linea([lbl("DIAGNÓSTICO DE INGRESO: "), val(up(d.dx_ingreso))], { spacing: { after: 80, line: 276 } }));
       children.push(linea([lbl("DIAGNÓSTICO DE EGRESO: "), val(up(d.dx_egreso))], { spacing: { after: 80, line: 276 } }));
@@ -32886,7 +32888,7 @@ Esquema exacto a devolver (deja "" si el campo no está en el documento, false p
     // que volvió— se actualiza sola (_plVersionAutoActualizar); si algo no se alcanza a subir, no recarga y queda la barra.
     // Sin red o si version.json falla, nada. En pruebas automatizadas (navigator.webdriver) y en copias
     // locales (localhost, file://) no se revisa nada, salvo con window.__PL_BUILD_TEST__ (tests/headless/app_hotfix_carga.js).
-    const PL_BUILD = "2026.12.04-1";
+    const PL_BUILD = "2026.12.10-1";
     const PL_VER_PRIMERA_MS = 15000, PL_VER_CADA_MS = 3 * 60000, PL_VER_MIN_MS = 60000, PL_VER_SUBIR_MS = 8000;
     // «Actualizar»: espera máxima a que el SW nuevo tome el control y, si la recarga no ocurre, cuándo la barra se rescata.
     const PL_VER_SW_MS = 8000, PL_VER_RESCATE_MS = 15000;
