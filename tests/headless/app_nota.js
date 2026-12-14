@@ -121,22 +121,26 @@ const today = iso(new Date()); const ayer = iso(new Date(Date.now() - 86400e3));
     handleRisChange({ eventType: 'INSERT', new: { id: 777, exp: p.exp, patient_id: p._supa_id, paciente: p.nombre, fecha: a.ayer, hora: '10:00', modalidad: 'CT', estudios: 'TAC ABDOMEN CONTRASTADA',
       reporte: 'HALLAZGOS: ... CONCLUSIÓN: DERRAME PLEURAL BILATERAL. ATENTAMENTE DR RADIOLOGO', critico: false, scraped_at: new Date().toISOString() } });
     await new Promise(r => setTimeout(r, 400));
-    const btn = document.querySelector('#card-' + CSS.escape(k) + ' .pase-inteligente-btn'); if (btn) btn.click();
+    // La caja de Cronología y su botón ✨ Resumen ya no están en la tarjeta (el dato nd.entrega se conserva):
+    // ✨ Resumen se invoca directo (applyPaseInteligente sigue existiendo).
+    const card = document.querySelector('#card-' + CSS.escape(k));
+    const sinBtn = !(card && card.querySelector('.pase-inteligente-btn'));
+    applyPaseInteligente(k);
     await new Promise(r => setTimeout(r, 200));
     const ov = document.getElementById('resumen-overlay');
     const resumen = (document.getElementById('resumen-texto') || {}).textContent || '';
     const ta = document.querySelector('#card-' + CSS.escape(k) + ' textarea[data-field="entrega"]');
     const snap = (getNote(k).labHistory || []).find(s => s.fecha === a.ayer) || { labs: {} };
     const out = { sinFunciones, matched: st.matched, hb: snap.labs.hb, k: snap.labs.k, cult: (_winlabCultByK[k] || []).map(c => c.tipo + ':' + (c.positivo ? 'POS' : 'NEG')),
-      ris: risForPatient(p).some(r => r.id === 777), entrega: getNote(k).entrega, taVal: ta ? ta.value : null, ovVisible: !!(ov && ov.style.display === 'flex'), resumen };
+      ris: risForPatient(p).some(r => r.id === 777), entrega: getNote(k).entrega, taAusente: !ta, sinBtn, ovVisible: !!(ov && ov.style.display === 'flex'), resumen };
     if (ov) ov.style.display = 'none';
     return out;
   }, { wl: wlN2, ayer });
   await page.waitForTimeout(1500);
   const notasN2 = calls.slice(nCalls0).filter(c => c.url.startsWith('/rest/v1/notes') && c.m !== 'GET').map(c => JSON.stringify(c.body || ''));
-  check('N2 la Cronología no recibe nada automático: llegan labs críticos (Hb 6.2, K 6.3) y un urocultivo positivo por el sync de WinLab y una TAC con reporte por Realtime, y la caja sigue igual (ni en pantalla ni en lo que se sube); ✨ Resumen abre una ventana de solo lectura y no escribe',
+  check('N2 la Cronología no recibe nada automático: llegan labs críticos (Hb 6.2, K 6.3) y un urocultivo positivo por el sync de WinLab y una TAC con reporte por Realtime, y el dato de la Cronología (nd.entrega, ya sin caja ni botón ✨ Resumen en la tarjeta) sigue igual (ni en el modelo ni en lo que se sube); ✨ Resumen (llamado directo) abre una ventana de solo lectura y no escribe',
     n2.sinFunciones && n2.matched === 1 && n2.hb === '6.2' && n2.k === '6.3' && n2.cult.includes('Urocultivo:POS') && n2.ris
-    && n2.entrega === 'PENDIENTE TRANSFUSIÓN' && n2.taVal === 'PENDIENTE TRANSFUSIÓN'
+    && n2.entrega === 'PENDIENTE TRANSFUSIÓN' && n2.taAusente && n2.sinBtn
     && n2.ovVisible && /^— Resumen \d{2}\/\d{2}/.test(n2.resumen) && /Hb 6\.2/.test(n2.resumen)
     && !notasN2.some(b => /: Labs: |\(RIS\)|— Resumen|POSITIVO a Klebsiella/.test(b)), JSON.stringify({ n2, notasN2: notasN2.map(b => b.slice(0, 300)) }));
 

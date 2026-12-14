@@ -3,7 +3,7 @@
 //  H2 ⚙ Cajas: ocultar un bloque lo quita de la hoja (display none) y se recuerda; al volver a Tarjeta no afecta la memoria Pase/Completo
 //  H3 Pase matutino con fecha: vitales de ayer → al escribir hoy pasan al historial (pm_hist), la fila queda limpia, chip "hoy", Regresar disponible
 //  H4 ➕ Hoy en Interconsultas / Cultivos: anota "dd/mm INI: " al final y marca el campo sucio; no duplica si ya está;
-//     🕓 «➕ Ahora» en la Cronología anota "dd/mm hh:mm INI: " (19 oct 2026: ya no hay caja Recibido ni ➕ Hoy en Entrega)
+//     la caja 🕓 Cronología (y su «➕ Ahora») ya no está en la ficha, pero cronoInsertNow sigue anotando en nd.entrega (dato conservado)
 //  H5 Impresión: en modo Hoja cada tarjeta corta página (break-after: page)
 const { launch } = require('./_browser');
 const BASE_URL = process.env.PL_BASE_URL || 'http://127.0.0.1:8771';
@@ -113,17 +113,21 @@ const MOCK = `(() => {
     insertTodayStamp(k, 'interconsultas', true, 'Interconsultas');
     insertTodayStamp(k, 'interconsultas', true, 'Interconsultas'); // no duplica
     insertTodayStamp(k, 'cultivos', true, 'Cultivos');
-    cronoInsertNow(k);                                             // 🕓 Cronología (19 oct 2026): «➕ Ahora» = fecha + hora + iniciales
+    cronoInsertNow(k);                                             // 🕓 Cronología: la caja se quitó de la ficha, la función sigue escribiendo en nd.entrega
     const nd = getNote(k);
     const dirty = Array.from(_dirtyUnion(k));
     const btns = ['interconsultas', 'cultivos'].map(f => !!document.querySelector('#card-' + CSS.escape(k) + ' button[onclick*="insertTodayStamp"][onclick*="\'' + f + '\'"]'));
-    const ahoraBtn = !!document.querySelector('#card-' + CSS.escape(k) + ' [data-testid="crono-ahora"]');
+    const cardEl = document.getElementById('card-' + k);
+    const ahoraBtn = !!cardEl.querySelector('[data-testid="crono-ahora"]');
+    const cronoBox = !!cardEl.querySelector('.fc-crono, textarea[data-field="entrega"], textarea[data-field="manejo"]');
+    const ek = k.replace(/[^a-zA-Z0-9]/g, '_');
+    const anchors = !!document.getElementById('sec-entrega-' + ek) || !!document.getElementById('sec-manejo-' + ek);
     const noRecibo = !document.querySelector('#card-' + CSS.escape(k) + ' textarea[data-ckfield="recibo"]');
-    return { stamp, ic: nd.checklist.interconsultas, cult: nd.checklist.cultivos, entrega: nd.entrega, dirty, btns, ahoraBtn, noRecibo };
+    return { stamp, ic: nd.checklist.interconsultas, cult: nd.checklist.cultivos, entrega: nd.entrega, dirty, btns, ahoraBtn, cronoBox, anchors, noRecibo };
   });
-  check('H4 ➕ Hoy: anota la firma «Nombre dd.mm.aa hh:mm - » al final de IC (sin duplicar) y Cultivos; 🕓 «➕ Ahora» la anota arriba de la Cronología; campos sucios; botones presentes; ya no hay caja Recibido',
+  check('H4 ➕ Hoy: anota la firma «Nombre dd.mm.aa hh:mm - » al final de IC (sin duplicar) y Cultivos; cronoInsertNow la sigue anotando en nd.entrega (dato conservado y sucio para subir); la caja 🕓 Cronología/Otros, su «➕ Ahora» y sus anclas ya no están en la ficha; botones ➕ Hoy presentes; ya no hay caja Recibido',
     /^MI: valorado\n\S+ \d{2}\.\d{2}\.\d{2} \d{2}:\d{2} - $/.test(h4.ic) && /^\S+ \d{2}\.\d{2}\.\d{2} \d{2}:\d{2} - $/.test(h4.cult) && /^\S+ \d{2}\.\d{2}\.\d{2} \d{2}:\d{2} - $/.test(h4.entrega)
-    && h4.dirty.includes('ck_interconsultas') && h4.dirty.includes('ck_cultivos') && h4.dirty.includes('entrega') && h4.btns.every(Boolean) && h4.ahoraBtn && h4.noRecibo, JSON.stringify(h4));
+    && h4.dirty.includes('ck_interconsultas') && h4.dirty.includes('ck_cultivos') && h4.dirty.includes('entrega') && h4.btns.every(Boolean) && !h4.ahoraBtn && !h4.cronoBox && !h4.anchors && h4.noRecibo, JSON.stringify(h4));
 
   // H5
   await page.emulateMedia({ media: 'print' });

@@ -88,7 +88,7 @@ const MOCK = `(() => {
   // ── L2: tinta con el lápiz: trazo, segundo trazo, el dedo no pinta, rayón borra solo lo que toca, toque = cursor, sobrevive al repintado, se guarda ──
   const l2 = await page.evaluate(async () => {
     const k = pid(patients[0]); focusGoTo(k);
-    const sel = '#card-' + CSS.escape(k) + ' textarea[data-field="manejo"]';
+    const sel = '#card-' + CSS.escape(k) + ' textarea[data-field="pendientes"]';
     let ta = document.querySelector(sel);
     const r = ta.getBoundingClientRect();
     const ev = (type, x, y, extra) => ta.dispatchEvent(new PointerEvent(type, Object.assign({ bubbles: true, cancelable: true, pointerId: 7, pointerType: 'pen', isPrimary: true, clientX: r.left + x, clientY: r.top + y, pressure: 0.5 }, extra || {})));
@@ -96,22 +96,22 @@ const MOCK = `(() => {
     const h0 = ta.offsetHeight;
     stroke([[10, 10], [20, 12], [30, 14], [40, 18], [50, 20], [60, 22]]);         // "palabra" 1
     const cv = ta.nextElementSibling;
-    const ink1 = JSON.parse(JSON.stringify(getNote(k).checklist.__ink['manejo']));
+    const ink1 = JSON.parse(JSON.stringify(getNote(k).checklist.__ink['pendientes']));
     stroke([[100, 30], [110, 28], [120, 30], [130, 32]]);                           // "palabra" 2, separada
-    const n2 = getNote(k).checklist.__ink['manejo'].s.length;
+    const n2 = getNote(k).checklist.__ink['pendientes'].s.length;
     // dedo: ni pinta ni crea trazos
     ['pointerdown', 'pointermove', 'pointerup'].forEach((t, i) => ta.dispatchEvent(new PointerEvent(t, { bubbles: true, cancelable: true, pointerId: 9, pointerType: 'touch', isPrimary: true, clientX: r.left + 5 + i * 20, clientY: r.top + 5 + i * 10 })));
     ['pointerdown', 'pointermove', 'pointerup'].forEach((t, i) => ta.dispatchEvent(new PointerEvent(t, { bubbles: true, cancelable: true, pointerId: 1, pointerType: 'mouse', isPrimary: true, clientX: r.left + 5 + i * 20, clientY: r.top + 5 + i * 10 })));
-    const n3 = getNote(k).checklist.__ink['manejo'].s.length;
+    const n3 = getNote(k).checklist.__ink['pendientes'].s.length;
     // rayón (zigzag) ENCIMA de la palabra 1 → la borra; la 2 se queda; el rayón no se guarda
     stroke([[8, 8], [22, 24], [14, 6], [30, 26], [20, 4], [40, 26], [32, 6], [50, 26], [44, 8], [62, 26]]);
-    const after = JSON.parse(JSON.stringify(getNote(k).checklist.__ink['manejo'].s));
+    const after = JSON.parse(JSON.stringify(getNote(k).checklist.__ink['pendientes'].s));
     // zigzag en espacio VACÍO → es tinta normal (escribir "mm" no borra nada)
     stroke([[200, 8], [214, 24], [206, 6], [222, 26], [212, 4], [232, 26], [224, 6], [242, 26], [236, 8], [254, 26]]);
-    const nZig = getNote(k).checklist.__ink['manejo'].s.length;
+    const nZig = getNote(k).checklist.__ink['pendientes'].s.length;
     // toque con el lápiz sin arrastrar → cursor en la caja, sin trazo nuevo
     ta.blur(); ev('pointerdown', 150, 20); ev('pointerup', 150, 20);
-    const focused = document.activeElement === ta; const nTap = getNote(k).checklist.__ink['manejo'].s.length;
+    const focused = document.activeElement === ta; const nTap = getNote(k).checklist.__ink['pendientes'].s.length;
     // escribir cerca del borde de abajo → la caja crece
     stroke([[10, h0 - 10], [30, h0 - 8], [50, h0 - 12], [70, h0 - 9]]);
     const grew = ta.offsetHeight > h0;
@@ -121,10 +121,10 @@ const MOCK = `(() => {
     const cv2 = ta.nextElementSibling; const menu = cv2 ? cv2.nextElementSibling : null;
     return { cvMade: !!(cv && cv.classList.contains('pl-ink-cv')), cvW: cv ? cv.style.width : null, taW: Math.round(r.width) + 'px', inkW: ink1.w, n1: ink1.s.length, pts: ink1.s[0].p.length, first: ink1.s[0].p[0], color: ink1.s[0].c, by: ink1.s[0].by,
       n2, n3, afterN: after.length, afterFirst: after.length ? after[0].p[0] : null, nZig, focused, nTap, grew,
-      remount: !!(cv2 && cv2.classList.contains('pl-ink-cv')), remountW: cv2 ? cv2.style.width === ta.offsetWidth + 'px' : null, menuShown: !!(menu && menu.classList.contains('pl-ink-menu') && menu.style.display !== 'none'), keptHeight: ta.offsetHeight > h0, nFinal: getNote(k).checklist.__ink['manejo'].s.length };
+      remount: !!(cv2 && cv2.classList.contains('pl-ink-cv')), remountW: cv2 ? cv2.style.width === ta.offsetWidth + 'px' : null, menuShown: !!(menu && menu.classList.contains('pl-ink-menu') && menu.style.display !== 'none'), keptHeight: ta.offsetHeight > h0, nFinal: getNote(k).checklist.__ink['pendientes'].s.length };
   });
-  const inkPosted = calls.some(c => (c.m === 'POST' || c.m === 'PATCH') && /\/rest\/v1\/notes/.test(c.url) && c.body && c.body.checklist && c.body.checklist.__ink && c.body.checklist.__ink.manejo && Array.isArray(c.body.checklist.__ink.manejo.s) && c.body.checklist.__ink.manejo.s.length >= 1);
-  check('L2 lápiz sobre la caja: el trazo crea la capa del tamaño de la caja y se guarda en checklist.__ink (ancho de referencia, puntos [x,y,presión], color, iniciales); segundo trazo; dedo y ratón no pintan; el rayón encima de la palabra 1 la borra y respeta la 2 (el rayón no se guarda); un zigzag en espacio vacío sí es tinta; toque = cursor sin trazo; escribir abajo hace crecer la caja; sobrevive al repintado (capa, menú ✍️, altura) y viaja a la nube',
+  const inkPosted = calls.some(c => (c.m === 'POST' || c.m === 'PATCH') && /\/rest\/v1\/notes/.test(c.url) && c.body && c.body.checklist && c.body.checklist.__ink && c.body.checklist.__ink.pendientes && Array.isArray(c.body.checklist.__ink.pendientes.s) && c.body.checklist.__ink.pendientes.s.length >= 1);
+  check('L2 lápiz sobre la caja de Pendientes (la caja «Otros» ya no está en la tarjeta): el trazo crea la capa del tamaño de la caja y se guarda en checklist.__ink (ancho de referencia, puntos [x,y,presión], color, iniciales); segundo trazo; dedo y ratón no pintan; el rayón encima de la palabra 1 la borra y respeta la 2 (el rayón no se guarda); un zigzag en espacio vacío sí es tinta; toque = cursor sin trazo; escribir abajo hace crecer la caja; sobrevive al repintado (capa, menú ✍️, altura) y viaja a la nube',
     l2.cvMade && l2.cvW === l2.taW && l2.inkW + 'px' === l2.taW && l2.n1 === 1 && l2.pts === 6 && JSON.stringify(l2.first) === JSON.stringify([10, 10, 0.5]) && l2.color === '#1d4ed8' && l2.by === 'GF'
     && l2.n2 === 2 && l2.n3 === 2 && l2.afterN === 1 && JSON.stringify(l2.afterFirst) === JSON.stringify([100, 30, 0.5]) && l2.nZig === 2 && l2.focused && l2.nTap === 2 && l2.grew
     && l2.remount && l2.remountW && l2.menuShown && l2.keptHeight && l2.nFinal === 3 && inkPosted, JSON.stringify({ l2, inkPosted }));
@@ -132,30 +132,30 @@ const MOCK = `(() => {
   // ── L3: menú ✍️ de la esquina: deshacer, pasar a texto (lienzo grande precargado), borrar; apagar el lápiz desactiva la tinta ──
   const l3 = await page.evaluate(async () => {
     const k = pid(patients[0]);
-    const sel = '#card-' + CSS.escape(k) + ' textarea[data-field="manejo"]';
+    const sel = '#card-' + CSS.escape(k) + ' textarea[data-field="pendientes"]';
     const ta = document.querySelector(sel); const menu = ta.nextElementSibling.nextElementSibling;
     menu.click();
     const pop = document.querySelector('.pl-ink-pop'); const acts = pop ? Array.from(pop.querySelectorAll('button')).map(b => b.dataset.act) : [];
     pop.querySelector('button[data-act="undo"]').click();
-    const nUndo = getNote(k).checklist.__ink['manejo'].s.length;
-    penToText(k, 'manejo');
+    const nUndo = getNote(k).checklist.__ink['pendientes'].s.length;
+    penToText(k, 'pendientes');
     const modal = document.getElementById('inkpad-modal').style.display; const nBig = _inkStrokes.length; const firstPt = _inkStrokes[0] && _inkStrokes[0].points[0];
     closeInkpad();
-    penClear(k, 'manejo');
-    const cleared = !(getNote(k).checklist.__ink && getNote(k).checklist.__ink['manejo']);
+    penClear(k, 'pendientes');
+    const cleared = !(getNote(k).checklist.__ink && getNote(k).checklist.__ink['pendientes']);
     const menuHidden = menu.style.display === 'none';
     // lápiz apagado: el trazo del lápiz ya no pinta (queda el comportamiento del sistema)
     togglePenMode(document.querySelector('.bn-pen'));
     const off = !penModeOn() && !document.body.classList.contains('pen-on') && !document.querySelector('.bn-pen').classList.contains('on');
     const r = ta.getBoundingClientRect();
     ['pointerdown', 'pointermove', 'pointermove', 'pointerup'].forEach((t, i) => ta.dispatchEvent(new PointerEvent(t, { bubbles: true, cancelable: true, pointerId: 7, pointerType: 'pen', isPrimary: true, clientX: r.left + 10 + i * 15, clientY: r.top + 10 + i * 3, pressure: 0.5 })));
-    const noInk = !(getNote(k).checklist.__ink && getNote(k).checklist.__ink['manejo']);
+    const noInk = !(getNote(k).checklist.__ink && getNote(k).checklist.__ink['pendientes']);
     togglePenMode(document.querySelector('.bn-pen'));   // apagado → ✍️ → Texto
     const textMode = penMode() === 'text' && localStorage.getItem('pl_pen_mode') === '2' && document.querySelector('.bn-pen').textContent === '✍️ → Texto' && document.body.classList.contains('pen-on');
     togglePenMode(document.querySelector('.bn-pen'));   // → Texto → Tinta
     const on = penMode() === 'ink' && localStorage.getItem('pl_pen_mode') === '1' && document.querySelector('.bn-pen').textContent === '✍️ Tinta';
     // tinta guardada con otro ancho de caja (otro dispositivo) → se reescala y la caja crece para que no se corte
-    const nd = getNote(k); nd.checklist.__ink = { manejo: { w: Math.round(ta.offsetWidth / 2), s: [{ c: '#1d4ed8', p: [[10, 10, 0.5], [20, 60, 0.5], [30, 62, 0.5]] }] } }; noteData[k] = nd;
+    const nd = getNote(k); nd.checklist.__ink = { pendientes: { w: Math.round(ta.offsetWidth / 2), s: [{ c: '#1d4ed8', p: [[10, 10, 0.5], [20, 60, 0.5], [30, 62, 0.5]] }] } }; noteData[k] = nd;
     ta.style.height = ''; _penMountAll();
     return { acts, nUndo, modal, nBig, firstPt, cleared, menuHidden, off, noInk, textMode, on, scaledH: parseFloat(getComputedStyle(ta).height), cvThere: !!(ta.nextElementSibling && ta.nextElementSibling.classList.contains('pl-ink-cv')) };
   });
@@ -166,16 +166,20 @@ const MOCK = `(() => {
   // ── L4: la tarjeta se repinta DIRECTO (como Realtime / RIS / fotos) → la capa de tinta se vuelve a montar sola ──
   const l4 = await page.evaluate(async () => {
     const k = pid(patients[0]); const p = patients[0];
-    const nd = getNote(k); nd.checklist.__ink = { manejo: { w: 600, s: [{ c: '#1d4ed8', p: [[10, 10, 0.5], [40, 20, 0.5]] }] } }; noteData[k] = nd;
+    const nd = getNote(k); nd.checklist.__ink = { pendientes: { w: 600, s: [{ c: '#1d4ed8', p: [[10, 10, 0.5], [40, 20, 0.5]] }] } }; noteData[k] = nd;
     document.getElementById('card-' + k).outerHTML = renderFullCard(p, nd, k);     // sin pasar por _rerenderCard
     // La capa se monta en el cuadro de render siguiente (rAF tras el MutationObserver): con la CPU ocupada (CI, WebKit)
     // llega después de los 150 ms fijos de antes (21 oct 2026). Se espera a que aparezca, con tope de 3 s.
-    const find = () => document.querySelector('#card-' + CSS.escape(k) + ' textarea[data-field="manejo"] + canvas.pl-ink-cv');
+    const find = () => document.querySelector('#card-' + CSS.escape(k) + ' textarea[data-field="pendientes"] + canvas.pl-ink-cv');
     for (const t0 = Date.now(); !find() && Date.now() - t0 < 3000;) await new Promise(r => setTimeout(r, 50));
     const cv = find();
-    return { after: !!cv, w: cv ? cv.style.width : null };
+    const res = { after: !!cv, w: cv ? cv.style.width : null };
+    // limpieza: L5+ escriben en esta misma caja (pendientes) y miran si se guardó tinta → sin restos de L2–L4
+    penClear(k, 'pendientes'); const ta4 = document.querySelector('#card-' + CSS.escape(k) + ' textarea[data-field="pendientes"]'); if (ta4) ta4.style.height = '';
+    res.cleaned = !(getNote(k).checklist.__ink && getNote(k).checklist.__ink.pendientes);
+    return res;
   });
-  check('L4 si la tarjeta se repinta directo (Realtime, RIS, fotos…) la capa de tinta se vuelve a montar sola (MutationObserver)', l4.after === true && /px$/.test(l4.w || ''), JSON.stringify(l4));
+  check('L4 si la tarjeta se repinta directo (Realtime, RIS, fotos…) la capa de tinta de Pendientes se vuelve a montar sola (MutationObserver); al borrarla no queda tinta para las pruebas siguientes', l4.after === true && /px$/.test(l4.w || '') && l4.cleaned, JSON.stringify(l4));
 
   // ── Escritura DIRECTA (sin recuadro): trazos "a mano" con las plantillas del reconocedor, sobre el campo y lo que se salga ──
   // Helpers inyectados en la página: pen(el, tipo, x, y), strokeAt(P), writeChars(str, x0, y0, s, gap) (altura ≈ 90·s px),

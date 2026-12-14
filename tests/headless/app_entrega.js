@@ -124,8 +124,11 @@ const MOCK = `(() => {
     if (ov) ov.style.display = 'none';
     applyPaseInteligente(k); const e2 = getNote(k).entrega;
     if (ov) ov.style.display = 'none';
-    const ta = document.querySelector('#card-' + CSS.escape(k) + ' textarea[data-field="entrega"]');
-    return { hoy, ayer, dmH: dm(hoy), dmA: dm(ayer), lines, R, txt, orig, e1, e2, vis, shown, taVal: ta ? ta.value : null, btn: btn ? btn.textContent.trim() : null, alerts: window.__alerts.length };
+    // la caja 🕓 Cronología (y su ✨ Resumen) se quitó de la tarjeta: no hay textarea ni ancla, pero nd.entrega se conserva
+    const card = document.getElementById('card-' + k);
+    const ta = card && card.querySelector('textarea[data-field="entrega"]');
+    const anc = document.getElementById('sec-entrega-' + k);
+    return { hoy, ayer, dmH: dm(hoy), dmA: dm(ayer), lines, R, txt, orig, e1, e2, vis, shown, cardOk: !!card, taGone: !ta, ancGone: !anc, cronoGone: !(card && card.querySelector('.fc-crono')), ndEntrega: getNote(k).entrega, btn: btn ? btn.textContent.trim() : null, alerts: window.__alerts.length };
   });
   await page.waitForTimeout(1200);
   const tl = e3.txt.split('\n');
@@ -144,14 +147,14 @@ const MOCK = `(() => {
     txtLabs: tl[4] === '🧪 Labs ' + e3.dmH + ': Hb 7.4▼ (de 9.1) · K 6.1▲ (de 4.0) · Lac 3.1 · INR ≈1.52▲ (de 1.20)',   // TP 19.8 es "anormal", no crítico → no estorba
     txtNuevo: tl[5] === '🆕 Nuevo: ' + e3.dmH + ' Pendientes: TAC de control · ' + e3.dmH + ' IC: IC a nefrología por LRA · ' + e3.dmA + ' se solicitó TAC de control · ' + e3.dmA + ' US (RIS): estudio realizado, reporte pendiente · ' + e3.dmH + ' se colocó Saratoga I · ' + e3.dmH + ' CT TAC ABDOMEN: COLECCIÓN SUBFRÉNICA DE 6 CM.',
     txtPend: tl[6] === '📋 Pendientes: TAC de control · Valoración por nutrición · No olvidar: Pedir CE',
-    btn: e3.btn === '✨ Resumen',
+    sinCajaNiBoton: e3.cardOk && e3.btn === null && e3.taGone && e3.ancGone && e3.cronoGone,
     soloVer: e3.vis && e3.shown === e3.txt && e3.e1 === e3.orig,
-    sinEscribir: e3.e2 === e3.orig && e3.taVal === e3.orig && e3.alerts === 0,
+    sinEscribir: e3.e2 === e3.orig && e3.ndEntrega === e3.orig && e3.alerts === 0,
     // la Entrega viaja dentro de checklist.__pl_note_meta (buildChecklistForSync), no como columna propia: el resumen NO se sube
     noSubido: !calls.some(c => (c.m === 'POST' || c.m === 'PATCH') && /\/rest\/v1\/notes/.test(c.url) && (function (b) { b = Array.isArray(b) ? b[0] : b; const m = b && b.checklist && b.checklist.__pl_note_meta; return !!(m && typeof m.entrega === 'string' && /— Resumen /.test(m.entrega)); })(c.body))
   };
   const bad3 = Object.keys(c3).filter(x => !c3[x]);
-  check('E3 resumen de entrega: renglones por fecha (sellos ➕ Hoy / "dd/mm —"), 🔪 HOY pasó a quirófano (hallazgos, sangrado, cirujano, +1 previa), ⚠️ norepinefrina en mcg/kg/h + ayuno, 💧 gastos (drenajes con característica y día, uresis, balance), 🧪 labs PUNTUALES (crítico, cambio grande, lactato, INR estimado con tendencia y valor previo; nada de transcribir todo), 🆕 nuevo del día (pendiente, IC, lo pedido ayer, RIS, drenaje colocado hoy, TAC con conclusión), 📋 pendientes abiertos + No olvidar; botón ✨ Resumen lo muestra en una ventana de solo lectura y la Cronología queda igual (en pantalla y en la nota)',
+  check('E3 resumen de entrega: renglones por fecha (sellos ➕ Hoy / "dd/mm —"), 🔪 HOY pasó a quirófano (hallazgos, sangrado, cirujano, +1 previa), ⚠️ norepinefrina en mcg/kg/h + ayuno, 💧 gastos (drenajes con característica y día, uresis, balance), 🧪 labs PUNTUALES (crítico, cambio grande, lactato, INR estimado con tendencia y valor previo; nada de transcribir todo), 🆕 nuevo del día (pendiente, IC, lo pedido ayer, RIS, drenaje colocado hoy, TAC con conclusión), 📋 pendientes abiertos + No olvidar; la tarjeta ya no tiene caja 🕓 Cronología ni botón ✨ Resumen (sin textarea ni ancla), applyPaseInteligente lo muestra en una ventana de solo lectura y nd.entrega queda igual (en la nota y sin subir el resumen)',
     bad3.length === 0, 'fallan: ' + bad3.join(', ') + ' :: ' + JSON.stringify({ R: e3.R, txt: e3.txt, e2: e3.e2, lines: e3.lines, notesCalls: calls.filter(c => /\/rest\/v1\/notes/.test(c.url)).map(c => c.m + ' ' + c.url + ' ' + JSON.stringify(c.body || null).slice(0, 300)) }));
 
   // ── E4: vista 📤 Entrega — SOLO Diagnóstico, signos vitales, gastos, laboratorios, cultivos e imagen ──
