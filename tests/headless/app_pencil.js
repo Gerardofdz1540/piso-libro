@@ -9,8 +9,9 @@
 //     cancela); solo avisa cómo activar Garabatear. Dos toques seguidos: igual.
 // P3  Tablero (📌): pasar de una nota a otra (lo que hace Scribble al escribir) no destruye la nota en la que se escribe.
 // P4  Ficha (tablero de una tarjeta): tocar la cama/nombre de la cabecera ya no pliega la tarjeta (las cajas no desaparecen).
-// P5  Otros (antes Misceláneo): la caja se llama así en la ficha y la barra de saltos; lo escrito no se pierde al cambiar de
-//     tarjeta antes del guardado, ni al ocultar la app sin red (queda en localStorage y en la cola).
+// P5  Otros (antes Misceláneo): dic 2026 la caja ya no está en la ficha ni en la barra de saltos (nd.manejo se conserva y se
+//     sube). Lo escrito en Pendientes no se pierde al cambiar de tarjeta antes del guardado (P5), ni al ocultar la app sin
+//     red (P6: queda en localStorage y en la cola).
 const fs = require('fs'), path = require('path');
 const { launch, name: BROWSER } = require('./_browser');
 const REPO = path.join(__dirname, '..', '..');
@@ -147,41 +148,48 @@ const TYPES = /^(touchstart|touchmove|touchend|pointerdown|pointermove|pointerup
 
   const p5 = await page.evaluate(async () => {
     const k = pid(patients[0]), k2 = pid(patients[1]);
+    // dic 2026: la caja «🗂️ Otros» se quitó de la tarjeta y de la barra de saltos; el dato nd.manejo se conserva y se sigue subiendo
+    const nd0 = getNote(k); nd0.manejo = 'OTROS PREVIO CONSERVADO'; _saveNoteNow(k, nd0, 'manejo');   // guardado a nivel de datos (sin caja)
     focusGoTo(k); await new Promise(r => setTimeout(r, 200));
     const card = document.getElementById('card-' + k);
     const label = (card && card.textContent || '');
-    const jump = (document.querySelector('#board-nav') || {}).textContent || '';
-    const ta = document.querySelector('#card-' + CSS.escape(k) + ' textarea[data-field="manejo"]');
-    if (!ta) return { noTa: true };
-    ta.focus(); ta.value = 'MISC ESCRITO ANTES DE CAMBIAR'; ta.dispatchEvent(new Event('input', { bubbles: true }));
+    const jump = (document.querySelector('#board-nav .bn-jump') || {}).textContent || '';
+    const noOtrosTa = !document.querySelector('#card-' + CSS.escape(k) + ' textarea[data-field="manejo"]') && !document.getElementById('sec-manejo-' + k);
+    const ta = document.querySelector('#card-' + CSS.escape(k) + ' textarea[data-field="pendientes"]');
+    if (!ta) return { noTa: true, noOtrosTa };
+    ta.focus(); ta.value = 'PEND ESCRITO ANTES DE CAMBIAR'; ta.dispatchEvent(new Event('input', { bubbles: true }));
     focusGoTo(k2);                                   // cambia de tarjeta ANTES del guardado con retraso
     await new Promise(r => setTimeout(r, 1800));
-    const kept = getNote(k).manejo;
-    const ls = JSON.parse(localStorage.getItem('note-' + k) || '{}').manejo;
-    // 19 oct 2026: la caja pasó a llamarse «Otros» (lo que no cabe en otra caja); el dato sigue siendo nd.manejo
-    return { labelOk: /Otros/.test(label) && !/Manejo médico actual/.test(label), jumpOk: /Otros/.test(jump), kept, ls };
+    const nd = getNote(k);
+    const ls = JSON.parse(localStorage.getItem('note-' + k) || '{}');
+    return { noOtrosTa, labelOk: !/Otros \(lo que no cabe/.test(label) && !/Manejo médico actual/.test(label), jumpOk: !/Otros/.test(jump), kept: nd.pendientes, manejo: nd.manejo, ls: ls.pendientes, lsManejo: ls.manejo };
   });
-  const postMisc = posts.find(b => b && b.manejo === 'MISC ESCRITO ANTES DE CAMBIAR');
-  check('P5 Otros (antes Misceláneo): la caja se llama así (ya no «Manejo médico actual»); lo escrito sobrevive al cambiar de tarjeta, queda en localStorage y se sube',
-    !p5.noTa && p5.labelOk && p5.kept === 'MISC ESCRITO ANTES DE CAMBIAR' && p5.ls === 'MISC ESCRITO ANTES DE CAMBIAR' && !!postMisc, JSON.stringify({ p5, posted: !!postMisc }));
+  const postPend = posts.find(b => b && b.pendientes === 'PEND ESCRITO ANTES DE CAMBIAR');
+  const postManejo = posts.find(b => b && b.manejo === 'OTROS PREVIO CONSERVADO');
+  check('P5 Otros ya no está en la tarjeta ni en la barra de saltos (nd.manejo se conserva, en localStorage y en la subida); lo escrito en Pendientes sobrevive al cambiar de tarjeta, queda en localStorage y se sube',
+    !p5.noTa && p5.noOtrosTa && p5.labelOk && p5.jumpOk && p5.kept === 'PEND ESCRITO ANTES DE CAMBIAR' && p5.ls === 'PEND ESCRITO ANTES DE CAMBIAR'
+    && p5.manejo === 'OTROS PREVIO CONSERVADO' && p5.lsManejo === 'OTROS PREVIO CONSERVADO' && !!postManejo
+    && !!postPend && (postPend.manejo === undefined || postPend.manejo === 'OTROS PREVIO CONSERVADO'),
+    JSON.stringify({ p5, posted: !!postPend, postManejo: !!postManejo, manejoEnPend: postPend && postPend.manejo }));
 
-  // P6: sin red, escribir en Misceláneo y ocultar la app: queda en localStorage y en la cola con el campo
+  // P6: sin red, escribir en Pendientes (antes en Misceláneo/Otros, que ya no está en la tarjeta) y ocultar la app: queda en localStorage y en la cola con el campo
   offline = true; await ctx.setOffline(true);
   const p6 = await page.evaluate(async () => {
     const k = pid(patients[1]); focusGoTo(k); await new Promise(r => setTimeout(r, 200));
-    const ta = document.querySelector('#card-' + CSS.escape(k) + ' textarea[data-field="manejo"]');
-    ta.focus(); ta.value = 'MISC SIN RED'; ta.dispatchEvent(new Event('input', { bubbles: true }));
+    const ta = document.querySelector('#card-' + CSS.escape(k) + ' textarea[data-field="pendientes"]');
+    if (!ta) return { noTa: true };
+    ta.focus(); ta.value = 'PEND SIN RED'; ta.dispatchEvent(new Event('input', { bubbles: true }));
     Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' });
     document.dispatchEvent(new Event('visibilitychange'));
     await new Promise(r => setTimeout(r, 600));
-    const ls = JSON.parse(localStorage.getItem('note-' + k) || '{}').manejo;
+    const ls = JSON.parse(localStorage.getItem('note-' + k) || '{}').pendientes;
     const q = (typeof outboxLoad === 'function' ? outboxLoad() : JSON.parse(localStorage.getItem('pl_outbox_v1') || '[]')) || [];
     const item = q.find(i => i && i.type === 'note' && i.key === k);
     Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'visible' });
     return { ls, queued: !!item, dirty: item && item.dirty };
   });
   offline = false; await ctx.setOffline(false);
-  check('P6 Misceláneo sin red: al ocultar la app queda en localStorage y en la cola con el campo manejo', p6.ls === 'MISC SIN RED' && p6.queued && (!p6.dirty || p6.dirty.indexOf('manejo') !== -1), JSON.stringify(p6));
+  check('P6 Pendientes sin red: al ocultar la app queda en localStorage y en la cola con el campo pendientes', !p6.noTa && p6.ls === 'PEND SIN RED' && p6.queued && (!p6.dirty || p6.dirty.indexOf('pendientes') !== -1), JSON.stringify(p6));
 
   check('final: sin errores no capturados', errors.length === 0, errors.join(' | '));
   console.log('RESULT APP-PENCIL: ' + pass + ' passed, ' + fail + ' failed');

@@ -1800,8 +1800,7 @@
         "labs labs labs labs"
         "hist hist cx cx"
         "ic ic img plan"
-        "guardia guardia guardia guardia"
-        "manejo manejo roles roles"
+        "roles roles roles roles"
         "sug ind diag diag";
       gap: 8px;
     }
@@ -1839,13 +1838,13 @@
     @media (max-width: 1000px) {
       body.pl-hoja .fc-bento {
         grid-template-columns: repeat(2, minmax(0, 1fr));
-        grid-template-areas: "rec rec" "dx dx" "pase pase" "labs labs" "hist hist" "cx cx" "ic ic" "img plan" "guardia guardia" "manejo roles" "sug ind" "diag diag";
+        grid-template-areas: "rec rec" "dx dx" "pase pase" "labs labs" "hist hist" "cx cx" "ic ic" "img plan" "roles roles" "sug ind" "diag diag";
       }
     }
     @media (max-width: 640px) {
       body.pl-hoja .fc-bento {
         grid-template-columns: minmax(0, 1fr);
-        grid-template-areas: "rec" "dx" "pase" "labs" "hist" "cx" "ic" "img" "plan" "guardia" "manejo" "roles" "sug" "ind" "diag";
+        grid-template-areas: "rec" "dx" "pase" "labs" "hist" "cx" "ic" "img" "plan" "roles" "sug" "ind" "diag";
       }
       body.pl-hoja .fc-hist-grid { grid-template-columns: 1fr; }
       body.pl-hoja .fc-side-g2 { grid-template-columns: 1fr !important; }
@@ -3083,6 +3082,7 @@
     .vp-res.vp-hi, .vm-chip.vm-hi { background: #fee2e2; border-color: #fca5a5; color: #991b1b; }
     .vp-res.vp-na, .vm-chip.vm-na { background: #f1f5f9; border-color: #cbd5e1; color: #64748b; font-weight: 600; }
     /* Índice urinario (28 oct 2026); 30 oct: uresis, horas, peso y resultado en un mismo grupo, en renglón */
+    .pm-field.pm-resc { border-color: #fdba74; } body.dark .pm-field.pm-resc { border-color: #9a3412; }
     .pm-field.pm-iu-calc { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 3px; padding: 2px 5px; border: 1px dashed #5eead4; border-radius: 8px; }
     body.dark .pm-field.pm-iu-calc { border-color: #0f766e; }
     .iu-res { font-size: 11px; font-weight: 800; white-space: nowrap; padding: 1px 7px; border-radius: 10px; margin-left: 2px; }
@@ -3204,14 +3204,22 @@
 
     /* ═══ Cirugías / procedimientos (oct 2026): lista con fecha, PO día N, procedimiento, hallazgos,
        sangrado y cirujano. Sustituye las cajas de texto "Qx", "Drenajes" y "Sangrado". ═══ */
-    .cx-list { display: flex; flex-direction: column; gap: 5px; }
-    .cx-row { background: #fff; border: 1px solid #ddd6fe; border-radius: 8px; padding: 5px 7px; }
+    .cx-list { display: flex; flex-direction: column; gap: 4px; }
+    .cx-row { background: #fff; border: 1px solid #ddd6fe; border-radius: 8px; padding: 4px 6px; }
+    /* dic 2026 (pedido de Gera: «hay mucho espacio que se desperdicia»): sangrado, cirujano, clasificación y 📷 van en UNA
+       línea que se acomoda sola (antes 3 renglones). Nada se corta: los hallazgos se ven completos y el sangrado crece con
+       su texto («APROX 1500 ML»). */
+    .cx-row > .cx-in-hal { margin-top: 3px; }
+    .cx-meta { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; margin-top: 3px; }
+    .cx-meta > .cx-sang { flex: 0 0 auto; width: auto; min-width: 82px; max-width: 100%; }
+    .cx-meta > .cx-cir { flex: 1 1 150px; width: auto; min-width: 120px; }
+    .cx-meta > .cx-r3 { display: contents; }
+    .cx-meta .cx-r3 .cx-sel { flex: 1 1 104px; }
+    .cx-meta > .pl-fotos { margin-top: 0; gap: 4px; }
+    .cx-meta .pl-foto-add { width: 30px; height: 28px; font-size: 14px; }
     .cx-r1 { display: grid; grid-template-columns: 142px auto minmax(0, 1fr) 26px; gap: 5px; align-items: start; }
-    /* Hallazgos a todo el ancho; sangrado y cirujano debajo con espacio (antes 96 px y 130 px: se cortaban). */
-    .cx-r2 { display: grid; grid-template-columns: minmax(120px, 190px) minmax(0, 1fr); gap: 5px; margin-top: 4px; align-items: start; }
-    .cx-r2 .cx-in-hal { grid-column: 1 / -1; }
     .cx-sang { font-family: var(--mono); font-weight: 700; }
-    @media (max-width: 640px) { .cx-r1 { grid-template-columns: 1fr auto; } .cx-r1 .cx-proc { grid-column: 1 / -1; } .cx-r2 { grid-template-columns: minmax(0, 1fr); } }
+    @media (max-width: 640px) { .cx-r1 { grid-template-columns: 1fr auto; } .cx-r1 .cx-proc { grid-column: 1 / -1; } }
     .cx-date { font-family: var(--mono); font-size: 11px; border: 1px solid #ddd6fe; border-radius: 6px; padding: 3px 4px; min-height: 28px; color: #3b0764; background: #faf5ff; font-weight: 700; box-sizing: border-box; width: 100%; }
     .cx-po { font-size: 10px; font-weight: 800; color: #fff; background: #7c3aed; border-radius: 8px; padding: 2px 7px; white-space: nowrap; font-family: var(--mono); align-self: center; }
     .cx-po.cx-po-none { background: #e9d5ff; color: #6d28d9; }
@@ -4916,7 +4924,7 @@ body.dark #board-nav .bn-jump button{ color:#cbd5e1; }
           <div class="mf-collapse-body" id="mf-detail-body" style="display:none">
             <div class="modal-field"><label>APP (antecedentes patológicos)</label><textarea class="modal-input" id="mf-app-modal" rows="2" inputmode="text" autocorrect="off" autocapitalize="sentences" spellcheck="false" oninput="liveModalNote('app',this.value)" placeholder="HTA, DM2, cardiopatía..."></textarea></div>
             <div class="modal-field"><label>PA (procedimiento actual / QX)</label><textarea class="modal-input" id="mf-pa-modal" rows="2" inputmode="text" autocorrect="off" autocapitalize="sentences" spellcheck="false" oninput="liveModalNote('pa',this.value)" placeholder="Procedimiento quirúrgico realizado..."></textarea></div>
-            <div class="modal-field"><label>Otros (lo que no cabe en otra caja)</label><textarea class="modal-input" id="mf-manejo-modal" rows="2" inputmode="text" autocorrect="off" autocapitalize="sentences" spellcheck="false" oninput="liveModalNote('manejo',this.value)" placeholder="Notas varias: lo que no cabe en otra caja..."></textarea></div>
+            <div class="modal-field" style="display:none"><label>Otros (lo que no cabe en otra caja)</label><textarea class="modal-input" id="mf-manejo-modal" rows="2" inputmode="text" autocorrect="off" autocapitalize="sentences" spellcheck="false" oninput="liveModalNote('manejo',this.value)" placeholder="Notas varias: lo que no cabe en otra caja..."></textarea></div>
             <div class="mf-grid" style="grid-template-columns:1fr 2fr">
               <div class="modal-field"><label>Sangrado estimado</label><textarea class="modal-input" id="mf-sangrado-modal" rows="1" inputmode="text" autocorrect="off" spellcheck="false" oninput="liveModalNote('sangrado',this.value)" placeholder="Ej: 200 mL"></textarea></div>
               <div class="modal-field"><label>Drenajes</label>
@@ -5376,7 +5384,7 @@ body.dark #board-nav .bn-jump button{ color:#cbd5e1; }
       <div id="cm-content"></div>
       <div class="cm-btns">
         <button class="cm-btn secondary" onclick="document.getElementById('correc-modal').classList.remove('open')">Cerrar</button>
-        <button class="cm-btn primary" id="cm-insert-btn" onclick="insertCorreccionToField()">📋 Insertar en Otros</button>
+        <button class="cm-btn primary" id="cm-insert-btn" onclick="insertCorreccionToField()">📋 Insertar en Pendientes</button>
       </div>
     </div>
   </div>
@@ -10160,7 +10168,7 @@ function plExportBackup() {
           out.push({
             grupo: grupo, sub: grupo === "liq" ? liqDe(v, liqLbl) : _wloPanel(sec), nombre: nom,
             valor: aviso ? aviso : valor, unidad: aviso ? "" : toSafeString(v.unidad).trim(), ref: aviso ? "" : toSafeString(v.referencia).trim(),
-            pos: crit || _wloEsPositivo(grupo, N, valor), crit: crit,
+            pos: crit || _wloEsPositivo(grupo, N, valor) || (grupo === "viro" && !_WLO_INMUNOHEMA_RX.test(N) && _wloReactivoPorCorte(valor, v.referencia)), crit: crit,
             aviso: !!aviso && !crit, incompleto: _WLO_INCOMPLETO_RX.test(N),
             panel: grupo === "liq" ? _wloPanel(sec) : "",
             llave: lk && lk.indexOf("ego_") !== 0 ? lk : ""
@@ -10206,7 +10214,7 @@ function plExportBackup() {
     // viejo no se queda al lado de la final). Devuelve las entradas ordenadas, más nuevo primero, con `fila` y `rid`.
     function buildWinlabOtros(rows, ident, targetEspCanon) {
       const porRid = new Map(), ridsTodos = new Set();
-      (rows || []).forEach(function (row) {
+      (rows || []).forEach(function (row, ri) {
         if (!row || !row.data) return;
         const reportes = Array.isArray(row.data.reportes) ? row.data.reportes : [];
         const usar = _wlReportFilter(row, ident || null);
@@ -10216,7 +10224,12 @@ function plExportBackup() {
           if (!rep || !usar(rep)) return;
           if (!_wloTieneContenido(rep)) return;
           if (targetEspCanon && !usar.namePositive && !_wlSvcOk(rep, targetEspCanon)) return;   // misma guardia que los labs
-          porRid.set(_wloRid(rep), { rep: rep, fallback: fallback, fila: _wloFila(row), scr: String(row.scraped_at || "") });
+          // Por orden + toma gana la VALIDACIÓN MÁS RECIENTE (14 dic 2026, cama 3-167): WinLab publica cada validación como
+          // un renglón aparte y la fila los trae del más nuevo al más viejo; antes se quedaba el último recorrido (la
+          // validación de las 08:39, sin el anti-VIH que se validó a las 11:25). Con la misma validación, la fila más nueva.
+          const rid = _wloRid(rep), vt = _wlValTs(rep), prev = porRid.get(rid);
+          if (prev && (vt < prev.vt || (vt === prev.vt && prev.ri === ri))) return;
+          porRid.set(rid, { rep: rep, fallback: fallback, fila: _wloFila(row), scr: String(row.scraped_at || ""), vt: vt, ri: ri });
         });
       });
       const out = [], seen = new Set();
@@ -11358,7 +11371,7 @@ function plExportBackup() {
         labs: { hb: "", leucos: "", plaq: "", cr: "", glu: "", na: "", k: "", alb: "", pcr: "", pct: "", inr: "", urea: "", fecha_labs: "" },
         labHistory: [], imagenHistory: [],
         checklist: { npo: false, npo_dias: "", atb: false, atb_nombre: "", atb_dias: "", tvp: false, tvp_tipo: "", tvp_dosis: "", tvp_otro: "", dieta: "", dren: false, cur_necesita: false, cur_realizada: false, npt: false, npt_pct: "", npt_fecha: "", sexo: "", pendientes_mips: "", pendientes_r1: "", interconsultas: "", cultivos: "",
-          pm_fc: "", pm_fr: "", pm_temp: "", pm_sao2: "", pm_o2l: "", pm_ta: "", pm_uresis: "", pm_uresis_h: "", pm_dxtx: "", pm_iu: "", /* FIX-v47 · pm_uresis_h: horas de la uresis (índice urinario) */
+          pm_fc: "", pm_fr: "", pm_temp: "", pm_sao2: "", pm_o2l: "", pm_ta: "", pm_uresis: "", pm_uresis_h: "", pm_dxtx: "", pm_resc: "", pm_resc_h: "", pm_iu: "", /* FIX-v47 · pm_uresis_h: horas de la uresis (índice urinario) */
           pm_fecha: "", pm_hist: [], /* oct 2026: fecha de los vitales del pase e historial por día */
           pm_sng: false, pm_sng_desc: "", pm_prs1: false, pm_prs1_desc: "", pm_prs2: false, pm_prs2_desc: "", pm_prs3: false, pm_prs3_desc: "",
           pm_estoma: false, pm_estoma_desc: "", pm_estoma_tipo: "", pm_estoma_gasto: "", pm_balance: "", pm_sep: false, pm_sep_gasto: "", pm_sep_fuga: false, pm_sep_fuga_grado: "", pm_hxqx: "",
@@ -11872,6 +11885,7 @@ function plExportBackup() {
       if(_plneVal2(ck.pm_ta)) vit.push("TA "+_plneVal2(ck.pm_ta)+" MMHG"+(_pam!==null?" (PAM "+_pam+" MMHG)":"")+(_vpTxt?" "+_vpTxt:""));
       else if(_vpTxt) vit.push(_vpTxt);
       if(_plneVal2(ck.pm_dxtx)) vit.push("GLUCEMIA CAPILAR "+_plneVal2(ck.pm_dxtx)+" MG/DL");
+      if(_plneVal2(ck.pm_resc)){ var _rn=_plneVal2(ck.pm_resc); vit.push((_rn==="1"?"1 RESCATE":_rn+" RESCATES")+" DE INSULINA EN "+(_plneVal2(ck.pm_resc_h)||"24")+" HORAS"); }
       var o=_plneVal2(ck.nota_o);
       var disp=_plneDispositivos(ck);
       var obj="PACIENTE "+SX+(vit.length?", CON "+vit.join(", "):"")+". "+(o?_plneOra(o):"[EXPLORACIÓN FÍSICA: ESTADO DE ALERTA, MUCOSAS, TÓRAX, PRECORDIO, ABDOMEN, HERIDA QUIRÚRGICA, EXTREMIDADES].");
@@ -17285,7 +17299,12 @@ function plExportBackup() {
         const w = st.wlo; const card = w && document.getElementById("card-" + st.pid);
         const box = card && card.querySelector('[id^="sec-wlotros-"]'); const rb = box && box.getBoundingClientRect();
         const h = rb && rb.height > 0 ? rb.height : 0;
-        if (card && Math.abs(h - w.h) > 1) {
+        // dic 2026: también si lo de ARRIBA de Cirugías cambió de alto sin que «Otros» cambie (al llegar WinLab la tabla de
+        // labs se acomodaba −143 px en el mismo cuadro que entraba «Otros»: Plan brincaba). Mismo requisito de abajo: todo
+        // eso estaba fuera de la vista, arriba de la barra. Un cambio DENTRO de lo que se ve (☑ Lista en Plan) no mueve Cirugías.
+        let sgMovio = false;
+        try { const sg0 = w && document.getElementById(w.sig); const r0 = sg0 && sg0.getBoundingClientRect(); sgMovio = !!(r0 && r0.height > 0 && Math.abs((window.scrollY || 0) - st.y) <= 1 && Math.abs(r0.top - w.sigTop) > 1); } catch (_) {}
+        if (card && (Math.abs(h - w.h) > 1 || sgMovio)) {
           const nav = document.getElementById("board-nav"); let borde = 0;
           try { if (nav && /sticky|fixed/.test(getComputedStyle(nav).position)) borde = Math.max(0, nav.getBoundingClientRect().bottom); } catch (_) {}
           const m = card.querySelector(".fc-main"), sd = card.querySelector(".fc-side");
@@ -18531,7 +18550,7 @@ function plExportBackup() {
       }, 450);
     }
     // 🔎 Búsqueda dentro de las cajas (30 oct 2026): ¿en qué cajas de esta persona está el texto? (texto ya normalizado)
-    const PL_BUSQ_CAJAS = [["dx", "DX"], ["cx", "Cirugías"], ["plan", "Pendientes"], ["manejo", "Otros"], ["historia", "APP/PA"]];
+    const PL_BUSQ_CAJAS = [["dx", "DX"], ["cx", "Cirugías"], ["plan", "Pendientes"], ["historia", "APP/PA"]];
     function _buscarEnCajas(p, term, norm) {
       const nd = noteData[pid(p)] || {}, ck = nd.checklist || {};
       const txt = {
@@ -18573,7 +18592,7 @@ function plExportBackup() {
     }
     // 🕘 Qué cambió en mi guardia (30 oct 2026): lo escrito en las últimas horas en cada tarjeta, con su autor (checklist.__pl_note_meta.by).
     // Solo se muestra; no escribe nada.
-    const PL_QC_SEC = { dx: "dx", pendientes: "plan", manejo: "manejo", entrega: "entrega", app: "historia", pa: "historia", cirugias: "cx", qx: "cx", sangrado: "cx",
+    const PL_QC_SEC = { dx: "dx", pendientes: "plan", app: "historia", pa: "historia", cirugias: "cx", qx: "cx", sangrado: "cx",
       pendientes_mips: "roles", pendientes_r1: "roles", interconsultas: "ic", cultivos: "ic" };
     function _qcHoras() { const h = +window.__qcHoras; return h === 6 || h === 24 ? h : 12; }
     function _cambiosDe(nd, desde) {
@@ -18581,7 +18600,7 @@ function plExportBackup() {
       const by = meta && isPlainObject(meta.by) ? meta.by : {}, out = [];
       Object.keys(by).forEach(function (f) {
         const b = by[f], t = b && b.t ? Date.parse(b.t) : NaN;
-        if (!(t >= desde) || f === "winlab_alias") return;
+        if (!(t >= desde) || f === "winlab_alias" || f === "entrega" || f === "manejo") return;   // dic 2026: cajas quitadas de la tarjeta (no hay a dónde saltar)
         const lbl = _undoFieldLabel(f);
         out.push({ f: f, sec: PL_QC_SEC[f] || "pase", label: lbl === f ? f.replace(/_/g, " ") : lbl, u: toSafeString(b.u || b.i), i: toSafeString(b.i || toSafeString(b.u).slice(0, 2).toUpperCase()), t: t });
       });
@@ -19735,11 +19754,12 @@ function plExportBackup() {
       const txt = res ? res.textContent.trim() : "";
       if (!txt) return;
       const nd = migrateNote(noteData[_correcKey] || defaultData());
-      const prev = nd.manejo || "";
-      nd.manejo = prev ? prev + "\n\n" + txt : txt;
+      // dic 2026: «🗂️ Otros» ya no está en la tarjeta → el cálculo va a ⚠️ Pendientes / Plan (a la vista).
+      const prev = nd.pendientes || "";
+      nd.pendientes = prev ? prev + "\n\n" + txt : txt;
       // Marca, guarda y DESMARCA: "manejo" se quedaba sucio para siempre (Realtime ignoraba la caja y, al ocultar la app,
       // persistBeforeExit re-encolaba el valor local → pisaba lo que otro dispositivo escribió después en Misceláneo).
-      _saveNoteNow(_correcKey, nd, "manejo");
+      _saveNoteNow(_correcKey, nd, "pendientes");
       _rerenderCard(_correcKey);
       document.getElementById("correc-modal").classList.remove("open");
     }
@@ -20012,14 +20032,14 @@ function plExportBackup() {
     function _egVitales(ck) {
       ck = ck || {};
       const v = function (x) { return toSafeString(x).trim(); };
-      const F = ["fc", "fr", "temp", "sao2", "o2l", "ta", "dxtx"];
-      let src = {}; F.forEach(function (f) { src[f] = v(ck["pm_" + f]); });
+      const F = ["fc", "fr", "temp", "sao2", "o2l", "ta", "dxtx", "resc"];
+      let src = {}; F.forEach(function (f) { src[f] = v(ck["pm_" + f]); }); src.resc_h = v(ck.pm_resc_h);
       let fecha = v(ck.pm_fecha);
       if (!F.some(function (f) { return src[f]; })) {
         const hist = (Array.isArray(ck.pm_hist) ? ck.pm_hist : []).filter(function (h) { return h && F.some(function (f) { return v(h[f]); }); })
           .sort(function (a, b) { return String(b.fecha || "").localeCompare(String(a.fecha || "")); });
         if (!hist.length) return { items: [], fecha: "" };
-        src = {}; F.forEach(function (f) { src[f] = v(hist[0][f]); }); fecha = v(hist[0].fecha);
+        src = {}; F.forEach(function (f) { src[f] = v(hist[0][f]); }); src.resc_h = v(hist[0].resc_h); fecha = v(hist[0].fecha);
       }
       const it = [];
       if (src.ta) { const pam = (typeof vpPam === "function") ? vpPam(src.ta) : null; it.push("TA " + src.ta + (pam !== null ? " (PAM " + pam + ")" : "")); }
@@ -20028,6 +20048,7 @@ function plExportBackup() {
       if (src.temp) it.push("T " + src.temp + " °C");
       if (src.sao2 || src.o2l || ck.pm_vent) it.push("SaO₂ " + (src.sao2 ? src.sao2 + " %" : "—") + (ck.pm_vent ? " con VMI" : (src.o2l ? " con O₂ " + src.o2l + " L" : "")));
       if (src.dxtx) it.push("Dxtx " + src.dxtx);
+      if (src.resc) it.push("Rescates " + src.resc + " en " + (src.resc_h || "24") + " h");
       return { items: it, fecha: (fecha && fecha !== todayStr()) ? fecha : "" };
     }
     // 🦠 Cultivos: los de WinLab (germen y antibiograma, o "en proceso"), los micro capturados a mano en labs y los
@@ -20422,7 +20443,16 @@ function plExportBackup() {
       if (m) return n < parseFloat(m[1]) || n > parseFloat(m[2]);
       m = /^\s*<\s*=?\s*(\d+(?:\.\d+)?)\s*$/.exec(r); if (m) return n >= parseFloat(m[1]) && !/^\s*</.test(String(valor));
       m = /^\s*>\s*=?\s*(\d+(?:\.\d+)?)\s*$/.exec(r); if (m) return n <= parseFloat(m[1]) && !/^\s*>/.test(String(valor));
+      // Corte escrito con texto antes («NO REACTIVO < 1.0», «NEGATIVO < 0.9»; 14 dic 2026, anti-VIH 124 S/CO sin marcar).
+      m = /\b(?:NO\s+REACTIV[OA]|NEGATIV[OA]|NO\s+DETECTAD[OA])\s*<\s*=?\s*(\d+(?:\.\d+)?)\s*$/i.exec(r); if (m) return n >= parseFloat(m[1]) && !/^\s*</.test(String(valor));
       return false;
+    }
+    // Serología con índice (S/CO) y corte «NO REACTIVO < 1.0»: un valor en o arriba del corte ES reactivo → en rojo como un
+    // «POSITIVO» escrito (14 dic 2026, cama 3-167: anti-VIH 124 S/CO salía sin marca).
+    function _wloReactivoPorCorte(valor, ref) {
+      const n = parseLabNumber(valor); if (!Number.isFinite(n) || /^\s*</.test(String(valor))) return false;
+      const m = /\b(?:NO\s+REACTIV[OA]|NEGATIV[OA]|NO\s+DETECTAD[OA])\s*<\s*=?\s*(\d+(?:\.\d+)?)\s*$/i.exec(String(ref || "").replace(/,/g, "."));
+      return !!m && n >= parseFloat(m[1]);
     }
     function renderWinlabOtrosSection(p, nd, k) {
       const all = (typeof _winlabOtrosByK !== "undefined" && _winlabOtrosByK[k]) ? _winlabOtrosByK[k] : [];
@@ -20719,7 +20749,7 @@ function plExportBackup() {
       }
 
       /* FIX-v47: plantilla COMPLETA del pase matutino, calcada de la hoja GoodNotes */
-      var PM = [["FC","pm_fc"],["T °C","pm_temp"],["TA","pm_ta"],["FR","pm_fr"],["SaO₂","pm_sao2"],["Dxtx","pm_dxtx"],["IU","pm_iu"],["O₂ L","pm_o2l"],["Uresis","pm_uresis"]];
+      var PM = [["FC","pm_fc"],["T °C","pm_temp"],["TA","pm_ta"],["FR","pm_fr"],["SaO₂","pm_sao2"],["Dxtx","pm_dxtx"],["Rescates","pm_resc"],["Resc. en h","pm_resc_h"],["IU","pm_iu"],["O₂ L","pm_o2l"],["Uresis","pm_uresis"]];
       var pmHtml = PM.map(function(f){ return pmInput(f[0], f[1]); }).join("");
       var PM2 = [["SNG","pm_sng_desc"],["HxQx","pm_hxqx"],["PRS","pm_prs1_desc"],["PRS₂","pm_prs2_desc"],["Estoma","pm_estoma_desc"],["SEP","pm_sep_gasto"],["Balance","pm_balance"]];
       var pm2Html = PM2.map(function(f){ return pmInput(f[0], f[1]); }).join("");
@@ -20789,8 +20819,7 @@ function plExportBackup() {
       out += '<div class="ff2-dx">' + fbField("Dx:", "dx", _dxVer(p, nd, k), 2) + '</div>';
       out += '<div class="ff2-vit"><span class="fb-zh">Signos vitales</span><div class="ff2-vit-grid">' + pmHtml + '</div></div>';
       out += '<div class="ff2-dren fb-drains"><span class="fb-zh">Sondas / Balance:</span><div class="ff2-vit-grid" style="margin:4px 0 8px">' + pm2Html + '</div>' + drainsInner + '</div>';
-      out += '<div class="ff2-eprow">'
-        + '<div class="ff2-zone">' + fbField("Entrega:", "entrega", nd.entrega, 4) + '</div>'
+      out += '<div class="ff2-eprow" style="grid-template-columns:1fr">'
         + '<div class="ff2-zone">' + fbField("Pendientes:", "pendientes", nd.pendientes, 4) + '</div>'
         + '</div>';
       out += '</div>';
@@ -20800,7 +20829,6 @@ function plExportBackup() {
         +   '<div class="ff2-zone">' + fbField("APP:", "app", nd.app, 3) + '</div>'
         +   '<div class="ff2-zone">' + fbField("PA:", "pa", nd.pa, 4) + '</div>'
         +   '<div class="ff2-zone">' + fbField("Qx:", "qx", nd.qx, 4) + '</div>'
-        +   '<div class="ff2-zone">' + fbField("Otros:", "manejo", nd.manejo, 3) + '</div>'
         +   '<div class="ff2-zone">' + fbField("Sangrado:", "sangrado", nd.sangrado, 2) + '</div>'
         + '</div>';
       out += '<div class="ff2-sec" data-sec="labs" style="' + _secStyle("labs") + '">' + labsHtml + '</div>';
@@ -20890,7 +20918,7 @@ function plExportBackup() {
     // ─── MODO HOJA (oct 2026): la ficha como la hoja de visita de GoodNotes ───
     // Cuadrícula fija con todas las cajas abiertas (CSS body.pl-hoja); se recuerda por dispositivo
     // (pl_hoja). ⚙ Cajas permite ocultar bloques en la hoja (pl_hoja_hide). Imprimir = una hoja por cama.
-    const HOJA_BLOCKS = [["labs", "Labs"], ["manejo", "Otros"], ["roles", "MIPs / R1"], ["img", "Estudios de imagen"], ["sug", "Sugerencias"], ["ind", "Indicaciones"], ["diag", "Diagrama"], ["rec", "No olvidar"]];
+    const HOJA_BLOCKS = [["labs", "Labs"], ["roles", "MIPs / R1"], ["img", "Estudios de imagen"], ["sug", "Sugerencias"], ["ind", "Indicaciones"], ["diag", "Diagrama"], ["rec", "No olvidar"]];
     function isHojaMode() { try { return localStorage.getItem("pl_hoja") === "1"; } catch (_) { return false; } }
     function hojaHidden() { try { const a = JSON.parse(localStorage.getItem("pl_hoja_hide") || "[]"); return Array.isArray(a) ? a : []; } catch (_) { return []; } }
     function _applyHojaClasses() {
@@ -21000,8 +21028,8 @@ function plExportBackup() {
         } catch (_) {}
         const nCx = ((ck.cirugias) || []).length;
         const items = [
-          ["dx", "Dx", ""], ["labs", "Labs", labsBadge], ["cx", "Cirugías", cnt(nCx)], ["manejo", "Otros", ""], ["plan", "Plan", cnt(pendOpen)],
-          ["pase", "Pase", ""], ["entrega", "Cronología", ""],
+          ["dx", "Dx", ""], ["labs", "Labs", labsBadge], ["cx", "Cirugías", cnt(nCx)], ["plan", "Plan", cnt(pendOpen)],
+          ["pase", "Pase", ""],
           ["historia", "Historia", ""], ["ic", "IC·Cult", ""], ["sug", "Sug.", cnt(cds, cdsCrit)],
           ["ind", "Indic.", indBadge], ["img", "Estudios", cnt(imgCount)], ["diag", "Diagrama", ""], ["rec", "No olvidar", cnt(remOpen)]
         ];
@@ -22525,7 +22553,6 @@ function plExportBackup() {
       <div ${anchor("dx", "dx")}>${fieldRow("🔴 DX / Motivo de ingreso", _dxVer(p, nd, k), k, "dx", 2)}${(function () { try { return _dxPrincipalHtml(p, nd, k); } catch (_) { return ""; } })()}${_porCompletarHtml(p, nd, k)}</div>
       <div ${anchor("labs")} style="margin-top:8px">${_labsDiariosLinea(p, nd)}${((window.__focusPid === k || window.__rondaPid === k) && typeof renderFocusLabs === 'function') ? renderFocusLabs(nd, k) : renderLabSection(nd, k)}${(function () { try { return renderWinlabOtrosSection(p, nd, k); } catch (_) { return ""; } })()}</div>
       <div ${anchor("cx", "cx")} style="margin-top:8px">${renderCirugiasSection(nd, k)}</div>
-      <div ${anchor("manejo", "manejo")} style="margin-top:8px">${fieldRow("🗂️ Otros (lo que no cabe en otra caja)", nd.manejo, k, "manejo", 3)}</div>
       <div ${anchor("plan", "plan")} style="margin-top:8px">
         <div style="display:flex;align-items:center;gap:8px;margin-bottom:4px;flex-wrap:wrap">
           <span class="field-label" style="margin:0">⚠️ Pendientes / Plan${pendOpen ? ` <span class="fc-cnt">${pendOpen}</span>` : ""}${_byChip(nd, "pendientes")}</span>
@@ -22533,6 +22560,7 @@ function plExportBackup() {
           <button type="button" class="pend-tool${(window.__pendList && window.__pendList[k]) ? " on" : ""}" data-k="${k}" onclick="togglePendList(this.dataset.k)" title="Ver los pendientes como lista con casillas para tachar">☑ Lista</button>
           ${renderTemplatesBtn(k)}
           ${histBtn(k, "pendientes")}
+          <button class="pase-inteligente-btn" style="margin:0" data-pikey="${k}" onclick="applyPaseInteligente(this.dataset.pikey)" title="Ver el resumen del día: quirófano, gastos, labs puntuales, lo nuevo del día y pendientes (solo se muestra; no se escribe en ninguna caja). Dic 2026: vivía en la caja Cronología, que se quitó">✨ Resumen</button>
         </div>
         <textarea class="field-ta" rows="3"
           data-key="${k}" data-field="pendientes"
@@ -22542,31 +22570,12 @@ function plExportBackup() {
           placeholder="Pendientes / Plan...">${esc(nd.pendientes || "")}</textarea>
         ${renderFotoStrip(k, "ink:pendientes", _fotoList(nd, "ink:pendientes", false), { add: false })}
         ${renderPendList(nd, k)}
+        ${cruceText ? `<div style="font-size:10px;color:#dc2626;font-weight:600;margin-top:6px;padding:3px 6px;background:#fef2f2;border-radius:4px;border-left:3px solid #dc2626" data-testid="cruce-aviso">${esc(cruceText)}</div>` : ""}
+        ${["entrega", "manejo"].map(function (f) { const L = _fotoList(nd, "ink:" + f, false); return (L && L.length) ? `<div class="pcomp" data-testid="ink-antiguo-${f}">✍️ Escrito a mano en la caja anterior «${f === "entrega" ? "Cronología" : "Otros"}» (solo se ve):</div>` + renderFotoStrip(k, "ink:" + f, L, { add: false }) : ""; }).join("")}
       </div>
-      <!-- 🕓 Cronología (19 oct 2026): UNA caja donde cada guardia anota, con fecha y hora, lo que pasa y lo que hace
-           (solo lo que escribe la gente: desde el 27 oct 2026 la app no anota nada sola). Lo más reciente va arriba (➕ Ahora, desde el 7 nov 2026); lo por
-           hacer va en ⚠️ Pendientes y lo que no cabe en ninguna, en 🗂️ Otros. Sustituye a Entrega/Recibido: lo que había
-           en «Recibido» pasó delante de lo de Entrega (_cronoMigrar, una vez). Dato: nd.entrega. -->
-      <div class="fc-guardia fc-crono">
-      <div class="fc-guardia-title">
-        <span class="fc-guardia-name">🕓 Cronología</span>
-        <span class="fc-guardia-hint">Lo que pasa y se hace en cada guardia, con fecha y hora. Lo más reciente va arriba.</span>
-        <button type="button" class="gd-btn gd-btn-main" data-k="${k}" onclick="cronoInsertNow(this.dataset.k)" title="Agrega un renglón nuevo arriba con la fecha, la hora y tus iniciales" data-testid="crono-ahora">➕ Ahora</button>
-      </div>
-      <div id="sec-entrega-${ek}" class="fc-anchor entrega-row fc-blk fc-blk-entrega">
-        <div class="field-label" style="display:flex;align-items:center;justify-content:space-between;gap:6px">
-          <span>🕓 Cronología de guardias${_byChip(nd, "entrega")}</span>
-          <span style="display:flex;gap:4px;align-items:center">
-            <button class="pase-inteligente-btn" style="margin:0" data-pikey="${k}" onclick="applyPaseInteligente(this.dataset.pikey)" title="Ver el resumen del día: quirófano, gastos, labs puntuales, lo nuevo del día y pendientes (solo se muestra; no se escribe en la caja)">✨ Resumen</button>
-            ${histBtn(k, "entrega")}
-            <button class="field-ink-btn" onclick="openInkpadForField('${k}','entrega','Cronología de guardias')" title="Escribir a mano con stylus" data-testid="field-ink-entrega">✍️</button>
-          </span>
-        </div>
-        <textarea class="field-ta" rows="5" data-key="${k}" data-field="entrega" inputmode="text" autocorrect="off" autocapitalize="sentences" spellcheck="false" onfocus="this.dataset.beforeValue=this.value" oninput="liveUpdate(this)" onchange="updateField(this.dataset.key,this.dataset.field,this.value,this.dataset.beforeValue)" placeholder="Evento, llamada, lo que se hizo… (al soltar la caja cada renglón nuevo queda firmado: «Gerardo 10.11.26 23:50 - …»)">${esc(nd.entrega || "")}</textarea>
-        ${renderFotoStrip(k, "ink:entrega", _fotoList(nd, "ink:entrega", false), { add: false })}
-        ${cruceText ? `<div style="font-size:10px;color:#dc2626;font-weight:600;margin-top:3px;padding:3px 6px;background:#fef2f2;border-radius:4px;border-left:3px solid #dc2626">${esc(cruceText)}</div>` : ""}
-      </div>
-      </div>
+      <!-- dic 2026 (pedido de Gera): se quitaron de la tarjeta las cajas 🕓 Cronología de guardias (nd.entrega) y 🗂️ Otros
+           (nd.manejo). Lo escrito NO se borra: sigue en la base, en 🕘 historial y en la nota de alta (Cronología). El aviso
+           🩸 de cruce y lo escrito a mano que se guardó como imagen en esas cajas se muestran ahora dentro de Plan. -->
       <div class="fc-secs">
       ${fcSec("historia", k, "📋 Historia · APP / PA", (toSafeString(nd.app).trim() || toSafeString(nd.pa).trim()) ? "con texto" : "vacío",
         `<div class="grid-2 fc-hist-grid fc-blk fc-blk-hist" style="margin-top:0">
@@ -22667,7 +22676,6 @@ function plExportBackup() {
         ${renderInterconsultasSection(nd, k)}
         ${renderCultivosSection(nd, k)}
       </div>
-      <div class="entrega-row">${fieldRow("📋 Entrega", nd.entrega, k, "entrega", 2)}</div>
     </div>
   </div>`;
     }
@@ -24660,7 +24668,6 @@ Devuelve SOLO un JSON con este esquema (deja "" si el campo no aparece):
   "qx": "cirugía realizada y hallazgos si aparecen",
   "sangrado": "volumen de sangrado si aparece",
   "drenajes": "drenajes si se mencionan",
-  "manejo": "misceláneo: todo lo que no encaje en los demás campos (notas varias, tratamiento, indicaciones)",
   "sv": "signos vitales si aparecen",
   "balance": "balance hídrico si aparece",
   "pendientes": "pendientes, estudios por hacer, interconsultas"
@@ -24743,7 +24750,6 @@ Devuelve SOLO un JSON con este esquema (deja "" si el campo no aparece):
         { key: "qx",          label: "🔧 Qx / Procedimiento" },
         { key: "sangrado",    label: "🩸 Sangrado" },
         { key: "drenajes",    label: "💧 Drenajes" },
-        { key: "manejo",      label: "🗂️ Otros" },
         { key: "sv",          label: "📊 SV" },
         { key: "balance",     label: "⚖️ Balance" },
         { key: "pendientes",  label: "⚠️ Pendientes" },
@@ -24760,8 +24766,8 @@ Devuelve SOLO un JSON con este esquema (deja "" si el campo no aparece):
         const v = result[f.key] || "";
         if (!v.trim()) return;
         html += `<div style="display:flex;align-items:flex-start;gap:8px;margin-bottom:8px;padding:6px 8px;background:#f8fafc;border-radius:6px">
-          <input type="checkbox" id="ink-chk-${i}" checked style="margin-top:4px;width:16px;height:16px" data-testid="ink-field-check-${f.key}">
-          <label for="ink-chk-${i}" style="font-weight:700;font-size:11px;color:#334155;min-width:90px;cursor:pointer">${f.label}</label>
+          <input type="checkbox" id="ink-chk-${f.key}" checked style="margin-top:4px;width:16px;height:16px" data-testid="ink-field-check-${f.key}">
+          <label for="ink-chk-${f.key}" style="font-weight:700;font-size:11px;color:#334155;min-width:90px;cursor:pointer">${f.label}</label>
           <textarea id="ink-val-${f.key}" rows="${v.length > 80 ? 3 : 1}" style="flex:1;padding:5px 8px;border:1px solid #cbd5e1;border-radius:5px;font-size:12px;font-family:var(--font,inherit)" data-testid="ink-field-val-${f.key}">${esc(v)}</textarea>
         </div>`;
       });
@@ -24820,10 +24826,11 @@ Devuelve SOLO un JSON con este esquema (deja "" si el campo no aparece):
       }
 
       // ── GLOBAL MODE: fill all detected fields ──
-      const fields = ["dx","pa","app","qx","sangrado","drenajes","manejo","sv","balance","pendientes"];
+      // dic 2026: sin «🗂️ Otros» (la caja ya no está en la tarjeta). Casilla por NOMBRE de campo, no por posición.
+      const fields = ["dx","pa","app","qx","sangrado","drenajes","sv","balance","pendientes"];
       let applied = 0;
-      fields.forEach((f, i) => {
-        const chk = document.getElementById("ink-chk-" + i);
+      fields.forEach((f) => {
+        const chk = document.getElementById("ink-chk-" + f);
         const val = document.getElementById("ink-val-" + f);
         if (!chk || !val || !chk.checked) return;
         const v = val.value.trim();
@@ -24970,7 +24977,6 @@ Esquema exacto a devolver (deja "" si el campo no está en el documento, false p
   "qx": "CIRUGÍA: nombre del procedimiento\\nHALLAZGOS: hallazgos transoperatorios relevantes\\nPROCEDIMIENTO: descripción de lo realizado paso a paso resumido\\nRESECCIÓN: órgano o tejido resecado si aplica\\nANASTOMOSIS: tipo y técnica si se realizó\\nDISPOSITIVOS: stents, mallas, prótesis, clips u otros dispositivos colocados\\nCOMPLICACIONES: complicaciones intraoperatorias si las hubo",
   "sangrado": "volumen de sangrado ejemplo: 200 mL",
   "drenajes": "drenajes colocados: tipo y ubicación",
-  "manejo": "misceláneo: datos relevantes que no encajan en los demás campos (plan, tratamiento, indicaciones actuales, notas varias)",
   "sv": "signos vitales si están presentes",
   "balance": "balance hídrico si está presente",
   "pendientes": "estudios pendientes, interconsultas o procedimientos por realizar",
@@ -25057,7 +25063,6 @@ Esquema exacto a devolver (deja "" si el campo no está en el documento, false p
       { key: "qx",              label: "🔧 Qx / Procedimiento",  noteKey: "qx"                        },
       { key: "sangrado",        label: "🩸 Sangrado",            noteKey: "sangrado"                   },
       { key: "drenajes",        label: "💧 Drenajes",            noteKey: "drenajes"                   },
-      { key: "manejo",          label: "🗂️ Otros",               noteKey: "manejo"                     },
       { key: "sv",              label: "📊 Signos vitales",      noteKey: "sv"                         },
       { key: "balance",         label: "⚖️ Balance hídrico",     noteKey: "balance"                    },
       { key: "pendientes",      label: "⚠️ Pendientes",          noteKey: "pendientes"                 },
@@ -32888,7 +32893,7 @@ Esquema exacto a devolver (deja "" si el campo no está en el documento, false p
     // que volvió— se actualiza sola (_plVersionAutoActualizar); si algo no se alcanza a subir, no recarga y queda la barra.
     // Sin red o si version.json falla, nada. En pruebas automatizadas (navigator.webdriver) y en copias
     // locales (localhost, file://) no se revisa nada, salvo con window.__PL_BUILD_TEST__ (tests/headless/app_hotfix_carga.js).
-    const PL_BUILD = "2026.12.10-2";
+    const PL_BUILD = "2026.12.14-1";
     const PL_VER_PRIMERA_MS = 15000, PL_VER_CADA_MS = 3 * 60000, PL_VER_MIN_MS = 60000, PL_VER_SUBIR_MS = 8000;
     // «Actualizar»: espera máxima a que el SW nuevo tome el control y, si la recarga no ocurre, cuándo la barra se rescata.
     const PL_VER_SW_MS = 8000, PL_VER_RESCATE_MS = 15000;
@@ -33169,7 +33174,7 @@ Esquema exacto a devolver (deja "" si el campo no está en el documento, false p
     // Pase matutino con FECHA (oct 2026): los vitales llevan el día en que se tomaron (pm_fecha). Al primer
     // dato de un día nuevo, los del día anterior pasan al historial (pm_hist, 14 días) y la fila queda
     // limpia para el pase de hoy, como en la hoja de GoodNotes donde cada día tiene su renglón.
-    const PM_DAILY = ["pm_fc", "pm_fr", "pm_temp", "pm_sao2", "pm_o2l", "pm_ta", "pm_uresis", "pm_uresis_h", "pm_dxtx", "pm_iu", "pm_balance"];
+    const PM_DAILY = ["pm_fc", "pm_fr", "pm_temp", "pm_sao2", "pm_o2l", "pm_ta", "pm_uresis", "pm_uresis_h", "pm_dxtx", "pm_resc", "pm_resc_h", "pm_iu", "pm_balance"];
     function _pmRollover(k, cl) {
       const today = todayStr();
       if (cl.pm_fecha === today) return false;
@@ -33223,6 +33228,7 @@ Esquema exacto a devolver (deja "" si el campo no está en el documento, false p
       add("FC", h.fc); add("FR", h.fr); add("T", h.temp); add("SaO₂", h.sao2, "%"); add("O₂", h.o2l, " L"); add("TA", h.ta);
       add("Uresis", h.uresis, toSafeString(h.uresis_h).trim() ? " en " + toSafeString(h.uresis_h).trim() + " h" : "");
       add("Dxtx", h.dxtx);
+      add("Rescates", h.resc, " en " + (toSafeString(h.resc_h).trim() || "24") + " h");
       if (toSafeString(h.iu).trim()) add("IU", h.iu);
       else { const iu = iuCalc(h.uresis, peso, h.uresis_h); if (iu) parts.push("IU " + vpFmt(iu.v, 2) + " mL/kg/h"); }
       add("Bal", h.balance);
@@ -33865,13 +33871,13 @@ Esquema exacto a devolver (deja "" si el campo no está en el documento, false p
             <textarea class="cx-in cx-proc" rows="${_cxRows(c.procedimiento, 44)}" autocorrect="off" autocapitalize="sentences" spellcheck="false" placeholder="Procedimiento (ej. LAPE + drenaje de colección + adherenciolisis)" data-ck="${k}" data-id="${id}" data-f="procedimiento" oninput="updateCirugia(this.dataset.ck,this.dataset.id,this.dataset.f,this.value);_autoResizeTA(this)">${esc(c.procedimiento || "")}</textarea>
             <button type="button" class="dv-x" data-ck="${k}" data-id="${id}" onclick="removeCirugia(this.dataset.ck,this.dataset.id)" title="Quitar de la lista">✕</button>
           </div>
-          <div class="cx-r2">
-            <textarea class="cx-in cx-in-hal" rows="${_cxRows(c.hallazgos, 60)}" autocorrect="off" autocapitalize="sentences" spellcheck="false" placeholder="Hallazgos / técnica / complicaciones" data-ck="${k}" data-id="${id}" data-f="hallazgos" oninput="updateCirugia(this.dataset.ck,this.dataset.id,this.dataset.f,this.value);_autoResizeTA(this)">${esc(c.hallazgos || "")}</textarea>
-            <input class="cx-in cx-sang" inputmode="decimal" autocorrect="off" autocapitalize="off" spellcheck="false" value="${esc(c.sangrado || "")}" placeholder="Sangrado mL" data-ck="${k}" data-id="${id}" data-f="sangrado" oninput="updateCirugia(this.dataset.ck,this.dataset.id,this.dataset.f,this.value)" title="Sangrado transoperatorio"/>
+          <textarea class="cx-in cx-in-hal" rows="${_cxRows(c.hallazgos, 60)}" autocorrect="off" autocapitalize="sentences" spellcheck="false" placeholder="Hallazgos / técnica / complicaciones" data-ck="${k}" data-id="${id}" data-f="hallazgos" oninput="updateCirugia(this.dataset.ck,this.dataset.id,this.dataset.f,this.value);_autoResizeTA(this)">${esc(c.hallazgos || "")}</textarea>
+          <div class="cx-meta">
+            <input class="cx-in cx-sang" inputmode="decimal" autocorrect="off" autocapitalize="off" spellcheck="false" value="${esc(c.sangrado || "")}" size="${Math.max(5, toSafeString(c.sangrado).length + 1)}" placeholder="🩸 mL" data-ck="${k}" data-id="${id}" data-f="sangrado" oninput="updateCirugia(this.dataset.ck,this.dataset.id,this.dataset.f,this.value);this.size=Math.max(5,this.value.length+1);_autoResizeTA(this.parentElement.querySelector('.cx-cir'))" title="Sangrado transoperatorio"/>
             <textarea class="cx-in cx-cir" rows="${_cxRows(c.cirujano, 22)}" autocorrect="off" autocapitalize="words" spellcheck="false" placeholder="Cirujano" title="${esc(c.cirujano || "Cirujano")}" data-ck="${k}" data-id="${id}" data-f="cirujano" oninput="updateCirugia(this.dataset.ck,this.dataset.id,this.dataset.f,this.value);_autoResizeTA(this)">${esc(c.cirujano || "")}</textarea>
+            ${_cxEstructuraHtml(k, c)}
+            ${renderFotoStrip(k, "cx:" + String(c.id || ""), c.fotos, { add: true, label: "Foto de la nota postquirúrgica (cámara o galería): la IA llena los campos vacíos", tail: _cxAiTail(k, c) })}
           </div>
-          ${_cxEstructuraHtml(k, c)}
-          ${renderFotoStrip(k, "cx:" + String(c.id || ""), c.fotos, { add: true, label: "Foto de la nota postquirúrgica (cámara o galería): la IA llena los campos vacíos", tail: _cxAiTail(k, c) })}
         </div>`;
       }).join("");
       return `<div class="cx-box">
@@ -34373,7 +34379,11 @@ Esquema exacto a devolver (deja "" si el campo no está en el documento, false p
         `<span class="pm-label" title="Horas en que se juntó la uresis (vacío = 24 h)">mL en</span><input class="pm-input" inputmode="decimal" autocorrect="off" autocapitalize="off" spellcheck="false" value="${esc(cl.pm_uresis_h || "")}" placeholder="24" data-ck="${k}" data-field="pm_uresis_h" oninput="updatePmField(this.dataset.ck,this.dataset.field,this.value)" style="width:38px" title="Horas en que se juntó la uresis (vacío = 24 h)"/><span class="pm-label">h ·</span>` +
         `<span class="pm-label">⚖️</span><input class="pm-input" inputmode="decimal" autocorrect="off" autocapitalize="off" spellcheck="false" value="${esc(cl.pm_peso || "")}" placeholder="kg" data-ck="${k}" data-field="pm_peso" data-testid="iu-peso" oninput="updatePmField(this.dataset.ck,this.dataset.field,this.value)" style="width:44px" title="Peso en kg (el mismo de la fila Clínico y del vasopresor)"/><span class="pm-label">kg →</span>` +
         `<span class="pm-iu" title="Índice urinario = uresis ÷ peso ÷ horas">${_iuSpan(cl, ek)}</span></div>` +
-        `<div class="pm-field"><span class="pm-label">DxTx</span>${pmInp("dxtx")}</div>`;
+        `<div class="pm-field"><span class="pm-label">DxTx</span>${pmInp("dxtx")}</div>` +
+        // 💉 Rescates de insulina (14 dic 2026, pedido de Gera): cuántos y en cuántas horas (vacío = 24 h), junto a la DxTx.
+        `<div class="pm-field pm-iu-calc pm-resc" data-testid="resc"><span class="pm-label" title="Rescates de insulina: cuántos se pusieron y en cuántas horas">💉 Rescates</span>` +
+        `<input class="pm-input" inputmode="decimal" autocorrect="off" autocapitalize="off" spellcheck="false" value="${esc(cl.pm_resc || "")}" placeholder="—" data-ck="${k}" data-field="pm_resc" data-testid="resc-n" oninput="updatePmField(this.dataset.ck,this.dataset.field,this.value)" style="width:40px" title="Número de rescates de insulina"/>` +
+        `<span class="pm-label" title="Horas en que se pusieron los rescates (vacío = 24 h)">en</span><input class="pm-input" inputmode="decimal" autocorrect="off" autocapitalize="off" spellcheck="false" value="${esc(cl.pm_resc_h || "")}" placeholder="24" data-ck="${k}" data-field="pm_resc_h" data-testid="resc-h" oninput="updatePmField(this.dataset.ck,this.dataset.field,this.value)" style="width:38px" title="Horas en que se pusieron los rescates (vacío = 24 h)"/><span class="pm-label">h</span></div>`;
 
       // ── Row 4 (oct 2026): Drenajes y sondas PERSONALIZABLES por paciente ──
       // Lista nd.checklist.dispositivos: cada dispositivo con lado (D/I), sitio, gasto mL/24 h,

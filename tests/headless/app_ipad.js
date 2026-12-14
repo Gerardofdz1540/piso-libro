@@ -325,19 +325,21 @@ const MOCK = `(() => {
   const i5 = await page.evaluate(async () => {
     const k = pid(patients[0]); const p = patients[0]; if (window.__focusPid !== k) focusGoTo(k);
     await new Promise(r => setTimeout(r, 2000)); // calma inicial
-    const A = document.querySelector('textarea[data-key][data-field="manejo"]'), B = document.querySelector('textarea[data-key][data-field="pendientes"]');
+    // dic 2026: la caja 🗂️ Otros (manejo) ya no está en la tarjeta → la caja A es APP (sección Historia, se abre si hace falta)
+    { const hs = document.getElementById('sec-historia-' + k.replace(/[^a-zA-Z0-9]/g, '_')); if (hs && !hs.open) hs.open = true; }
+    const A = document.querySelector('textarea[data-key][data-field="app"]'), B = document.querySelector('textarea[data-key][data-field="pendientes"]');
     A.dataset.probe = 'A5'; B.dataset.probe = 'B5'; const card = document.getElementById('card-' + k);
     let renders = 0; const orig = renderView; window.renderView = function () { renders++; return orig.apply(this, arguments); };
     A.focus(); A.value = 'ESCRITO EN A'; A.dispatchEvent(new Event('input', { bubbles: true }));
     renderViewSoft();                                             // algo remoto (procedimientos/indicaciones) mientras escribe
     _suppressRealtimeKeys.clear();
     const other = patients[1];
-    handleNoteChange({ eventType: 'UPDATE', new: { patient_id: other._supa_id, manejo: 'OTRO', checklist: {} } });   // OTRO paciente (no está en el DOM)
+    handleNoteChange({ eventType: 'UPDATE', new: { patient_id: other._supa_id, app: 'OTRO', checklist: {} } });   // OTRO paciente (no está en el DOM)
     const otherUntouched = document.getElementById('card-' + k) === card && !!document.querySelector('textarea[data-probe="A5"]');
     A.blur(); await new Promise(r => setTimeout(r, 250));         // suelta A y tarda 250 ms en tocar B (antes repintaba a los 80 ms)
     const bSame = !!document.querySelector('textarea[data-probe="B5"]');
     _suppressRealtimeKeys.clear();
-    handleNoteChange({ eventType: 'UPDATE', new: { patient_id: p._supa_id, manejo: 'REMOTO', pendientes: '', checklist: {} } });   // MISMO paciente, sin foco, sin calma
+    handleNoteChange({ eventType: 'UPDATE', new: { patient_id: p._supa_id, app: 'REMOTO', pendientes: '', checklist: {} } });   // MISMO paciente, sin foco, sin calma
     const sameCardAfterRt = document.getElementById('card-' + k) === card;
     B.focus(); B.value = 'ESCRITO EN B'; B.dispatchEvent(new Event('input', { bubbles: true }));
     await new Promise(r => setTimeout(r, 600));
@@ -346,15 +348,16 @@ const MOCK = `(() => {
     B.blur(); await new Promise(r => setTimeout(r, 2400));         // calma → ahora sí: UN renderView (+ la tarjeta de Realtime)
     window.renderView = orig;
     const fresh = document.querySelector('textarea[data-key][data-field="pendientes"]');
-    return { otherUntouched, bSame, sameCardAfterRt, bFocused, noRenderYet, renders, deferredEnd: _renderDeferred, freshB: fresh && fresh.value, manejoKept: noteData[k].manejo, bGone: !document.querySelector('textarea[data-probe="B5"]') };
+    return { otherUntouched, bSame, sameCardAfterRt, bFocused, noRenderYet, renders, deferredEnd: _renderDeferred, freshB: fresh && fresh.value, appKept: noteData[k].app, bGone: !document.querySelector('textarea[data-probe="B5"]') };
   });
-  check('I5 calma: Realtime de otro paciente no toca el DOM; soltar A y tocar B a los 250 ms no repinta; Realtime del mismo paciente sin foco tampoco; B conserva nodo, foco y texto; tras 1.8 s de calma se repinta UNA vez con el texto', i5.otherUntouched && i5.bSame && i5.sameCardAfterRt && i5.bFocused && i5.noRenderYet && i5.renders === 1 && i5.deferredEnd === false && i5.freshB === 'ESCRITO EN B' && i5.manejoKept === 'ESCRITO EN A' && i5.bGone, JSON.stringify(i5));
+  check('I5 calma (A = caja APP de Historia, B = Pendiente): Realtime de otro paciente no toca el DOM; soltar A y tocar B a los 250 ms no repinta; Realtime del mismo paciente sin foco tampoco; B conserva nodo, foco y texto; tras 1.8 s de calma se repinta UNA vez con el texto', i5.otherUntouched && i5.bSame && i5.sameCardAfterRt && i5.bFocused && i5.noRenderYet && i5.renders === 1 && i5.deferredEnd === false && i5.freshB === 'ESCRITO EN B' && i5.appKept === 'ESCRITO EN A' && i5.bGone, JSON.stringify(i5));
 
   // I5b: el último gesto fue un CONTROL (botón/casilla) → el repintado suave pedido por esa acción es inmediato (import, guardar, marcar)
   const i5b = await page.evaluate(async () => {
     await new Promise(r => setTimeout(r, 2000));
     const k = window.__focusPid; const card = document.getElementById('card-' + k);
-    const ta = document.querySelector('textarea[data-key][data-field="manejo"]'); ta.focus(); ta.blur();          // foco reciente → no hay calma
+    { const hs = document.getElementById('sec-historia-' + k.replace(/[^a-zA-Z0-9]/g, '_')); if (hs && !hs.open) hs.open = true; }
+    const ta = document.querySelector('textarea[data-key][data-field="app"]'); ta.focus(); ta.blur();          // foco reciente → no hay calma (antes: caja Otros, ya no existe)
     renderViewSoft(); const deferredAfterField = _renderDeferred === true && document.getElementById('card-' + k) === card;
     const btn = document.createElement('button'); btn.type = 'button'; document.getElementById('piso-grid').appendChild(btn); btn.click(); btn.remove();   // toque en un botón de la tarjeta (inerte)
     renderViewSoft();
@@ -443,29 +446,34 @@ const MOCK = `(() => {
     const wait = (ms) => new Promise(r => setTimeout(r, ms));
     const p = patients[0]; const k = pid(p);
     if (window.__focusPid !== k) focusGoTo(k);
-    const nd = getNote(k); nd.pendientes = 'PEND LOCAL'; nd.manejo = 'MANEJO'; nd.entrega = 'ENTREGA LOCAL'; noteData[k] = nd; renderView();
+    const nd = getNote(k); nd.pendientes = 'PEND LOCAL'; nd.app = 'APP'; nd.pa = 'PA LOCAL'; noteData[k] = nd; renderView();
     await wait(2200);
-    const A = document.querySelector('textarea[data-key="' + k + '"][data-field="manejo"]');
-    A.focus(); A.value = 'MANEJO EDITADO'; A.dispatchEvent(new Event('input', { bubbles: true }));
+    // dic 2026: las cajas Otros (manejo) y Cronología (entrega) ya no están en la tarjeta → A = APP y C = PA (sección Historia)
+    const openHist = () => { const hs = document.getElementById('sec-historia-' + k.replace(/[^a-zA-Z0-9]/g, '_')); if (hs && !hs.open) hs.open = true; };
+    openHist();
+    const A = document.querySelector('textarea[data-key="' + k + '"][data-field="app"]');
+    A.focus(); A.value = 'APP EDITADO'; A.dispatchEvent(new Event('input', { bubbles: true }));
     _suppressRealtimeKeys.clear();
-    handleNoteChange({ eventType: 'UPDATE', new: { patient_id: p._supa_id, manejo: 'MANEJO', pendientes: 'PEND REMOTO DEL COLEGA', checklist: {} } });
+    handleNoteChange({ eventType: 'UPDATE', new: { patient_id: p._supa_id, app: 'APP', pendientes: 'PEND REMOTO DEL COLEGA', checklist: {} } });
     A.blur(); await wait(500);                                                    // suelta A; a los 500 ms toca B (sin calma: no se repinta)
     const B = document.querySelector('textarea[data-key="' + k + '"][data-field="pendientes"]');
     const pending = _cardSoftPending.has(k), domBefore = B.value;
     B.focus(); const domOnFocus = B.value, beforeValue = B.dataset.beforeValue;
     B.value = B.value + ' + MIO'; B.dispatchEvent(new Event('input', { bubbles: true }));
-    const modelAfterType = noteData[k].pendientes, manejoKept = noteData[k].manejo;
+    const modelAfterType = noteData[k].pendientes, appKept = noteData[k].app;
     B.blur(); await wait(2500);
     // Caja sucia: lo escrito aquí y aún sin subir gana al remoto (y el foco no lo revierte)
-    const C = document.querySelector('textarea[data-key="' + k + '"][data-field="entrega"]');
-    C.focus(); C.value = 'ENTREGA MIA SIN SUBIR'; C.dispatchEvent(new Event('input', { bubbles: true })); C.blur();
+    openHist();
+    const C = document.querySelector('textarea[data-key="' + k + '"][data-field="pa"]');
+    C.focus(); C.value = 'PA MIO SIN SUBIR'; C.dispatchEvent(new Event('input', { bubbles: true })); C.blur();
     _suppressRealtimeKeys.clear();
-    handleNoteChange({ eventType: 'UPDATE', new: { patient_id: p._supa_id, manejo: 'MANEJO EDITADO', pendientes: 'PEND REMOTO DEL COLEGA + MIO', entrega: 'ENTREGA REMOTA', checklist: {} } });
-    const C2 = document.querySelector('textarea[data-key="' + k + '"][data-field="entrega"]'); C2.focus(); const dirtyOnFocus = C2.value; C2.blur();
-    return { pending, domBefore, domOnFocus, beforeValue, modelAfterType, manejoKept, dirtyOnFocus, entregaModel: noteData[k].entrega };
+    handleNoteChange({ eventType: 'UPDATE', new: { patient_id: p._supa_id, app: 'APP EDITADO', pendientes: 'PEND REMOTO DEL COLEGA + MIO', pa: 'PA REMOTO', checklist: {} } });
+    openHist();
+    const C2 = document.querySelector('textarea[data-key="' + k + '"][data-field="pa"]'); C2.focus(); const dirtyOnFocus = C2.value; C2.blur();
+    return { pending, domBefore, domOnFocus, beforeValue, modelAfterType, appKept, dirtyOnFocus, paModel: noteData[k].pa };
   });
-  check('I10 caja con valor viejo (Realtime esperando la calma): al enfocarla toma el valor del colega y lo escrito se suma a él (no lo borra); una caja sucia no se toca',
-    i10.pending && i10.domBefore === 'PEND LOCAL' && i10.domOnFocus === 'PEND REMOTO DEL COLEGA' && (i10.beforeValue === undefined || i10.beforeValue === 'PEND REMOTO DEL COLEGA') && i10.modelAfterType === 'PEND REMOTO DEL COLEGA + MIO' && i10.manejoKept === 'MANEJO EDITADO' && i10.dirtyOnFocus === 'ENTREGA MIA SIN SUBIR' && i10.entregaModel === 'ENTREGA MIA SIN SUBIR', JSON.stringify(i10));
+  check('I10 caja con valor viejo (Realtime esperando la calma): al enfocarla toma el valor del colega y lo escrito se suma a él (no lo borra); una caja sucia (PA de Historia) no se toca',
+    i10.pending && i10.domBefore === 'PEND LOCAL' && i10.domOnFocus === 'PEND REMOTO DEL COLEGA' && (i10.beforeValue === undefined || i10.beforeValue === 'PEND REMOTO DEL COLEGA') && i10.modelAfterType === 'PEND REMOTO DEL COLEGA + MIO' && i10.appKept === 'APP EDITADO' && i10.dirtyOnFocus === 'PA MIO SIN SUBIR' && i10.paModel === 'PA MIO SIN SUBIR', JSON.stringify(i10));
 
   // ── I11 (revisor): con la PÁGINA desplazándose (inercia del iPad / dedo arrastrando > 1.8 s / scroll suave) no se repinta:
   //        el scrollTo de la restauración cortaba la inercia. En cuanto el scroll se detiene (400 ms) se repinta. ──

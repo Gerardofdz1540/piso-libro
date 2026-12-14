@@ -468,18 +468,31 @@ const PTS = [
     await page4.reload({ waitUntil: 'load' });
     await page4.waitForFunction(() => typeof patients !== 'undefined' && patients.length === 3 && document.querySelector('[id^="sec-cx-"]'), null, { timeout: 30000 });
     await page4.waitForTimeout(700);
-    const antes = await page4.evaluate(() => {
+    const antes = await page4.evaluate(async () => {
       const ek = pid(patients.find(x => x.cama === '3-301')).replace(/[^a-zA-Z0-9]/g, '_');
+      // dic 2026: sin las cajas Otros/Cronología la ficha es más corta; espacio abajo para que el scroll no tope
+      // (si la página se acaba, Plan no puede quedar arriba y la prueba mediría otra cosa).
+      document.body.style.paddingBottom = '2400px';
       const plan = document.getElementById('sec-plan-' + ek) || document.getElementById('sec-cx-' + ek);
-      window.scrollTo(0, plan.getBoundingClientRect().top + scrollY - 120);
+      // Plan donde quedaba antes de quitar las cajas (su encabezado ~160 px bajo el borde de la barra fija, que en este
+      // iPad mide ~420 px; el texto de Plan a la vista y Cirugías, donde entra «Otros», arriba y oculta).
+      // Como un residente real: baja (la cabecera se encoge al bajar) y ya quieto, deja Plan donde lo lee.
+      const nav = document.getElementById('board-nav'); const nbF = () => nav ? Math.max(0, nav.getBoundingClientRect().bottom) : 0;
+      window.scrollTo(0, plan.getBoundingClientRect().top + scrollY - (nbF() - 160)); await new Promise(r => setTimeout(r, 700));
+      window.scrollTo(0, plan.getBoundingClientRect().top + scrollY - (nbF() - 160)); await new Promise(r => setTimeout(r, 700));
+      // Lo que se mide es la LLEGADA de «Otros»: dónde estaba Plan en el último cuadro SIN la caja y dónde queda con ella.
+      // (Antes, en el mismo repintado de WinLab la tabla de labs de arriba se acomoda unos px: eso es otra cosa, aparte.)
+      window.__o14 = { sin: null }; (function loop() { const pl = document.getElementById('sec-plan-' + ek);
+        if (!document.getElementById('sec-wlotros-' + ek) && pl) window.__o14.sin = Math.round(pl.getBoundingClientRect().top);
+        if (!document.getElementById('sec-wlotros-' + ek)) requestAnimationFrame(loop); })();
       return { ek, otrosYa: !!document.getElementById('sec-wlotros-' + ek), top: Math.round(plan.getBoundingClientRect().top), focusOn: document.body.classList.contains('focus-on') };
     });
     const llego = await page4.waitForFunction((ek) => !!document.getElementById('sec-wlotros-' + ek), antes.ek, { timeout: 10000 }).then(() => true, () => false);
     await page4.waitForTimeout(2500);   // calma (1.8 s) + repintado
     const despues = await page4.evaluate((ek) => { const plan = document.getElementById('sec-plan-' + ek) || document.getElementById('sec-cx-' + ek); const o = document.getElementById('sec-wlotros-' + ek);
-      return { top: Math.round(plan.getBoundingClientRect().top), otrosH: o ? Math.round(o.getBoundingClientRect().height) : 0, abierta: !!(o && o.open) }; }, antes.ek);
+      return { sinOtros: window.__o14 ? window.__o14.sin : null, top: Math.round(plan.getBoundingClientRect().top), otrosH: o ? Math.round(o.getBoundingClientRect().height) : 0, abierta: !!(o && o.open) }; }, antes.ek);
     check('O14 al reabrir, «Otros» llega tarde (abierta, con su altura) y la sección que estaba a la vista (Plan) no se mueve de su lugar',
-      antes.focusOn && !antes.otrosYa && llego && despues.otrosH > 150 && despues.abierta && Math.abs(despues.top - antes.top) <= TOL_PX, JSON.stringify({ antes, despues }));
+      antes.focusOn && !antes.otrosYa && llego && despues.otrosH > 150 && despues.abierta && despues.sinOtros != null && Math.abs(despues.top - despues.sinOtros) <= TOL_PX, JSON.stringify({ antes, despues }));
     // ☑ Lista en Plan (repinta la tarjeta y la lista aparece DENTRO de Plan, a la vista): el botón que se tocó no se mueve
     // (lo de abajo baja, como siempre). Revisión 19 nov 2026: un ancla general lo mandaba fuera de la pantalla.
     const lista = await page4.evaluate(async () => {
@@ -575,6 +588,7 @@ const PTS = [
     await page5.waitForTimeout(500);
     const salto = await page5.evaluate(async () => {
       const ek = pid(patients.find(x => x.cama === '3-301')).replace(/[^a-zA-Z0-9]/g, '_');
+      document.body.style.paddingBottom = '2400px';   // dic 2026: ficha más corta (ver O14); que el scroll no tope
       const b = document.querySelector('#board-nav .bn-jump [data-sec="img"]');
       if (b) b.click(); else fcJump(pid(patients.find(x => x.cama === '3-301')), 'img');
       await new Promise(r => setTimeout(r, 900));
@@ -596,6 +610,25 @@ const PTS = [
       salto.dosCol && salto.cxArriba && salto.boton && !salto.otrosYa && llego5 && Math.abs(tras.top - salto.top) <= TOL_PX, JSON.stringify({ salto, tras }));
     await page5.close();
   }
+  // ── O15 (14 dic 2026, cama 3-167): misma orden con varias VALIDACIONES (WinLab las publica del más nuevo al más viejo);
+  //    el anti-VIH solo viene en la más reciente. Antes «Otros» se quedaba la validación más vieja y el estudio no salía. ──
+  const o15 = await page.evaluate(() => {
+    const vrep = (code, toma, val, valores) => ({ '': '', __cells: ['', '', code, toma, val, 'CIRUGIA GENERAL'], __hasLink: true, __target: true, valores });
+    const bh = [{ estudio: 'LEUCOCITOS', valor: '8.1', unidad: '10³/μL', referencia: '4.00 - 10.00' }];
+    const vih = { estudio: 'ANTICUERPOS ANTI HIV', valor: '124.00', unidad: 'S/CO', referencia: 'NO REACTIVO < 1.0' };
+    const vihNeg = { estudio: 'ANTICUERPOS ANTI HIV', valor: '0.29', unidad: 'S/CO', referencia: 'NO REACTIVO < 1.0' };
+    const fila = (fecha, scr, reps) => ({ exp: '26-99915', paciente: 'FICTICIA PRUEBA ANA', fecha, scraped_at: scr, data: { headers: [], reportes: reps } });
+    const reps = [vrep('O15A', '11/12/2026 06:15', '11/12/2026 12:03', bh.concat([vih])), vrep('O15A', '11/12/2026 06:15', '11/12/2026 11:25', bh.concat([vih])),
+      vrep('O15A', '11/12/2026 06:15', '11/12/2026 09:04', bh), vrep('O15A', '11/12/2026 06:15', '11/12/2026 08:39', bh),
+      vrep('O15B', '12/12/2026 06:00', '12/12/2026 10:00', bh.concat([vihNeg])), vrep('O15B', '12/12/2026 06:00', '12/12/2026 07:00', bh)];
+    // dos filas del robot (días distintos) con los mismos renglones: no debe duplicar ni volver a la versión vieja
+    const s1 = new Date(Date.now() - 20 * 3600e3).toISOString(), s2 = new Date(Date.now() - 2 * 3600e3).toISOString();
+    const out = buildWinlabOtros([fila('2026-12-13', s1, reps), fila('2026-12-14', s2, reps.slice().reverse())], null, null);
+    const it = out.filter(x => /HIV/.test(x.nombre)).map(x => ({ v: x.valor, pos: !!x.pos, g: x.grupo }));
+    return { it, fuera: _wloFueraDeRango('124.00', 'NO REACTIVO < 1.0'), dentro: _wloFueraDeRango('0.29', 'NO REACTIVO < 1.0') };
+  });
+  check('O15 misma orden con varias validaciones: «Otros» toma la MÁS RECIENTE (anti-VIH validado a las 11:25 sí sale); 124 S/CO con corte «NO REACTIVO < 1.0» va en rojo (reactivo) y 0.29 no; sin duplicados aunque dos filas traigan los mismos renglones (aun en otro orden)',
+    o15.it.length === 2 && o15.it.some(x => x.v === '124.00' && x.pos && x.g === 'viro') && o15.it.some(x => x.v === '0.29' && !x.pos) && o15.fuera && !o15.dentro, JSON.stringify(o15));
   check('O12 sin errores de página', errors.length === 0, errors.join(' | '));
   console.log(`\n${pass} passed, ${fail} failed`);
   await browser.close();

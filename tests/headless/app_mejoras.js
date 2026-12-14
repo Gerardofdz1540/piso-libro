@@ -147,7 +147,7 @@ const PTS = [
     const hace = (h) => new Date(Date.now() - h * 3600e3).toISOString();
     const meta = (k) => { const nd = getNote(k); nd.checklist = nd.checklist || {}; const m = nd.checklist[NOTE_SYNC_META_KEY] = nd.checklist[NOTE_SYNC_META_KEY] || {}; m.by = m.by || {}; return m.by; };
     Object.assign(meta(k1), { pendientes: { u: 'Dra Ficticia', i: 'DF', t: hace(2) }, dx: { u: 'Dr Ficticio', i: 'RF', t: hace(20) } });
-    Object.assign(meta(k5), { manejo: { u: 'Dr Ficticio', i: 'RF', t: hace(1) } });
+    Object.assign(meta(k5), { pendientes: { u: 'Dr Ficticio', i: 'RF', t: hace(1) }, manejo: { u: 'Dr Ficticio', i: 'RF', t: hace(1) }, entrega: { u: 'Dr Ficticio', i: 'RF', t: hace(1) } });   // dic 2026: Otros/Cronología ya no están en la tarjeta → no se listan
     const antes = JSON.stringify(_lsNoteCopy(getNote(k1)));
     renderView();
     const btn = document.querySelector('[data-testid="qc-btn"]').textContent;
@@ -166,7 +166,7 @@ const PTS = [
   });
   await page.waitForTimeout(800);
   check('M5a «🕘 Cambios · 2»: por cama, las cajas escritas en las últimas 12 h con iniciales y hora (lo más reciente primero); con 24 h entra lo de hace 20 h',
-    /Cambios · 2/.test(m5.btn) && m5.f12.length === 2 && m5.f12[0].startsWith(m5.k5 + ':manejo/Otros RF') && m5.f12[1].startsWith(m5.k1 + ':') && /^.*:plan\/Pendientes DF · \d\d:\d\d$/.test(m5.f12[1]) && !/dx\//.test(m5.f12[1])
+    /Cambios · 2/.test(m5.btn) && m5.f12.length === 2 && m5.f12[0] === m5.k5 + ':' + m5.f12[0].slice(m5.k5.length + 1) && /^[^:]+:plan\/Pendientes RF · \d\d:\d\d$/.test(m5.f12[0]) && !m5.f12.concat(m5.f24).some(x => /manejo|entrega|Otros|Cronolog/.test(x)) && m5.f12[1].startsWith(m5.k1 + ':') && /^.*:plan\/Pendientes DF · \d\d:\d\d$/.test(m5.f12[1]) && !/dx\//.test(m5.f12[1])
     && /plan\/Pendientes DF/.test(m5.f24[1]) && /dx\/DX RF/.test(m5.f24[1]),
     JSON.stringify(m5));
   check('M5b tocar una caja lleva a la tarjeta y resalta lo que cambió; solo se muestra: no escribe ni encola nada; al cerrar se quita el resaltado',

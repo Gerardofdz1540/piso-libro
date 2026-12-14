@@ -68,16 +68,18 @@ const HIST_OLD = {
   // ── G1: botón 🕘 en las cajas y el modal lista las versiones anteriores (quién, cuándo, cuánto) ──
   const g1 = await page.evaluate(async () => {
     const k = pid(patients[0]); const card = document.getElementById('card-' + k);
-    const btns = ['manejo', 'pendientes', 'entrega', 'ck-interconsultas', 'ck-cultivos', 'dx'].map(f => !!card.querySelector('[data-testid="field-hist-' + f + '"]'));   // ck-recibo ya no tiene caja (🕓 Cronología)
-    card.querySelector('[data-testid="field-hist-manejo"]').click();
+    const btns = ['pendientes', 'ck-interconsultas', 'ck-cultivos', 'dx'].map(f => !!card.querySelector('[data-testid="field-hist-' + f + '"]'));   // ck-recibo ya no tiene caja (🕓 Cronología)
+    // dic 2026: las cajas «Otros» (manejo) y «Cronología» (entrega) ya no están en la tarjeta → sin 🕘 en ellas; su historial sigue en el modal
+    const sinCaja = ['manejo', 'entrega'].map(f => !card.querySelector('[data-testid="field-hist-' + f + '"]'));
+    openFieldHistory(k, 'manejo');
     for (let i = 0; i < 40 && !document.querySelector('[data-testid="hist-item"]'); i++) await new Promise(r => setTimeout(r, 100));
     const items = Array.from(document.querySelectorAll('[data-testid="hist-item"]'));
     const modal = document.getElementById('hist-modal');
-    return { btns, open: modal && modal.style.display === 'flex', n: items.length, first: items[0] ? items[0].textContent.replace(/\s+/g, ' ').trim() : '',
+    return { btns, sinCaja, open: modal && modal.style.display === 'flex', n: items.length, first: items[0] ? items[0].textContent.replace(/\s+/g, ' ').trim() : '',
       cur: (document.querySelector('[data-testid="hist-cur"]') || {}).textContent || '', sel: (document.getElementById('hist-field') || {}).value, restoreBtns: document.querySelectorAll('[data-testid="hist-restore"]').length };
   });
-  check('G1 🕘 en Otros, Pendientes, Cronología, Interconsultas, Cultivos y DX; el modal muestra la caja actual (vacía) y 2 versiones con autor, dispositivo, hora y letras; «Restaurar» solo en las versiones con texto distinto',
-    g1.btns.every(Boolean) && g1.open && g1.n === 2 && /Gerardo/.test(g1.first) && /Gera/.test(g1.first) && /PENROSE FID 30 ML SEROSO/.test(g1.first) && /48 → 0 letras/.test(g1.first) && /\(vacía\)/.test(g1.cur) && g1.sel === 'manejo' && g1.restoreBtns === 2, JSON.stringify(g1));
+  check('G1 🕘 en Pendientes, Interconsultas, Cultivos y DX (ya no en Otros ni Cronología, que salieron de la tarjeta); el modal sigue abriendo el historial de Otros (manejo): caja actual (vacía) y 2 versiones con autor, dispositivo, hora y letras; «Restaurar» solo en las versiones con texto distinto',
+    g1.btns.every(Boolean) && g1.sinCaja.every(Boolean) && g1.open && g1.n === 2 && /Gerardo/.test(g1.first) && /Gera/.test(g1.first) && /PENROSE FID 30 ML SEROSO/.test(g1.first) && /48 → 0 letras/.test(g1.first) && /\(vacía\)/.test(g1.cur) && g1.sel === 'manejo' && g1.restoreBtns === 2, JSON.stringify(g1));
 
   // ── G2: restaurar pone el texto en la caja, lo sube como campo sucio y queda en ↩ Regresar ──
   const from2 = calls.length;
@@ -91,8 +93,8 @@ const HIST_OLD = {
     return { nd: getNote(k).manejo, ta: ta ? ta.value : null, cur, undo, confirms: window.__confirms.length };
   });
   const post2 = calls.slice(from2).find(c => (c.m === 'POST' || c.m === 'PATCH') && c.url.startsWith('/rest/v1/notes') && c.body && typeof c.body.manejo === 'string');
-  check('G2 «Restaurar esta versión»: la caja Misceláneo vuelve a tener el texto (modelo, textarea y modal); sube a la nube; queda un paso en ↩ Regresar',
-    g2.nd === 'PENROSE FID 30 ML SEROSO\nSONDA FOLEY 800 ML/24 H' && g2.ta === g2.nd && /PENROSE FID 30 ML SEROSO/.test(g2.cur) && !!post2 && post2.body.manejo === g2.nd && g2.undo >= 1 && g2.confirms >= 1, JSON.stringify({ g2, post2: post2 && post2.body.manejo }));
+  check('G2 «Restaurar esta versión»: Otros (manejo) vuelve a tener el texto en el modelo y en el modal (sin caja en la tarjeta); sube a la nube; queda un paso en ↩ Regresar',
+    g2.nd === 'PENROSE FID 30 ML SEROSO\nSONDA FOLEY 800 ML/24 H' && g2.ta === null && /PENROSE FID 30 ML SEROSO/.test(g2.cur) && !!post2 && post2.body.manejo === g2.nd && g2.undo >= 1 && g2.confirms >= 1, JSON.stringify({ g2, post2: post2 && post2.body.manejo }));
 
   // ── G3: cambiar de caja en el selector consulta esa caja (sub-llave del checklist y Entrega); error de red se muestra ──
   const g3 = await page.evaluate(async () => {
@@ -145,35 +147,48 @@ const HIST_OLD = {
     g3c.txt === '— Recibido 18/10 07:30 DG —\nVIGILAR "SANGRADO"' && g3c.recibo === '' && g3c.entrega.indexOf(g3c.txt) === 0 && g3c.cut && /recortada a 6000/.test(g3c.cutTxt) && v3Calls >= 5 && v2Calls === 2 && v1Calls === 2
     && g3d.cut && g3d.aviso && g3d.cultivos === 'HEMOCULTIVO X2 EN PROCESO', JSON.stringify({ g3c: Object.assign({}, g3c, { cutTxt: g3c.cutTxt.slice(0, 40) }), g3d, v3Calls, v2Calls, v1Calls }));
 
-  // ── G4: 🕓 Cronología (19 oct 2026): una sola caja con «➕ Ahora»; lo que quedaba en «Recibido» pasa UNA vez delante de lo de Entrega;
-  //        no hay caja Recibido; Otros es la caja de lo que no cabe en ninguna ──
+  // ── G4: 🕓 Cronología (19 oct 2026) → dic 2026: las cajas «🕓 Cronología de guardias» y «🗂️ Otros» salieron de la tarjeta
+  //        (sin encabezado, sin «➕ Ahora», sin anclas ni botones en la barra de saltos), pero el DATO se conserva: lo que quedaba
+  //        en «Recibido» sigue pasando UNA vez delante de lo de Entrega (nd.entrega) y se sube; cronoInsertNow sigue funcionando ──
   const from4 = calls.length;
   const g4 = await page.evaluate(async () => {
     document.getElementById('hist-modal').style.display = 'none';
     const k = pid(patients[0]); const ek = k.replace(/[^a-zA-Z0-9]/g, '_'); const card = () => document.getElementById('card-' + k);
     const nd1 = getNote(k); nd1.entrega = 'VIGILAR DRENAJE 3\nK 2.9 EN REPOSICIÓN'; nd1.checklist.recibo = '— Recibido 18/10 07:30 DG —\nLO QUE DEJÓ LA GUARDIA ANTERIOR'; noteData[k] = nd1; renderView();
     await new Promise(r => setTimeout(r, 200));
-    const title = card().querySelector('.fc-guardia-title');
     const nd2 = getNote(k); const entrega2 = String(nd2.entrega), recibo2 = String(nd2.checklist.recibo || '');   // copias: la nota es el objeto vivo
-    const reciboTa = card().querySelector('textarea[data-ckfield="recibo"]'), entregaTa = card().querySelector('textarea[data-field="entrega"]');
-    const label = (card().querySelector('#sec-entrega-' + ek + ' .field-label') || {}).textContent || '';
+    const c = card();
+    const ausentes = {
+      title: !!c.querySelector('.fc-guardia-title'), crono: !!c.querySelector('.fc-crono'), ahoraBtn: !!c.querySelector('[data-testid="crono-ahora"]'),
+      secEntrega: !!document.getElementById('sec-entrega-' + ek), secManejo: !!document.getElementById('sec-manejo-' + ek),
+      entregaTa: !!c.querySelector('textarea[data-field="entrega"]'), manejoTa: !!c.querySelector('textarea[data-field="manejo"]'),
+      reciboTa: !!c.querySelector('textarea[data-ckfield="recibo"]'), gdRecibir: !!c.querySelector('[data-testid="gd-recibir"]'),
+      inkEntrega: !!c.querySelector('[data-testid="field-ink-entrega"]'),
+    };
+    const textoCard = c.textContent.replace(/\s+/g, ' ');
+    const labels = { cronoTxt: /Cronología de guardias/.test(textoCard), otrosTxt: /lo que no cabe en otra caja/.test(textoCard) };
+    // barra de saltos del tablero: 12 botones, ninguno a «Otros» ni a «Cronología»
+    let jump = null;
+    if (typeof _fcJumpBar === 'function') {
+      const div = document.createElement('div'); div.innerHTML = _fcJumpBar(patients[0], getNote(k), k);
+      const bs = Array.from(div.querySelectorAll('button'));
+      jump = { n: bs.length, secs: bs.map(b => b.dataset.sec), txt: bs.map(b => b.textContent.trim()).join('|') };
+    }
     renderView(); await new Promise(r => setTimeout(r, 100)); const entrega3 = String(getNote(k).entrega);   // repintar no duplica
-    card().querySelector('[data-testid="crono-ahora"]').click(); await new Promise(r => setTimeout(r, 150));
-    const ta2 = card().querySelector('textarea[data-field="entrega"]');
-    const otros = (card().querySelector('#sec-manejo-' + ek + ' .field-label') || {}).textContent || '';
-    const focused = document.activeElement === ta2; const ahora = String(getNote(k).entrega);
+    cronoInsertNow(k); await new Promise(r => setTimeout(r, 150));   // la función sigue: sin caja, escribe directo en nd.entrega
+    const ahora = String(getNote(k).entrega);
     await new Promise(r => setTimeout(r, 1600));   // que salga el autoguardado de la migración
-    return { title: title ? title.textContent.replace(/\s+/g, ' ').trim() : null, inGrid: !!(title && title.parentElement.classList.contains('fc-crono')), entrega: entrega2, recibo: recibo2, ahora, focused, reciboTa: !!reciboTa, entregaTa: entregaTa ? entregaTa.value : null, label: label.replace(/\s+/g, ' ').trim(), entrega3,
-      otros: otros.replace(/\s+/g, ' ').trim(), gdRecibir: !!card().querySelector('[data-testid="gd-recibir"]') };
+    return { entrega: entrega2, recibo: recibo2, ausentes, labels, jump, entrega3, ahora };
   });
   // la cronología (entrega) viaja en checklist.__pl_note_meta.entrega; el recibo vacío, en checklist.recibo
   const post4 = calls.slice(from4).filter(c => (c.m === 'POST' || c.m === 'PATCH') && c.url.startsWith('/rest/v1/notes') && c.body && c.body.checklist).map(c => ({ entrega: ((c.body.checklist.__pl_note_meta || {}).entrega), checklist: c.body.checklist }));
   const MERGED4 = '— Recibido 18/10 07:30 DG —\nLO QUE DEJÓ LA GUARDIA ANTERIOR\n\nVIGILAR DRENAJE 3\nK 2.9 EN REPOSICIÓN';
-  check('G4 🕓 Cronología: encabezado único con «➕ Ahora» (sin «Recibir guardia»); lo de «Recibido» pasa una sola vez al principio de la cronología y la caja Recibido desaparece (se sube con entrega y recibo vacío); repintar no duplica; «➕ Ahora» agrega «Gerardo dd.mm.aa hh:mm - » ARRIBA y deja el cursor ahí; etiquetas «Cronología de guardias» y «Otros»',
-    g4.title && /🕓 Cronología/.test(g4.title) && /Ahora/.test(g4.title) && !g4.gdRecibir && g4.inGrid
-    && g4.entrega === MERGED4 && g4.recibo === '' && !g4.reciboTa && g4.entregaTa === MERGED4 && /Cronología de guardias/.test(g4.label) && g4.entrega3 === MERGED4
-    && new RegExp('^Gerardo \\d{2}\\.\\d{2}\\.\\d{2} \\d{2}:\\d{2} - \\n' + MERGED4.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '$').test(g4.ahora) && g4.focused && /Otros/.test(g4.otros)
-    && post4.some(b => typeof b.entrega === 'string' && b.entrega.indexOf(MERGED4) >= 0 && b.checklist && b.checklist.recibo === ''), JSON.stringify({ g4, posts: post4.length }));   // el envío agrupa la migración con el «➕ Ahora» (va dentro del mismo debounce)
+  check('G4 🕓 Cronología y 🗂️ Otros fuera de la tarjeta: sin encabezado, «➕ Ahora», anclas #sec-entrega/#sec-manejo, cajas ni etiquetas; la barra de saltos tiene 12 botones sin «Otros» ni «Cronología»; el dato se conserva: lo de «Recibido» pasa una sola vez al principio de nd.entrega y se sube con entrega y recibo vacío; repintar no duplica; cronoInsertNow agrega «Gerardo dd.mm.aa hh:mm - » ARRIBA de nd.entrega',
+    Object.values(g4.ausentes).every(v => !v) && !g4.labels.cronoTxt && !g4.labels.otrosTxt
+    && !!g4.jump && g4.jump.n === 12 && !g4.jump.secs.includes('entrega') && !g4.jump.secs.includes('manejo') && !/Otros|Cronolog/.test(g4.jump.txt)
+    && g4.entrega === MERGED4 && g4.recibo === '' && g4.entrega3 === MERGED4
+    && new RegExp('^Gerardo \\d{2}\\.\\d{2}\\.\\d{2} \\d{2}:\\d{2} - \\n' + MERGED4.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '$').test(g4.ahora)
+    && post4.some(b => typeof b.entrega === 'string' && b.entrega.indexOf(MERGED4) >= 0 && b.checklist && b.checklist.recibo === ''), JSON.stringify({ g4, posts: post4.length }));
 
   // ── G4b: 🕓 lo nuevo ARRIBA (7 nov 2026, «que aparezca luego luego arriba, no hasta abajo»): ➕ Ahora pone el renglón al
   // principio con el cursor ahí y la caja en su parte de arriba; un doble toque no duplica; el lienzo ✍️ «Agregar arriba»
@@ -183,13 +198,12 @@ const HIST_OLD = {
     const nd = getNote(k); const antes = { entrega: nd.entrega, pendientes: nd.pendientes };   // se restauran al final (G6 usa Pendientes)
     const relleno = Array.from({ length: 40 }, (_, i) => '04/11 07:' + String(i).padStart(2, '0') + ' AB: RENGLON ' + i).join('\n');
     nd.entrega = relleno + '\n05/11 08:00 AB: VIEJO 1\n06/11 09:00 AB: VIEJO 2'; nd.pendientes = 'PEND 1'; noteData[k] = nd; _rerenderCard(k);
-    { const t0 = card().querySelector('textarea[data-field="entrega"]'); t0.style.height = '120px'; t0.scrollTop = t0.scrollHeight; }   // caja larga, vista hasta abajo
-    const bajado = card().querySelector('textarea[data-field="entrega"]').scrollTop;
-    card().querySelector('[data-testid="crono-ahora"]').click(); await new Promise(r => setTimeout(r, 120));
-    const ta = card().querySelector('textarea[data-field="entrega"]');
-    const r = { v1: ta.value, caret: ta.selectionStart, stampLen: (ta.value.split('\n')[0] || '').length, top: ta.scrollTop, bajado, focused: document.activeElement === ta };
-    card().querySelector('[data-testid="crono-ahora"]').click(); await new Promise(r2 => setTimeout(r2, 120));
-    r.v2 = card().querySelector('textarea[data-field="entrega"]').value;
+    // dic 2026: sin caja ni botón «➕ Ahora» en la tarjeta; cronoInsertNow sigue y escribe directo en el dato (nd.entrega)
+    const sinCaja = !card().querySelector('textarea[data-field="entrega"]') && !card().querySelector('[data-testid="crono-ahora"]');
+    cronoInsertNow(k); await new Promise(r => setTimeout(r, 120));
+    const r = { v1: String(getNote(k).entrega), sinCaja };
+    cronoInsertNow(k); await new Promise(r2 => setTimeout(r2, 120));
+    r.v2 = String(getNote(k).entrega);
     // lienzo ✍️ en modo campo: Cronología → arriba; Pendientes → al final
     const viaLienzo = async (field, texto) => {
       openInkpadForField(k, field, field); _inkTranscription = { texto: texto }; _renderInkpadFieldSingle({ texto: texto }, field);
@@ -204,8 +218,8 @@ const HIST_OLD = {
     return r;
   });
   const g4bStamp = /^Gerardo \d{2}\.\d{2}\.\d{2} \d{2}:\d{2} - $/;
-  check('G4b 🕓 lo nuevo arriba: ➕ Ahora pone el renglón al principio, con el cursor en él y la caja arriba; doble toque no duplica; ✍️ «Agregar arriba» en la Cronología y «Agregar al final» en las demás',
-    g4bStamp.test(g4b.v1.split('\n')[0] + ' '.slice(1)) && /\n05\/11 08:00 AB: VIEJO 1\n06\/11 09:00 AB: VIEJO 2$/.test(g4b.v1) && g4b.caret === g4b.stampLen && g4b.bajado > 50 && g4b.top === 0 && g4b.focused
+  check('G4b 🕓 lo nuevo arriba (dato, sin caja en la tarjeta): cronoInsertNow pone el renglón al principio de nd.entrega y conserva lo anterior; llamarlo dos veces no duplica; ✍️ «Agregar arriba» en la Cronología y «Agregar al final» en las demás',
+    g4b.sinCaja && g4bStamp.test(g4b.v1.split('\n')[0]) && /^Gerardo [^\n]*\n04\/11 07:00 AB: RENGLON 0\n/.test(g4b.v1) && /\n05\/11 08:00 AB: VIEJO 1\n06\/11 09:00 AB: VIEJO 2$/.test(g4b.v1)
     && g4b.v2 === g4b.v1 && g4b.lblEntrega === 'Agregar arriba' && /^Gerardo \d{2}\.\d{2}\.\d{2} \d{2}:\d{2} - DEL LIENZO\nGerardo \d{2}\.\d{2}\.\d{2} \d{2}:\d{2} - ?\n04\/11 07:00 AB: RENGLON 0\n/.test(g4b.vInk)
     && g4b.lblPend === 'Agregar al final' && /^PEND 1\nGerardo \d{2}\.\d{2}\.\d{2} \d{2}:\d{2} - PEND 2$/.test(g4b.pend), JSON.stringify(g4b));
 
@@ -237,7 +251,7 @@ const HIST_OLD = {
   // ── G6: ninguna caja acepta arrastres de texto ni deja sacar texto arrastrando (el incidente: bloques movidos entre cajas) ──
   const g6 = await page.evaluate(() => {
     const k = pid(patients[0]); const card = document.getElementById('card-' + k);
-    const src = card.querySelector('textarea[data-field="manejo"]'), dst = card.querySelector('textarea[data-field="pendientes"]');
+    const src = card.querySelector('textarea[data-ckfield="interconsultas"]'), dst = card.querySelector('textarea[data-field="pendientes"]');
     const mk = (type, el) => { const dt = new DataTransfer(); try { dt.setData('text/plain', 'BLOQUE'); } catch (_) {} const ev = new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: dt }); el.dispatchEvent(ev); return ev.defaultPrevented; };
     const ds = mk('dragstart', src), dov = mk('dragover', dst), drop = mk('drop', dst);
     const inp = document.createElement('input'); document.body.appendChild(inp); const dropInput = mk('drop', inp); inp.remove();
@@ -283,7 +297,7 @@ const HIST_OLD = {
   //        llega después NO avisa; dos ráfagas seguidas sin texto → aviso «Garabatear»; pointercancel y toques cortos no cuentan ──
   const g8 = await page.evaluate(async () => {
     const k = pid(patients[0]); const card = document.getElementById('card-' + k);
-    const ta = card.querySelector('textarea[data-field="manejo"]'); const r = ta.getBoundingClientRect();
+    const ta = card.querySelector('textarea[data-field="pendientes"]'); const r = ta.getBoundingClientRect();
     const S = window.__plScribbleWatch; S.strikes = 0; S.shownTs = 0; S.strikeTs = 0; S.wait = 600;   // espera corta para la prueba
     let nextId = 30;
     const stroke = (el, dx, endType) => { const id = nextId++; const ev = (t, x) => el.dispatchEvent(new PointerEvent(t, { bubbles: true, cancelable: true, pointerId: id, pointerType: 'pen', isPrimary: true, clientX: r.left + x, clientY: r.top + 12, pressure: 0.5 })); ev('pointerdown', 10); ev('pointermove', 10 + dx / 2); ev('pointermove', 10 + dx); ev(endType || 'pointerup', 10 + dx); };
@@ -342,7 +356,7 @@ const HIST_OLD = {
     delete noteData['zz']; delete _undoLoad()['zz']; _undoSave();
     redoLast(k); await wait(1500);                                             // dejar Pendientes en PLAN A y que salgan los envíos pendientes
     // guarda de arrastre: beforeinput de arrastre cancelado, teclear no; contenteditable: selección no se arrastra, ítem sí; drop sin itemId no
-    const ta = document.querySelector('#card-' + CSS.escape(k) + ' textarea[data-field="manejo"]');
+    const ta = document.querySelector('#card-' + CSS.escape(k) + ' textarea[data-field="pendientes"]');   // Otros ya no tiene caja en la tarjeta
     const bi = (type) => { const ev = new InputEvent('beforeinput', { bubbles: true, cancelable: true, inputType: type, data: 'X' }); ta.dispatchEvent(ev); return ev.defaultPrevented; };
     const d = { byDrag: bi('deleteByDrag'), fromDrop: bi('insertFromDrop'), typing: bi('insertText'), paste: bi('insertFromPaste') };
     const ce = document.createElement('div'); ce.contentEditable = 'true'; ce.textContent = 'ITEM DEL TABLERO'; document.body.appendChild(ce);
@@ -364,7 +378,7 @@ const HIST_OLD = {
   //         el dedo no la agranda; fuera del iPad nunca; una caja grande (textarea) no cambia ──
   const g10 = await page.evaluate(async () => {
     const k = pid(patients[0]); const ek = k.replace(/[^a-zA-Z0-9]/g, '_'); const wait = (ms) => new Promise(r => setTimeout(r, ms));
-    const fc = document.querySelector('#ck-row-' + ek + ' input[data-field="pm_fc"]'); const ta = document.querySelector('#card-' + CSS.escape(k) + ' textarea[data-field="manejo"]');
+    const fc = document.querySelector('#ck-row-' + ek + ' input[data-field="pm_fc"]'); const ta = document.querySelector('#card-' + CSS.escape(k) + ' textarea[data-field="pendientes"]');
     const w0 = fc.getBoundingClientRect().width;
     const pd = (el, type) => { const r = el.getBoundingClientRect(); el.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true, pointerId: 41, pointerType: type, isPrimary: true, clientX: r.left + 5, clientY: r.top + 5, pressure: 0.5 })); };
     window.__pl_force_ipad = false; pd(fc, 'pen'); const noIpad = !fc.classList.contains('pen-band');
@@ -386,16 +400,23 @@ const HIST_OLD = {
   //    escrito a medias lleva el sello de autor RENOVADO (by.entrega.t). Sin él, pl_entrega_protegida lo toma como copia
   //    vieja y conserva cada versión a medias del renglón. ──
   const n0 = calls.length, t0 = Date.now();
-  await page.evaluate(() => { const ta = document.getElementById('card-' + pid(patients[0])).querySelector('textarea[data-field="entrega"]'); ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); });
-  await page.keyboard.type('\nRENGLON NUEVO', { delay: 30 }); await page.waitForTimeout(3500);
+  //    dic 2026: la caja ya no está en la tarjeta (no se puede teclear en ella); se comprueba en el dato: la misma ruta de
+  //    autoguardado al escribir (liveUpdate) con una caja suelta, fuera del DOM, letra por letra.
+  const g11pre = await page.evaluate(() => {
+    const k = pid(patients[0]); const enCard = !!document.getElementById('card-' + k).querySelector('textarea[data-field="entrega"]');
+    const ta = document.createElement('textarea'); ta.dataset.key = k; ta.dataset.field = 'entrega'; ta.value = toSafeString(getNote(k).entrega);
+    window.__g11ta = ta; return { enCard };
+  });
+  const teclea = (txt) => page.evaluate(async (t) => { const ta = window.__g11ta; for (const ch of t) { ta.value += ch; liveUpdate(ta); await new Promise(r => setTimeout(r, 30)); } }, txt);
+  await teclea('\nRENGLON NUEVO'); await page.waitForTimeout(3500);
   const t1 = Date.now();
-  await page.keyboard.type(' COMPLETO', { delay: 30 }); await page.waitForTimeout(3500);
+  await teclea(' COMPLETO'); await page.waitForTimeout(3500);
   const sube = calls.slice(n0).filter(c => c.m === 'POST' && /^\/rest\/v1\/notes/.test(c.url) && c.body).map(c => Array.isArray(c.body) ? c.body[0] : c.body)
     .map(b => { const mt = (b.checklist || {}).__pl_note_meta || {}; return { e: mt.entrega || '', t: Date.parse(((mt.by || {}).entrega || {}).t || '') }; })
     .filter(x => /RENGLON NUEVO/.test(x.e));
   const ultima = sube[sube.length - 1] || {};
-  check('G11 Cronología: cada autoguardado de lo que se va escribiendo lleva el sello de autor renovado (la base reemplaza el renglón y no junta versiones a medias)',
-    sube.length >= 2 && sube.every(x => x.t >= t0 - 1000) && /RENGLON NUEVO COMPLETO/.test(ultima.e) && ultima.t >= t1 - 1000, JSON.stringify(sube.map(x => ({ e: x.e.slice(-30), dt: x.t - t0 }))));
+  check('G11 Cronología (dato, sin caja en la tarjeta): cada autoguardado de lo que se va escribiendo en nd.entrega lleva el sello de autor renovado (la base reemplaza el renglón y no junta versiones a medias)',
+    !g11pre.enCard && sube.length >= 2 && sube.every(x => x.t >= t0 - 1000) && /RENGLON NUEVO COMPLETO/.test(ultima.e) && ultima.t >= t1 - 1000, JSON.stringify(sube.map(x => ({ e: x.e.slice(-30), dt: x.t - t0 }))));
 
   check('final: sin errores de JavaScript en la página', errors.length === 0, JSON.stringify(errors.slice(0, 3)));
   await browser.close();

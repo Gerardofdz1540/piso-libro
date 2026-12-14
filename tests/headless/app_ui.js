@@ -81,15 +81,15 @@ const MOCK = `(() => {
     const k = pid(patients[0]);
     const card = () => document.getElementById('card-' + k);
     const vis = (sel) => { const el = card() && card().querySelector(sel); return !!el && getComputedStyle(el).display !== 'none' && !!el.offsetParent; };
-    const before = { app: vis('textarea[data-field="app"]'), pa: vis('textarea[data-field="pa"]'), manejo: vis('textarea[data-field="manejo"]'), mode: isPaseMode() };
+    const before = { app: vis('textarea[data-field="app"]'), pa: vis('textarea[data-field="pa"]'), noManejo: !card().querySelector('textarea[data-field="manejo"]'), mode: isPaseMode() };
     togglePaseMode();
-    const on = { app: vis('textarea[data-field="app"]'), pa: vis('textarea[data-field="pa"]'), manejo: vis('textarea[data-field="manejo"]'), pend: vis('textarea[data-field="pendientes"]'), mode: isPaseMode(), bodyCls: document.body.classList.contains('pase-mode'), btn: (document.querySelector('#board-nav .bn-mode')||{}).textContent };
+    const on = { app: vis('textarea[data-field="app"]'), pa: vis('textarea[data-field="pa"]'), noManejo: !card().querySelector('textarea[data-field="manejo"]'), pend: vis('textarea[data-field="pendientes"]'), mode: isPaseMode(), bodyCls: document.body.classList.contains('pase-mode'), btn: (document.querySelector('#board-nav .bn-mode')||{}).textContent };
     toggleCardFull(k);
     const shown = { app: vis('textarea[data-field="app"]') };
     togglePaseMode();
     return { before, on, shown, after: isPaseMode() };
   });
-  check('U4 modo Pase: oculta APP/PA y deja Manejo/Pendientes; "Ver" los muestra en esa tarjeta; se persiste', u4.before.app && !u4.before.mode && u4.on.mode && u4.on.bodyCls && !u4.on.app && !u4.on.pa && u4.on.manejo && u4.on.pend && /Pase/.test(u4.on.btn||'') && u4.shown.app && !u4.after, JSON.stringify(u4));
+  check('U4 modo Pase: oculta APP/PA y deja Pendientes (la caja Otros ya no está en ningún modo); "Ver" los muestra en esa tarjeta; se persiste', u4.before.app && u4.before.noManejo && !u4.before.mode && u4.on.mode && u4.on.bodyCls && !u4.on.app && !u4.on.pa && u4.on.noManejo && u4.on.pend && /Pase/.test(u4.on.btn||'') && u4.shown.app && !u4.after, JSON.stringify(u4));
 
   const u5 = await page.evaluate(()=>{
     const k = pid(patients[0]);
@@ -171,7 +171,11 @@ const MOCK = `(() => {
     const closedPase = !histP.open;
     fcJump(k, 'historia');
     const openedByJump = histP.open;
-    const anchors = ['dx','labs','cx','manejo','plan','pase','entrega','ic','sug','ind','img','diag','rec'].every(n => !!document.getElementById('sec-' + n + '-' + ek));   // 'recibo' ya no existe: 🕓 Cronología (19 oct 2026)
+    const anchors = ['dx','labs','cx','plan','pase','ic','sug','ind','img','diag','rec'].every(n => !!document.getElementById('sec-' + n + '-' + ek));   // 'recibo' ya no existe: 🕓 Cronología (19 oct 2026)
+    // dic 2026: se quitaron de la tarjeta 🗂️ Otros (manejo) y 🕓 Cronología (entrega): sin ancla ni botón de salto
+    const noOldAnchors = ['manejo','entrega','recibo'].every(n => !document.getElementById('sec-' + n + '-' + ek));
+    const jumpLabels = Array.from(document.querySelectorAll('#board-nav .bn-jump button')).map(b => b.textContent);
+    const noOldJumps = !jumpLabels.some(t => /Otros|Cronolog/.test(t));
     togglePaseMode(); // → completo
     const histF = document.getElementById('sec-historia-' + ek);
     const stillClosedFull = !histF.open;
@@ -179,10 +183,10 @@ const MOCK = `(() => {
     const hdrMin = document.body.classList.contains('hdr-min');
     window.scrollTo(0, 0); await new Promise(r=>setTimeout(r,120));
     const hdrBack = !document.body.classList.contains('hdr-min');
-    return { jump, split, dateCols, atbChip, wasOpenFull, closedNow, stored, closedPase, openedByJump, anchors, stillClosedFull, hdrMin, hdrBack };
+    return { jump, split, dateCols, atbChip, wasOpenFull, closedNow, stored, closedPase, openedByJump, anchors, noOldAnchors, noOldJumps, jumpLabels, stillClosedFull, hdrMin, hdrBack };
   });
-  check('U8 ficha compacta: barra de 14 saltos; labs en 2 tablas lado a lado; chip ATB en la fila de dieta; sección plegada se recuerda por modo; fcJump abre; cabecera se encoge al bajar',
-    u8.jump === 14 && u8.split === 2 && u8.dateCols === 1 && u8.atbChip && u8.wasOpenFull && u8.closedNow && u8.stored['historia@f'] === false && u8.closedPase && u8.openedByJump && u8.anchors && u8.stillClosedFull && u8.hdrMin && u8.hdrBack, JSON.stringify(u8));
+  check('U8 ficha compacta: barra de 12 saltos (sin Otros ni Cronología, sin sus anclas); labs en 2 tablas lado a lado; chip ATB en la fila de dieta; sección plegada se recuerda por modo; fcJump abre; cabecera se encoge al bajar',
+    u8.jump === 12 && u8.noOldAnchors && u8.noOldJumps && u8.split === 2 && u8.dateCols === 1 && u8.atbChip && u8.wasOpenFull && u8.closedNow && u8.stored['historia@f'] === false && u8.closedPase && u8.openedByJump && u8.anchors && u8.stillClosedFull && u8.hdrMin && u8.hdrBack, JSON.stringify(u8));
 
   // ── Panel lateral de alertas (oct 2026): nada arriba del tablero, botón 🔔 con contadores, salto a la tarjeta ──
   const u9 = await page.evaluate(async()=>{
@@ -266,7 +270,9 @@ const MOCK = `(() => {
     const noOldBoxes = !card().querySelector('textarea[data-field="qx"]') && !card().querySelector('textarea[data-field="sangrado"]') && !card().querySelector('textarea[data-field="balance"]');
     const drenNote = !!card().querySelector('.dv-note[data-field="drenajes"]');
     const histTitle = (document.getElementById('sec-historia-' + k.replace(/[^a-zA-Z0-9]/g, '_')).querySelector('summary') || {}).textContent || '';
-    const colored = !!card().querySelector('.fc-blk-cx') && !!card().querySelector('.fc-crono .fc-blk-entrega') && !card().querySelector('.fc-blk-recibo') && !!card().querySelector('.fc-blk-dx');   // 🕓 Cronología: ya no hay caja Recibido
+    const colored = !!card().querySelector('.fc-blk-cx') && !!card().querySelector('.fc-blk-plan') && !card().querySelector('.fc-blk-recibo') && !!card().querySelector('.fc-blk-dx');   // 🕓 Cronología: ya no hay caja Recibido
+    // dic 2026: tampoco hay caja 🕓 Cronología ni 🗂️ Otros en la tarjeta (los datos siguen en nd.entrega / nd.manejo)
+    const noCrono = !card().querySelector('.fc-crono') && !card().querySelector('.fc-blk-entrega') && !card().querySelector('.fc-blk-manejo') && !card().querySelector('[data-testid="crono-ahora"]') && !card().querySelector('textarea[data-field="manejo"]');
     window.confirm = () => true;
     removeCirugia(k, id1);
     const afterRemove = getNote(k).checklist.cirugias.length;
@@ -274,20 +280,20 @@ const MOCK = `(() => {
     const nd1 = getNote(k); nd1.entrega = 'Pendiente TAC control\nK 2.9 en reposición'; nd1.checklist.recibo = '— Recibido 18/10 07:30 DG —\nVIGILAR SANGRADO'; noteData[k] = nd1; renderView();
     const nd2 = getNote(k);
     const reciboTa = card().querySelector('textarea[data-ckfield="recibo"]');
-    const entregaTa = card().querySelector('textarea[data-field="entrega"]');
+    const entregaTa = card().querySelector('textarea[data-field="entrega"]');   // ya no existe: el dato vive sólo en el modelo
     const dirty2 = Array.from(_dirtyUnion(k));
     renderView();   // segundo repintado: no duplica
     const nd3 = getNote(k);
-    return { migr, legPop, emptyStays, rows, po, dates, pase, txt, qxFechaSigue, dirty, noOldBoxes, drenNote, histTitle, colored, afterRemove,
+    return { migr, legPop, emptyStays, rows, po, dates, pase, txt, qxFechaSigue, dirty, noOldBoxes, drenNote, histTitle, colored, noCrono, afterRemove,
       recibo: nd2.checklist.recibo, entrega: nd2.entrega, reciboTa, entregaTa: entregaTa ? entregaTa.value : null, dirty2, entrega3: nd3.entrega, recibo3: nd3.checklist.recibo };
   });
-  check('U11 cirugías con fechas: migra el texto Qx (líneas con fecha + hallazgos + sangrado + fecha POP) una sola vez; lista con PO dN, más reciente primero, línea de pase, texto resumen, POP sigue a la última; sin cajas Qx/Sangrado/Balance (nota de drenajes sigue); bloques con color; 🕓 Cronología: lo de «Recibido» pasa una sola vez delante de lo de Entrega y la caja Recibido desaparece',
+  check('U11 cirugías con fechas: migra el texto Qx (líneas con fecha + hallazgos + sangrado + fecha POP) una sola vez; lista con PO dN, más reciente primero, línea de pase, texto resumen, POP sigue a la última; sin cajas Qx/Sangrado/Balance (nota de drenajes sigue); bloques con color; sin cajas Cronología/Otros en la tarjeta; lo de «Recibido» pasa una sola vez delante de lo de Entrega en el dato (se sube) y la caja Recibido desaparece',
     u11.migr.length === 2 && u11.migr[0] === '2026-10-10|LAPE + drenaje de colección|hallazgos: colección interasa 300 mL|' && u11.migr[1] === '2026-10-12|Reintervención||400'
     && u11.legPop.length === 1 && u11.legPop[0] === '2026-10-11|Apendicectomía' && u11.emptyStays === 0
     && u11.rows === 2 && u11.po[0] === 'PO d1' && u11.po[1] === 'PO d5' && u11.dates[0] > u11.dates[1]
     && /POP d1 · Reintervención \+ lavado/.test(u11.pase) && /^Reintervención \+ lavado \(.+, PO d1\) \| LAPE \+ drenaje de colección \(.+, PO d5\) sangrado 400 mL$/.test(u11.txt)
-    && u11.qxFechaSigue && u11.dirty.includes('ck_cirugias') && u11.noOldBoxes && u11.drenNote && /APP \/ PA/.test(u11.histTitle) && !/Qx/.test(u11.histTitle) && u11.colored && u11.afterRemove === 1
-    && u11.entrega === '— Recibido 18/10 07:30 DG —\nVIGILAR SANGRADO\n\nPendiente TAC control\nK 2.9 en reposición' && u11.recibo === '' && u11.reciboTa === null && u11.entregaTa === u11.entrega && u11.dirty2.includes('entrega') && u11.dirty2.includes('ck_recibo') && u11.entrega3 === u11.entrega && u11.recibo3 === '', JSON.stringify(u11));
+    && u11.qxFechaSigue && u11.dirty.includes('ck_cirugias') && u11.noOldBoxes && u11.drenNote && /APP \/ PA/.test(u11.histTitle) && !/Qx/.test(u11.histTitle) && u11.colored && u11.noCrono && u11.afterRemove === 1
+    && u11.entrega === '— Recibido 18/10 07:30 DG —\nVIGILAR SANGRADO\n\nPendiente TAC control\nK 2.9 en reposición' && u11.recibo === '' && u11.reciboTa === null && u11.entregaTa === null && u11.dirty2.includes('entrega') && u11.dirty2.includes('ck_recibo') && u11.entrega3 === u11.entrega && u11.recibo3 === '', JSON.stringify(u11));
 
   check('final: sin errores no capturados', errors.length===0, errors.join(' | '));
   console.log('RESULT APP-UI: '+pass+' passed, '+fail+' failed');
