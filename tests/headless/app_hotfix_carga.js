@@ -2,10 +2,11 @@
 // Cama 159: tras limpiar en la base renglones repetidos de la «Cronología de guardias», la Mac los veía limpios y el
 // iPad seguía mostrando los repetidos aunque se cerrara y abriera: al cargar ganaba la copia LOCAL de la Guardia
 // (migrateNote solo tomaba la del meta remoto si la local estaba vacía). Con recargas reales sobre un Supabase simulado:
-//   C1  copia local con 3 renglones repetidos y la base con 1 → modelo, meta, caja y copia local muestran 1
+//   C1  copia local con 3 renglones repetidos y la base con 1 → modelo, meta y copia local muestran 1 (dic 2026: la caja
+//       «🕓 Cronología de guardias» salió de la tarjeta; cada caso revisa que no esté y lo de la Guardia en los datos)
 //   C1b la copia local traía un renglón que la base no tiene (sin cola ni edición) → gana la base
 //   C2  ítem en la cola con 'entrega' en dirty → gana lo de la cola (en pantalla) y C2b al subir lo lleva el POST
-//   C3  'entrega' sucia mientras se escribe → una carga no la pisa (y al soltar la caja sube)
+//   C3  'entrega' sucia mientras se escribe → una carga no la pisa (y al soltar sube)
 //   C3b la Guardia se guardó y SUBIÓ aquí mientras la carga estaba en camino → la foto vieja no la regresa (_keepRecentLocal)
 //   C4  fila remota sin __pl_note_meta → se conserva la Guardia local
 //   C5  diagrama: remoto vacío y local con trazo → se conserva el trazo; remoto con trazo distinto → gana el remoto
@@ -108,6 +109,19 @@ const mockScript = (opts) => `(() => {
       }
       return of.apply(this, arguments);
     }; })();` : ''}
+  // dic 2026: la caja «🕓 Cronología de guardias» (y «🗂️ Otros») salió de la tarjeta; nd.entrega sigue (modelo, meta, copia
+  // local, subida). __sinCajaGuardia: la tarjeta está pintada y no trae la caja, su ancla ni «➕ Ahora». __escribirGuardia:
+  // lo que hacía la caja al teclear un renglón al final y soltarla (oninput → liveUpdate, onchange → updateField).
+  window.__sinCajaGuardia = function (k) {
+    const card = document.getElementById('card-' + k);
+    return !!card && !card.querySelector('textarea[data-field="entrega"], textarea[data-field="manejo"], [data-testid="crono-ahora"], .fc-crono')
+      && !document.getElementById('sec-entrega-' + k) && !document.getElementById('sec-manejo-' + k);
+  };
+  window.__escribirGuardia = function (k, linea) {
+    const antes = String(((noteData[k] || getNote(k)) || {}).entrega || ''), nv = antes + '\\n' + linea;
+    liveUpdate({ dataset: { key: k, field: 'entrega' }, value: nv });
+    updateField(k, 'entrega', nv, antes);
+  };
   const KEY='__mock_session'; const listeners=[];
   sessionStorage.setItem(KEY, JSON.stringify({ access_token:'mock-token-123', refresh_token:'r', user:{ email:'t@t.t' } }));
   localStorage.setItem('pl_user_name', 'Tester Guardia');
@@ -329,7 +343,8 @@ function mockSupabase(ctx, store, ctl, calls) {
   // copia local ya se reescribió. Este hotfix NO adelanta el repintado: la tarjeta temprana (copia local) se repinta al
   // final del arranque, después de subir la cola (aquí con 3 ítems que fallan y reintentan: varios segundos).
   await page.waitForFunction(() => noteData['su-g7'] && noteData['su-g7'].checklist && noteData['su-g7'].checklist.npo === true, null, { timeout: 15000 }).catch(() => {});
-  await page.waitForFunction((L1) => { const ta = document.querySelector('#card-su-g1 textarea[data-field="entrega"]'); return ta && ta.value === L1; }, L1, { timeout: 30000 }).catch(() => {});
+  // La caja de la Guardia («🕓 Cronología de guardias») ya no está en la tarjeta (dic 2026): se espera al modelo y a la copia local.
+  await page.waitForFunction((L1) => { try { return noteData['su-g1'] && noteData['su-g1'].entrega === L1 && JSON.parse(localStorage.getItem('note-su-g1') || '{}').entrega === L1 && !!document.getElementById('card-su-g1'); } catch (_) { return false; } }, L1, { timeout: 30000 }).catch(() => {});
   await page.waitForTimeout(500);
   // Sin la subida periódica de la cola (cada 30 s): cada caso sube la cola cuando le toca (__flushLimpio); si no, a veces se
   // colaba entre armar la cola y la carga de un caso (C15: la carga ya no veía el ítem y mostraba la foto).
@@ -339,29 +354,29 @@ function mockSupabase(ctx, store, ctl, calls) {
     const entrega = nd.entrega, metaEntrega = meta ? (meta.entrega === undefined ? null : meta.entrega) : 'sin meta';   // antes de getNote (migrateNote rellena)
     const shown = getNote(k);   // lo que pinta la tarjeta (migrateNote sobre la nota viva)
     if (window.__focusPid !== k) { window.__focusPid = k; renderView(); }
-    const ta = document.querySelector('#card-' + CSS.escape(k) + ' textarea[data-field="entrega"]');
+    const sinCaja = __sinCajaGuardia(k);   // la tarjeta se pinta y ya no trae la caja de la Guardia ni su ancla
     let ls = {}; try { ls = JSON.parse(localStorage.getItem('note-' + k) || '{}'); } catch (_) {}
     const q = outboxLoad().filter(i => i.type === 'note' && i.key === k);
-    return { entrega, metaEntrega, shown: shown.entrega, ta: ta ? ta.value : null,
+    return { entrega, metaEntrega, shown: shown.entrega, sinCaja,
       lsEntrega: ls.entrega, npo: cl.npo, by: meta && meta.by ? Object.keys(meta.by) : [], ant: nd.body_diagram_ant, post: nd.body_diagram_post, lsAnt: ls.body_diagram_ant, lsPost: ls.body_diagram_post,
       q: q.length, qDirty: q[0] && q[0].dirty };
   }, k);
 
   const c1 = await view('su-g1');
-  check('C1 copia local con 3 renglones repetidos y la base con 1: al recargar, modelo, meta, caja y copia local muestran 1 (la Guardia de la base gana)',
-    c1.entrega === L1 && c1.metaEntrega === L1 && c1.shown === L1 && c1.ta === L1 && c1.lsEntrega === L1, JSON.stringify(c1));
+  check('C1 copia local con 3 renglones repetidos y la base con 1: al recargar, modelo, meta y copia local muestran 1 (la Guardia de la base gana) (la caja de la Guardia ya no está en la tarjeta)',
+    c1.entrega === L1 && c1.metaEntrega === L1 && c1.shown === L1 && c1.sinCaja && c1.lsEntrega === L1, JSON.stringify(c1));
 
   const c1b = await view('su-g3');
-  check('C1b la copia local traía un renglón que la base no tiene (sin cola ni edición): modelo, caja y copia local muestran la de la base',
-    c1b.entrega === L3 && c1b.shown === L3 && c1b.ta === L3 && c1b.lsEntrega === L3, JSON.stringify(c1b));
+  check('C1b la copia local traía un renglón que la base no tiene (sin cola ni edición): modelo y copia local muestran la de la base (la caja de la Guardia ya no está en la tarjeta)',
+    c1b.entrega === L3 && c1b.shown === L3 && c1b.sinCaja && c1b.lsEntrega === L3, JSON.stringify(c1b));
 
   const c2 = await view('su-g2');
-  check('C2 ítem de la cola con «entrega» en dirty: gana lo de la cola en el modelo, el meta, la caja y la copia local (sigue en la cola)',
-    c2.entrega === Q2 && c2.metaEntrega === Q2 && c2.shown === Q2 && c2.ta === Q2 && c2.lsEntrega === Q2 && c2.q === 1 && Array.isArray(c2.qDirty) && c2.qDirty.join() === 'entrega', JSON.stringify(c2));
+  check('C2 ítem de la cola con «entrega» en dirty: gana lo de la cola en el modelo, el meta y la copia local (sigue en la cola) (la caja de la Guardia ya no está en la tarjeta)',
+    c2.entrega === Q2 && c2.metaEntrega === Q2 && c2.shown === Q2 && c2.sinCaja && c2.lsEntrega === Q2 && c2.q === 1 && Array.isArray(c2.qDirty) && c2.qDirty.join() === 'entrega', JSON.stringify(c2));
 
   const c4 = await view('su-g4');
-  check('C4 fila remota SIN __pl_note_meta: se conserva la Guardia local (como antes)',
-    c4.entrega === G4 && c4.shown === G4 && c4.ta === G4 && c4.lsEntrega === G4, JSON.stringify(c4));
+  check('C4 fila remota SIN __pl_note_meta: se conserva la Guardia local (como antes) (la caja de la Guardia ya no está en la tarjeta)',
+    c4.entrega === G4 && c4.shown === G4 && c4.sinCaja && c4.lsEntrega === G4, JSON.stringify(c4));
 
   const c5 = await view('su-g5');
   check('C5 diagrama: anterior vacío en la base y con trazo aquí → se conserva el trazo; posterior con trazo distinto en la base → gana el de la base (también en la copia local)',
@@ -369,9 +384,9 @@ function mockSupabase(ctx, store, ctl, calls) {
 
   const c6a = await view('su-g6');
   const c6b = await view('su-g7');
-  check('C6 ítem viejo de la cola con dirty ["checklist"]: su casilla sí se aplica (npo) pero NO reinstala su Guardia: queda la de la base (1 renglón) en modelo, meta y caja; con la Guardia vacía en la base, la caja queda vacía aunque la copia local traía un renglón',
-    c6a.npo === true && c6a.entrega === L6 && c6a.metaEntrega === L6 && c6a.shown === L6 && c6a.ta === L6 && c6a.q === 1
-    && c6b.npo === true && c6b.entrega === '' && !c6b.metaEntrega && c6b.shown === '' && c6b.ta === '' && c6b.q === 1,
+  check('C6 ítem viejo de la cola con dirty ["checklist"]: su casilla sí se aplica (npo) pero NO reinstala su Guardia: queda la de la base (1 renglón) en modelo y meta; con la Guardia vacía en la base, el modelo queda vacío aunque la copia local traía un renglón (la caja de la Guardia ya no está en la tarjeta)',
+    c6a.npo === true && c6a.entrega === L6 && c6a.metaEntrega === L6 && c6a.shown === L6 && c6a.sinCaja && c6a.q === 1
+    && c6b.npo === true && c6b.entrega === '' && !c6b.metaEntrega && c6b.shown === '' && c6b.sinCaja && c6b.q === 1,
     JSON.stringify({ c6a, c6b }));
 
   // C2b: al volver a poder subir, el POST de g2 lleva la Guardia de la cola.
@@ -391,22 +406,22 @@ function mockSupabase(ctx, store, ctl, calls) {
   const c3 = await page.evaluate(async (typed) => {
     const k = 'su-g1';
     window.__focusPid = k; renderView();
-    const sel = '#card-' + CSS.escape(k) + ' textarea[data-field="entrega"]';
-    const ta = document.querySelector(sel);
-    ta.focus(); ta.dataset.beforeValue = ta.value; ta.value = typed; ta.dispatchEvent(new Event('input', { bubbles: true }));
+    // Sin caja en la tarjeta: lo que hacía su oninput (liveUpdate) con lo tecleado, sin soltarla todavía.
+    window.__antesC3 = noteData[k].entrega;
+    liveUpdate({ dataset: { key: k, field: 'entrega' }, value: typed });
     const dirty = _dirtyUnion(k).has('entrega');
     const l = await supaLoadAll();
     const remota = l && l.notes[k] ? l.notes[k].entrega : null;
     _applyLoadedNotes(l.notes); renderViewSoft();
-    const ta2 = document.querySelector(sel);
-    return { dirty, loaded: !!l, remota, entrega: noteData[k].entrega, shown: getNote(k).entrega, ta: ta2 ? ta2.value : null, same: ta2 === ta };
+    return { dirty, loaded: !!l, remota, entrega: noteData[k].entrega, shown: getNote(k).entrega, sinCaja: __sinCajaGuardia(k) };
   }, TYPED);
-  await page.evaluate(() => { const ta = document.activeElement; if (ta && ta.blur) { ta.dispatchEvent(new Event('change', { bubbles: true })); ta.blur(); } });
+  // Soltar lo escrito (lo que hacía el onchange de la caja: updateField con el valor de antes del foco).
+  await page.evaluate((typed) => { updateField('su-g1', 'entrega', typed, window.__antesC3); }, TYPED);
   await page.waitForFunction(() => !_pendingPush.has('su-g1') && pendingSyncs === 0, null, { timeout: 10000 }).catch(() => {});
   await page.waitForTimeout(1500);
   const c3base = store.notes.g1.checklist.__pl_note_meta.entrega;
-  check('C3 «entrega» sucia mientras se escribe: una carga desde la base (con otra Guardia, que ya ganaría) no la pisa ni en el modelo ni en la caja, y al soltar la caja se sube lo escrito',
-    c3.dirty && c3.loaded && /OTRO EQUIPO/.test(c3.remota || '') && c3.entrega === TYPED && c3.shown === TYPED && c3.ta === TYPED && c3base === TYPED, JSON.stringify({ c3, c3base }));
+  check('C3 «entrega» sucia mientras se escribe (lo que hacía la caja, ya fuera de la tarjeta): una carga desde la base (con otra Guardia, que ya ganaría) no la pisa ni en el modelo ni en lo que se pinta, y al soltar se sube lo escrito',
+    c3.dirty && c3.loaded && /OTRO EQUIPO/.test(c3.remota || '') && c3.entrega === TYPED && c3.shown === TYPED && c3.sinCaja && c3base === TYPED, JSON.stringify({ c3, c3base }));
 
   // C3b: carga lenta (la foto de la nube se toma al pedirla); mientras viaja, aquí se guarda y SUBE otra Guardia. Al
   // aplicar la carga ya no hay campos sucios: solo _keepRecentLocal sabe que lo de este equipo es más nuevo.
@@ -427,12 +442,11 @@ function mockSupabase(ctx, store, ctl, calls) {
     const remoteOld = l && l.notes[k] ? l.notes[k].entrega : null;
     _applyLoadedNotes(l.notes); renderViewSoft();
     await new Promise(r => setTimeout(r, 300));
-    const ta = document.querySelector('#card-' + CSS.escape(k) + ' textarea[data-field="entrega"]');
-    return { dirtyAtApply, remoteOldDiffers: remoteOld !== nv, entrega: noteData[k].entrega, shown: getNote(k).entrega, ta: ta ? ta.value : null };
+    return { dirtyAtApply, remoteOldDiffers: remoteOld !== nv, entrega: noteData[k].entrega, shown: getNote(k).entrega, sinCaja: __sinCajaGuardia(k) };
   }, NEW3B);
   ctl.slowLoadMs = 0;
-  check('C3b la Guardia se guardó y subió aquí mientras la carga venía en camino (sin campos sucios al aplicar): la foto vieja de la nube no la regresa (modelo y caja)',
-    c3b.dirtyAtApply === 0 && c3b.remoteOldDiffers && c3b.entrega === NEW3B && c3b.shown === NEW3B && c3b.ta === NEW3B, JSON.stringify(c3b));
+  check('C3b la Guardia se guardó y subió aquí mientras la carga venía en camino (sin campos sucios al aplicar): la foto vieja de la nube no la regresa (modelo y lo que se pinta) (la caja de la Guardia ya no está en la tarjeta)',
+    c3b.dirtyAtApply === 0 && c3b.remoteOldDiffers && c3b.entrega === NEW3B && c3b.shown === NEW3B && c3b.sinCaja, JSON.stringify(c3b));
 
   // C10: paciente nuevo por Realtime (INSERT de patients) con una Guardia de este equipo esperando en la cola para su
   // tarjeta: la nota de la nube se baja (su Guardia ganaría) y la cola se repone encima (como en la carga normal).
@@ -447,13 +461,13 @@ function mockSupabase(ctx, store, ctl, calls) {
     handlePatientChange({ eventType: 'INSERT', new: row });
     for (let i = 0; i < 60 && !patients.some(p => p._supa_id === row.id); i++) await new Promise(r => setTimeout(r, 100));
     window.__focusPid = k; renderView();
-    const ta = document.querySelector('#card-' + CSS.escape(k) + ' textarea[data-field="entrega"]');
+    const sinCaja = __sinCajaGuardia(k);
     const nd = noteData[k] || {};
     let ls = {}; try { ls = JSON.parse(localStorage.getItem('note-' + k) || '{}'); } catch (_) {}
-    return { added: patients.some(p => p._supa_id === row.id), entrega: nd.entrega, meta: ((nd.checklist || {}).__pl_note_meta || {}).entrega, ta: ta ? ta.value : null, ls: ls.entrega, q: outboxLoad().filter(i => i.type === 'note' && i.key === k).length };
+    return { added: patients.some(p => p._supa_id === row.id), entrega: nd.entrega, meta: ((nd.checklist || {}).__pl_note_meta || {}).entrega, sinCaja, ls: ls.entrega, q: outboxLoad().filter(i => i.type === 'note' && i.key === k).length };
   }, { Q10, row: p9 });
-  check('C10 paciente que llega por Realtime (INSERT) con una Guardia de este equipo en la cola: modelo, meta, caja y copia local muestran la de la cola (no la de la nube) y el ítem sigue en la cola',
-    c10.added && c10.entrega === Q10 && c10.meta === Q10 && c10.ta === Q10 && c10.ls === Q10 && c10.q === 1, JSON.stringify(c10));
+  check('C10 paciente que llega por Realtime (INSERT) con una Guardia de este equipo en la cola: modelo, meta y copia local muestran la de la cola (no la de la nube) y el ítem sigue en la cola (la caja de la Guardia ya no está en la tarjeta)',
+    c10.added && c10.entrega === Q10 && c10.meta === Q10 && c10.sinCaja && c10.ls === Q10 && c10.q === 1, JSON.stringify(c10));
 
   // Lo de C1–C10 que sigue en la cola (g6, g7, g9 con la subida fallando) ya no hace falta: fuera, para que no estorbe.
   ctl.failPost.clear();
@@ -462,10 +476,10 @@ function mockSupabase(ctx, store, ctl, calls) {
   await page.evaluate(() => { const o = _applyLoadedNotes; window.__cargas = 0; _applyLoadedNotes = function () { const r = o.apply(this, arguments); window.__cargas++; return r; }; });
   const vista = (k) => page.evaluate((k) => {
     if (window.__focusPid !== k) { window.__focusPid = k; renderView(); }
-    const ta = document.querySelector('#card-' + CSS.escape(k) + ' textarea[data-field="entrega"]');
+    const sinCaja = __sinCajaGuardia(k);
     let ls = {}; try { ls = JSON.parse(localStorage.getItem('note-' + k) || '{}'); } catch (_) {}
     const q = outboxLoad().filter(i => i.type === 'note' && i.key === k);
-    return { entrega: (noteData[k] || {}).entrega, shown: getNote(k).entrega, ta: ta ? ta.value : null, ls: ls.entrega, q: q.length, qDirty: q[0] && q[0].dirty, qEntrega: q[0] && q[0].data && q[0].data.entrega };
+    return { entrega: (noteData[k] || {}).entrega, shown: getNote(k).entrega, sinCaja, ls: ls.entrega, q: q.length, qDirty: q[0] && q[0].dirty, qEntrega: q[0] && q[0].data && q[0].data.entrega };
   }, k);
   const postsDe = (id) => calls.filter(c => c.m === 'POST' && c.url.startsWith('/rest/v1/notes') && c.body && c.body.patient_id === id);
   const metaDe = (c) => (c && c.body && c.body.checklist && c.body.checklist.__pl_note_meta) || {};
@@ -490,17 +504,15 @@ function mockSupabase(ctx, store, ctl, calls) {
   const c11a = await vista('su-g11');
   calls.length = 0;
   await page.evaluate((y) => {
-    const ta = document.querySelector('#card-su-g11 textarea[data-field="entrega"]');
-    ta.focus(); ta.dataset.beforeValue = ta.value; ta.value = ta.value + '\n' + y; ta.dispatchEvent(new Event('input', { bubbles: true }));
-    ta.dispatchEvent(new Event('change', { bubbles: true })); ta.blur();
+    __escribirGuardia('su-g11', y);
   }, Y11);
   await page.waitForFunction(() => !_pendingPush.has('su-g11') && pendingSyncs === 0, null, { timeout: 10000 }).catch(() => {});
   await page.waitForTimeout(800);
   const post11 = postsDe('g11').pop();
   const base11 = store.notes.g11.checklist.__pl_note_meta.entrega;
-  check('C11 Realtime trae un renglón de OTRO equipo mientras una carga (volver a la app) viene en camino con una foto de antes: al aplicarse la carga el renglón sigue en el modelo, la caja y la copia local, y la siguiente subida de este equipo lo lleva junto con el propio',
+  check('C11 Realtime trae un renglón de OTRO equipo mientras una carga (volver a la app) viene en camino con una foto de antes: al aplicarse la carga el renglón sigue en el modelo y la copia local, y la siguiente subida de este equipo lo lleva junto con el propio (la caja de la Guardia ya no está en la tarjeta)',
     foto11 && rt11.cargas === cargas0 && rt11.entrega === L11 + '\n' + X11
-    && [c11a.entrega, c11a.shown, c11a.ta, c11a.ls].every(v => v === L11 + '\n' + X11)
+    && [c11a.entrega, c11a.shown, c11a.ls].every(v => v === L11 + '\n' + X11) && c11a.sinCaja
     && !!post11 && metaDe(post11).entrega === L11 + '\n' + X11 + '\n' + Y11 && base11 === L11 + '\n' + X11 + '\n' + Y11,
     JSON.stringify({ foto11, rt11, cargas0, c11a, post11: metaDe(post11).entrega, base11 }));
 
@@ -534,10 +546,10 @@ function mockSupabase(ctx, store, ctl, calls) {
   await page.evaluate(() => __flushLimpio());
   const post12 = postsDe('g12').pop();
   const c12e = await vista('su-g12');
-  check('C12 Guardia en la cola cuya subida falló y, antes del reintento, un lab tecleado en esa tarjeta (push de solo lab_history, con éxito): la Guardia sigue en la cola (dirty ["entrega"]), la siguiente carga la deja en modelo, caja y copia local, y al reintentar sube a la base',
+  check('C12 Guardia en la cola cuya subida falló y, antes del reintento, un lab tecleado en esa tarjeta (push de solo lab_history, con éxito): la Guardia sigue en la cola (dirty ["entrega"]), la siguiente carga la deja en modelo y copia local, y al reintentar sube a la base (la caja de la Guardia ya no está en la tarjeta)',
     c12a.q === 1 && labPosts12.length >= 1 && labPosts12.every(s => s === 'lab_history') && !!store.notes.g12.lab_history.length
     && c12b.q === 1 && Array.isArray(c12b.qDirty) && c12b.qDirty.join() === 'entrega' && c12b.qEntrega === Q12
-    && c12c && [c12d.entrega, c12d.shown, c12d.ta, c12d.ls].every(v => v === Q12)
+    && c12c && [c12d.entrega, c12d.shown, c12d.ls].every(v => v === Q12) && c12d.sinCaja
     && !!post12 && metaDe(post12).entrega === Q12 && store.notes.g12.checklist.__pl_note_meta.entrega === Q12 && c12e.q === 0,
     JSON.stringify({ c12a, labPosts12, c12b, c12d, post12: metaDe(post12).entrega, base: store.notes.g12.checklist.__pl_note_meta.entrega, c12e }));
 
@@ -577,13 +589,13 @@ function mockSupabase(ctx, store, ctl, calls) {
   await page.waitForTimeout(300);
   const c13 = await vista('su-g13'), c13b = await vista('su-g14');
   const pend14 = await page.evaluate(() => getNote('su-g14').pendientes);
-  check('C13 📜 Restaurar versión con labHistory aún marcado en esa tarjeta: el push lleva la Guardia restaurada (además de lab_history), la marca vuelve a como estaba y la siguiente carga deja la Guardia restaurada en modelo, caja y copia local',
+  check('C13 📜 Restaurar versión con labHistory aún marcado en esa tarjeta: el push lleva la Guardia restaurada (además de lab_history), la marca vuelve a como estaba y la siguiente carga deja la Guardia restaurada en modelo y copia local (la caja de la Guardia ya no está en la tarjeta)',
     !!post13 && metaDe(post13).entrega === REST13 && post13.body.lab_history !== undefined && c13a.marcas.join() === 'labHistory'
-    && store.notes.g13.checklist.__pl_note_meta.entrega === REST13 && [c13.entrega, c13.shown, c13.ta, c13.ls].every(v => v === REST13),
+    && store.notes.g13.checklist.__pl_note_meta.entrega === REST13 && [c13.entrega, c13.shown, c13.ls].every(v => v === REST13) && c13.sinCaja,
     JSON.stringify({ c13a, post13: post13 && Object.keys(post13.body), meta13: metaDe(post13).entrega, base: store.notes.g13.checklist.__pl_note_meta.entrega, c13 }));
-  check('C13b 📜 Restaurar versión SIN campos marcados: suben la Guardia y Pendientes restaurados (diferencias con la base) y la siguiente carga deja los dos',
+  check('C13b 📜 Restaurar versión SIN campos marcados: suben la Guardia y Pendientes restaurados (diferencias con la base) y la siguiente carga deja los dos (la caja de la Guardia ya no está en la tarjeta)',
     c13b0.marcas.length === 0 && !!post14 && metaDe(post14).entrega === REST14 && post14.body.pendientes === 'PEND RESTAURADO 14'
-    && store.notes.g14.pendientes === 'PEND RESTAURADO 14' && store.notes.g14.checklist.__pl_note_meta.entrega === REST14 && c13b.entrega === REST14 && c13b.ta === REST14 && pend14 === 'PEND RESTAURADO 14',
+    && store.notes.g14.pendientes === 'PEND RESTAURADO 14' && store.notes.g14.checklist.__pl_note_meta.entrega === REST14 && c13b.entrega === REST14 && c13b.sinCaja && pend14 === 'PEND RESTAURADO 14',
     JSON.stringify({ c13b0, post14: post14 && Object.keys(post14.body), meta14: metaDe(post14).entrega, c13b, pend14 }));
 
   // Diagrama posterior de una tarjeta: modelo, lo que pinta (getNote), copia local y el ítem de la cola.
@@ -655,12 +667,12 @@ function mockSupabase(ctx, store, ctl, calls) {
   await page.evaluate(async () => { const l = await supaLoadAll(); _applyLoadedNotes(l.notes); renderViewSoft(); });
   await page.waitForTimeout(300);
   const c15 = await vista('su-g16'), d15 = await diag('su-g16');
-  check('C15 ítem viejo de una casilla (dirty ["checklist"]) con la Guardia y el trazo de cuando se encoló, y la base y la copia local con otros más nuevos: al subir la cola el POST lleva la Guardia y el trazo NUEVOS (y la casilla), la base se queda con ellos y la siguiente carga los deja en modelo, caja y copia local',
+  check('C15 ítem viejo de una casilla (dirty ["checklist"]) con la Guardia y el trazo de cuando se encoló, y la base y la copia local con otros más nuevos: al subir la cola el POST lleva la Guardia y el trazo NUEVOS (y la casilla), la base se queda con ellos y la siguiente carga los deja en modelo y copia local (la caja de la Guardia ya no está en la tarjeta)',
     c15a.loc.entrega === NUEVA16 && c15a.loc.ls === NUEVA16 && c15a.loc.post === D16_NUEVO
     && c15a.antes.entrega === NUEVA16 && c15a.antes.post === D16_NUEVO && c15a.antes.npo === true && c15a.q === 0
     && !!post15 && metaDe(post15).entrega === NUEVA16 && metaDe(post15).body_diagram_post === D16_NUEVO && post15.body.checklist.npo === true
     && meta16.entrega === NUEVA16 && meta16.body_diagram_post === D16_NUEVO && npo16 === true
-    && [c15.entrega, c15.shown, c15.ta, c15.ls].every(v => v === NUEVA16) && d15.post === D16_NUEVO && d15.ls === D16_NUEVO,
+    && [c15.entrega, c15.shown, c15.ls].every(v => v === NUEVA16) && c15.sinCaja && d15.post === D16_NUEVO && d15.ls === D16_NUEVO,
     JSON.stringify({ c15a, post15: post15 && { meta: metaDe(post15), npo: post15.body.checklist && post15.body.checklist.npo }, meta16, npo16, c15, d15 }));
 
   // C15b (como C15, 21 oct 2026): ítem viejo de una casilla con el trazo de ENTONCES y la base SIN diagrama. Antes la carga
@@ -687,6 +699,7 @@ function mockSupabase(ctx, store, ctl, calls) {
   // Escribir un renglón al final de una caja de la tarjeta (como al teclear y soltar la caja) y esperar a que suba.
   const teclear = async (k, field, linea) => {
     await page.evaluate(({ k, field, linea }) => {
+      if (field === 'entrega') { __escribirGuardia(k, linea); return; }   // la Guardia ya no tiene caja en la tarjeta
       const ta = document.querySelector('#card-' + CSS.escape(k) + ' textarea[data-field="' + field + '"]');
       ta.focus(); ta.dataset.beforeValue = ta.value; ta.value = ta.value + '\n' + linea; ta.dispatchEvent(new Event('input', { bubbles: true }));
       ta.dispatchEvent(new Event('change', { bubbles: true })); ta.blur();
@@ -697,7 +710,7 @@ function mockSupabase(ctx, store, ctl, calls) {
   const cajas = (k) => page.evaluate((k) => {
     const q = (f) => { const ta = document.querySelector('#card-' + CSS.escape(k) + ' textarea[data-field="' + f + '"]'); return ta ? ta.value : null; };
     const nd = noteData[k] || {};
-    return { pend: nd.pendientes, taPend: q('pendientes'), entrega: nd.entrega, taEntrega: q('entrega'), meta: ((nd.checklist || {}).__pl_note_meta || {}).entrega };
+    return { pend: nd.pendientes, taPend: q('pendientes'), entrega: nd.entrega, sinCajaEntrega: !!document.getElementById('card-' + k) && q('entrega') === null && !document.getElementById('sec-entrega-' + k), meta: ((nd.checklist || {}).__pl_note_meta || {}).entrega };
   }, k);
   // Volver a la app (visibilitychange) con la carga lenta: devuelve cuántas cargas iban y espera a que salga la foto.
   const volverConCargaLenta = async () => {
@@ -732,8 +745,8 @@ function mockSupabase(ctx, store, ctl, calls) {
   check('C16 evento de Realtime ATRASADO (más viejo que la foto) aplicado mientras la carga viene en camino: Pendientes queda con la foto (los renglones X e Y del otro equipo) en el modelo y la caja, y al escribir Z la base tiene X, Y y Z',
     okRt16 && c16a.pend === XY16p && c16a.taPend === XY16p && base16.pend === XY16p + '\n' + Z17,
     JSON.stringify({ v16, rt16, c16a, base16 }));
-  check('C16b lo mismo en la Guardia: queda la de la foto (X e Y) en el modelo, el meta y la caja, y al escribir Z la base tiene X, Y y Z',
-    okRt16 && c16a.entrega === XY16g && c16a.meta === XY16g && c16a.taEntrega === XY16g && base16.entrega === XY16g + '\n' + Z17,
+  check('C16b lo mismo en la Guardia: queda la de la foto (X e Y) en el modelo y el meta (la caja de la Guardia ya no está en la tarjeta), y al escribir Z la base tiene X, Y y Z',
+    okRt16 && c16a.entrega === XY16g && c16a.meta === XY16g && c16a.sinCajaEntrega && base16.entrega === XY16g + '\n' + Z17,
     JSON.stringify({ rt16, c16a, base16 }));
   const c16c = await page.evaluate(() => {
     const t = _pgTsMicros;
@@ -772,8 +785,8 @@ function mockSupabase(ctx, store, ctl, calls) {
     for (let i = 0; i < 60 && (_pendingPush.has(k) || pendingSyncs > 0); i++) await new Promise(r => setTimeout(r, 100));
   });
   const base11b = { pend: store.notes.g18.pendientes, entrega: store.notes.g18.checklist.__pl_note_meta.entrega };
-  check('C11b tras una carga con Realtime MÁS NUEVO que la foto (Guardia de la memoria), un guardado sin marcas no sube nada viejo: la base conserva la Guardia (W) y los Pendientes (el que trajo Realtime y P2) que otro equipo escribió después',
-    v11b.foto && rt11b.cargas === v11b.n && rt11b.entrega === GB18 + '\n' + X18 && c11b0.entrega === GB18 + '\n' + X18 && c11b0.taEntrega === GB18 + '\n' + X18
+  check('C11b tras una carga con Realtime MÁS NUEVO que la foto (Guardia de la memoria), un guardado sin marcas no sube nada viejo: la base conserva la Guardia (W) y los Pendientes (el que trajo Realtime y P2) que otro equipo escribió después (la caja de la Guardia ya no está en la tarjeta)',
+    v11b.foto && rt11b.cargas === v11b.n && rt11b.entrega === GB18 + '\n' + X18 && c11b0.entrega === GB18 + '\n' + X18 && c11b0.sinCajaEntrega
     && base11b.entrega === GB18 + '\n' + X18 + '\n' + W18 && base11b.pend === P18b,
     JSON.stringify({ v11b, rt11b, c11b0, base11b, posts: postsDe('g18').map(c => Object.keys(c.body)) }));
 
@@ -879,10 +892,10 @@ function mockSupabase(ctx, store, ctl, calls) {
   const post17b = postsDe('g25').pop(), meta25 = Object.assign({}, store.notes.g25.checklist.__pl_note_meta);
   const q17b = await page.evaluate(() => outboxLoad().filter(i => i.type === 'note' && i.key === 'su-g25').length);
   const BW25 = B25 + '\n' + W25;
-  check('C17b ítem SIN lista con la Guardia igual a la base y un trazo escrito sin red, su subida fallando y un lab tecleado: la cola se queda solo con el trazo (["body_diagram_post"]); un colega escribe W en la Guardia y la siguiente carga lo muestra (modelo y caja, con el trazo en lo que se pinta); al reintentar la base tiene W y el trazo',
+  check('C17b ítem SIN lista con la Guardia igual a la base y un trazo escrito sin red, su subida fallando y un lab tecleado: la cola se queda solo con el trazo (["body_diagram_post"]); un colega escribe W en la Guardia y la siguiente carga lo muestra (modelo, sin caja en la tarjeta, con el trazo en lo que se pinta); al reintentar la base tiene W y el trazo',
     c17ba.tras.post === D25 && c17ba.tras.entrega === B25 && c17ba.q === 1 && labPosts17b.length >= 1 && labPosts17b.every(s => s === 'lab_history')
     && c17bb.length === 1 && Array.isArray(c17bb[0].dirty) && c17bb[0].dirty.join() === 'body_diagram_post' && c17bb[0].post === D25
-    && [c17bc.entrega, c17bc.shown, c17bc.ta].every(v => v === BW25) && c17bc.q === 1 && [d17bc.post, d17bc.shown].every(v => v === D25)
+    && [c17bc.entrega, c17bc.shown].every(v => v === BW25) && c17bc.sinCaja && c17bc.q === 1 && [d17bc.post, d17bc.shown].every(v => v === D25)
     && !!post17b && metaDe(post17b).entrega === BW25 && metaDe(post17b).body_diagram_post === D25
     && meta25.entrega === BW25 && meta25.body_diagram_post === D25 && q17b === 0,
     JSON.stringify({ c17ba: { q: c17ba.q, entrega: c17ba.tras.entrega, post: String(c17ba.tras.post).slice(-12) }, labPosts17b, c17bb: c17bb.map(i => ({ dirty: i.dirty, post: String(i.post).slice(-12) })), c17bc, d17bc: { post: String(d17bc.post).slice(-12), shown: String(d17bc.shown).slice(-12), ls: String(d17bc.ls).slice(-12) }, meta25: { entrega: meta25.entrega, post: String(meta25.body_diagram_post).slice(-12) }, q17b }));
@@ -925,10 +938,10 @@ function mockSupabase(ctx, store, ctl, calls) {
   await page.evaluate(async () => { const l = await supaLoadAll(); _applyLoadedNotes(l.notes); renderViewSoft(); });
   await page.waitForTimeout(300);
   const c18c = await vista('su-g20');
-  check('C18 Guardia en la cola cuya subida falló, Realtime trae una casilla de un colega (entra, y la Guardia de la cola se queda en memoria, meta y copia local) y se teclea un lab: el ítem que se queda lleva lo escrito sin red (en la nota y en el meta) con la casilla vigente, al reintentar la base tiene esa Guardia y la casilla del colega, y la siguiente carga la muestra',
+  check('C18 Guardia en la cola cuya subida falló, Realtime trae una casilla de un colega (entra, y la Guardia de la cola se queda en memoria, meta y copia local) y se teclea un lab: el ítem que se queda lleva lo escrito sin red (en la nota y en el meta) con la casilla vigente, al reintentar la base tiene esa Guardia y la casilla del colega, y la siguiente carga la deja en el modelo (la caja de la Guardia ya no está en la tarjeta)',
     c18a.q === 1 && rt18.entrega === GL20 && rt18.meta === GL20 && rt18.ls === GL20 && rt18.atb === true
     && c18b.length === 1 && c18b[0].dirty.join() === 'entrega' && c18b[0].entrega === GL20 && c18b[0].meta === GL20 && c18b[0].atb === true
-    && base18.entrega === GL20 && base18.atb === true && c18c.entrega === GL20 && c18c.ta === GL20 && c18c.q === 0,
+    && base18.entrega === GL20 && base18.atb === true && c18c.entrega === GL20 && c18c.sinCaja && c18c.q === 0,
     JSON.stringify({ c18a, rt18, c18b, base18, c18c }));
 
   // C19 (t2/n4 de la revisión): como C18, pero el colega llega DESPUÉS del lab. La Guardia escrita sin red espera en la
@@ -975,7 +988,7 @@ function mockSupabase(ctx, store, ctl, calls) {
     && c19b.length === 1 && Array.isArray(c19b[0].dirty) && c19b[0].dirty.join() === 'entrega' && c19b[0].entrega === GL23
     && !!post19 && igualCk(post19.body.checklist, COL23) && metaDe(post19).entrega === GL23
     && igualCk(base19, COL23) && (base19.__pl_note_meta || {}).entrega === GL23
-    && c19c.entrega === GL23 && c19c.ta === GL23 && c19c.q === 0 && igualCk(ck19c, COL23),
+    && c19c.entrega === GL23 && c19c.sinCaja && c19c.q === 0 && igualCk(ck19c, COL23),
     JSON.stringify({ c19a, labPosts19, rt19, c19b, post19: post19 && Object.assign(ckDe(post19.body.checklist), { entrega: metaDe(post19).entrega }), base19: Object.assign(ckDe(base19), { entrega: (base19.__pl_note_meta || {}).entrega }), c19c, ck19c }));
 
   // C19b: la otra variante. Con dirty ["checklist","entrega"] (este equipo marcó sin red una casilla además de escribir la
@@ -1042,9 +1055,9 @@ function mockSupabase(ctx, store, ctl, calls) {
   const c20d = await vista('su-g27');
   await teclear('su-g27', 'entrega', Z27);
   const base27 = store.notes.g27.checklist.__pl_note_meta.entrega, pend27 = store.notes.g27.pendientes;
-  check('C20 la Guardia de la cola sube y la base la guarda con un renglón de otro equipo que la subida no traía: modelo, meta, caja y copia local quedan con lo de la base al subir (sin esperar la relectura); una relectura más vieja que un evento de Realtime posterior no regresa la caja, y lo que se escribe después en la Guardia lo conserva todo (Pendientes intacto)',
-    c20a.q === 0 && subida27 === GO27 && [c20b.entrega, c20b.shown, c20b.ta, c20b.ls, meta27].every(v => v === GO27)
-    && [c20d.entrega, c20d.ta].every(v => v === GOW27) && base27 === GOW27 + '\n' + Z27 && pend27 === 'PEND BASE 27',
+  check('C20 la Guardia de la cola sube y la base la guarda con un renglón de otro equipo que la subida no traía: modelo, meta y copia local quedan con lo de la base al subir (sin esperar la relectura); una relectura más vieja que un evento de Realtime posterior no regresa la memoria, y lo que se escribe después en la Guardia lo conserva todo (Pendientes intacto)',
+    c20a.q === 0 && subida27 === GO27 && [c20b.entrega, c20b.shown, c20b.ls, meta27].every(v => v === GO27) && c20b.sinCaja
+    && c20d.entrega === GOW27 && c20d.sinCaja && base27 === GOW27 + '\n' + Z27 && pend27 === 'PEND BASE 27',
     JSON.stringify({ c20a, subida27, c20b, meta27, c20d, base27, pend27 }));
 
   // C20b: si al llegar la respuesta de la subida de la cola este equipo está escribiendo en la Guardia (campo sucio, sin
@@ -1095,8 +1108,8 @@ function mockSupabase(ctx, store, ctl, calls) {
   const c21 = await vista('su-g28');
   const gets21 = calls.filter(c => c.m === 'GET' && c.url.startsWith('/rest/v1/notes') && c.url.indexOf('patient_id=eq.g28') !== -1).length;
   const GC28 = GL28 + '\n' + COL28;
-  check('C21 un colega guarda mientras la respuesta de la subida de la cola viene en camino y su Realtime llega antes: con el ítem en la cola la caja conserva lo escrito sin red y suma el renglón del colega; la respuesta (más vieja) no regresa la memoria y la nota se relee (aunque haya una supresión vigente y la primera relectura falle): modelo, caja y copia local con los dos renglones, cola vacía',
-    escrito28 && rt21 === GL28 + '\n' + COL28 && gets21 >= 2 && [c21.entrega, c21.shown, c21.ta, c21.ls].every(v => v === GC28) && c21.q === 0,
+  check('C21 un colega guarda mientras la respuesta de la subida de la cola viene en camino y su Realtime llega antes: con el ítem en la cola la memoria conserva lo escrito sin red y suma el renglón del colega; la respuesta (más vieja) no regresa la memoria y la nota se relee (aunque haya una supresión vigente y la primera relectura falle): modelo y copia local con los dos renglones, cola vacía',
+    escrito28 && rt21 === GL28 + '\n' + COL28 && gets21 >= 2 && [c21.entrega, c21.shown, c21.ls].every(v => v === GC28) && c21.sinCaja && c21.q === 0,
     JSON.stringify({ escrito28, rt21, gets21, c21 }));
 
   // C21b: mientras la respuesta de la subida viene en camino se encola OTRO ítem de esa nota con una Guardia más nueva
@@ -1159,8 +1172,8 @@ function mockSupabase(ctx, store, ctl, calls) {
   await page.evaluate(() => window.__flushCola);
   await page.waitForTimeout(600);
   const base32 = metaEntrega('g32'), c23 = await vista('su-g32');
-  check('C23 con la cola subiendo (la tarjeta 32 en la segunda tanda) este equipo escribe L2 en su Guardia y ese push directo sube: la cola ya no sube la copia leída al empezar; base, modelo y caja con L1 y L2; cola vacía',
-    escrito33 && directo32 === GL2_32 && qDirecto32 === 0 && base32 === GL2_32 && c23.entrega === GL2_32 && c23.ta === GL2_32 && c23.q === 0,
+  check('C23 con la cola subiendo (la tarjeta 32 en la segunda tanda) este equipo escribe L2 en su Guardia y ese push directo sube: la cola ya no sube la copia leída al empezar; base y modelo con L1 y L2 (sin caja en la tarjeta); cola vacía',
+    escrito33 && directo32 === GL2_32 && qDirecto32 === 0 && base32 === GL2_32 && c23.entrega === GL2_32 && c23.sinCaja && c23.q === 0,
     JSON.stringify({ escrito33, directo32, qDirecto32, base32, c23 }));
 
   // C21c (revisión del arreglo): la respuesta de la subida de la cola (Guardia X1) se retiene; mientras, este equipo
@@ -1180,8 +1193,8 @@ function mockSupabase(ctx, store, ctl, calls) {
   await page.waitForFunction((v) => noteData['su-g32'].entrega === v, X14_32, { timeout: 8000 }).catch(() => {});
   await page.waitForTimeout(2200);
   const c21c = await vista('su-g32');
-  check('C21c la respuesta de la subida de la cola llega DESPUÉS de la de un push directo más nuevo de este equipo (otro renglón en esa Guardia): la memoria no se regresa a lo de la cola; modelo, caja y copia local con los dos renglones, como la base',
-    escritoX1 && directoX14 === X14_32 && metaEntrega('g32') === X14_32 && [c21c.entrega, c21c.ta, c21c.ls].every(v => v === X14_32) && c21c.q === 0,
+  check('C21c la respuesta de la subida de la cola llega DESPUÉS de la de un push directo más nuevo de este equipo (otro renglón en esa Guardia): la memoria no se regresa a lo de la cola; modelo y copia local con los dos renglones, como la base',
+    escritoX1 && directoX14 === X14_32 && metaEntrega('g32') === X14_32 && [c21c.entrega, c21c.ls].every(v => v === X14_32) && c21c.sinCaja && c21c.q === 0,
     JSON.stringify({ escritoX1, directoX14, base: metaEntrega('g32'), c21c }));
 
   // C21d (revisión del arreglo): como C21, pero lo más nuevo llega por una CARGA (volver a la app) y no por Realtime: un
@@ -1201,8 +1214,8 @@ function mockSupabase(ctx, store, ctl, calls) {
   await page.waitForFunction((v) => noteData['su-g33'].entrega === v, YC33, { timeout: 8000 }).catch(() => {});
   await page.waitForTimeout(2200);
   const c21d = await vista('su-g33');
-  check('C21d lo más nuevo llega por una carga (un colega agregó un renglón) mientras la respuesta de la subida de la cola viene en camino: con el ítem en la cola la carga muestra lo de la cola; la respuesta, más vieja que la foto, no regresa la memoria y la nota se relee: modelo, caja y copia local con los dos renglones',
-    escritoY1 && carga21d === Y1_33 && [c21d.entrega, c21d.ta, c21d.ls].every(v => v === YC33) && c21d.q === 0,
+  check('C21d lo más nuevo llega por una carga (un colega agregó un renglón) mientras la respuesta de la subida de la cola viene en camino: con el ítem en la cola la carga muestra lo de la cola; la respuesta, más vieja que la foto, no regresa la memoria y la nota se relee: modelo y copia local con los dos renglones',
+    escritoY1 && carga21d === Y1_33 && [c21d.entrega, c21d.ls].every(v => v === YC33) && c21d.sinCaja && c21d.q === 0,
     JSON.stringify({ escritoY1, carga21d, c21d }));
 
   // C23b (revisión del arreglo): la subida de la cola (Pendientes X36) sale, pero llega a la base DESPUÉS de un push directo
@@ -1252,8 +1265,8 @@ function mockSupabase(ctx, store, ctl, calls) {
   await page.evaluate(() => window.__flushCola);
   await page.waitForTimeout(2200);
   const c24 = await vista('su-g30');
-  check('C24 dos notas en la cola: la 30 sube (la base guarda además el renglón de otro equipo) mientras la 31 espera respuesta; el eco de Realtime de la 30 llega con el flush en curso: la 30 ya salió de la cola y modelo, caja y copia local quedan con lo de la base',
-    rt24.enCurso && rt24.q30 === 0 && rt24.entrega === GO30 && [c24.entrega, c24.shown, c24.ta, c24.ls].every(v => v === GO30) && c24.q === 0 && metaEntrega('g31') === GL31,
+  check('C24 dos notas en la cola: la 30 sube (la base guarda además el renglón de otro equipo) mientras la 31 espera respuesta; el eco de Realtime de la 30 llega con el flush en curso: la 30 ya salió de la cola y modelo y copia local quedan con lo de la base (la caja de la Guardia ya no está en la tarjeta)',
+    rt24.enCurso && rt24.q30 === 0 && rt24.entrega === GO30 && [c24.entrega, c24.shown, c24.ls].every(v => v === GO30) && c24.sinCaja && c24.q === 0 && metaEntrega('g31') === GL31,
     JSON.stringify({ rt24, c24 }));
 
   // C25 (revisión del arreglo): un ítem de la cola que no logra subir (la base rechaza su checklist), con la Guardia escrita
@@ -1279,7 +1292,7 @@ function mockSupabase(ctx, store, ctl, calls) {
   await teclear('su-g34', 'entrega', Z34);
   await esperarFlush(); await page.evaluate(() => __flushLimpio());
   const base25 = metaEntrega('g34'), c25 = await vista('su-g34');
-  check('C25 ítem de la cola que no logra subir con la Guardia escrita sin red (un renglón quitado y otro agregado) y un colega que agrega un renglón por Realtime: la caja muestra lo de la cola más el del colega, sin reaparecer el quitado; la siguiente edición de la Guardia lleva el renglón del colega a la base',
+  check('C25 ítem de la cola que no logra subir con la Guardia escrita sin red (un renglón quitado y otro agregado) y un colega que agrega un renglón por Realtime: el modelo muestra lo de la cola más el del colega, sin reaparecer el quitado; la siguiente edición de la Guardia lleva el renglón del colega a la base',
     rt25.entrega === GLC34 && rt25.ls === GLC34 && rt25.q === 1 && base25 === GLC34 + '\n' + Z34 && c25.entrega === base25 && c25.q === 0,
     JSON.stringify({ rt25, base25, c25 }));
 

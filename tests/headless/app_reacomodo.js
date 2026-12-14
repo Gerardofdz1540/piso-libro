@@ -57,6 +57,8 @@ const NOTES = [
     const r = (sel) => { const el = document.querySelector(sel); if (!el) return null; const b = el.getBoundingClientRect(); return { t: Math.round(b.top + scrollY), l: Math.round(b.left), w: Math.round(b.width), h: Math.round(b.height) }; };
     return {
       rec: r('#sec-rec-' + ek), dx: r('#sec-dx-' + ek), pase: r('#sec-pase-' + ek), labs: r('#sec-labs-' + ek), cx: r('#sec-cx-' + ek), crono: r('#sec-entrega-' + ek),
+      sinCrono: !document.querySelector('#card-' + CSS.escape(window.__focusPid) + ' .fc-crono, #card-' + CSS.escape(window.__focusPid) + ' textarea[data-field="entrega"], #card-' + CSS.escape(window.__focusPid) + ' textarea[data-field="manejo"]') && !document.getElementById('sec-manejo-' + ek),
+      entregaEnModelo: typeof (noteData[window.__focusPid] || {}).entrega === 'string',
       vit: r('#ck-row-' + ek + ' .ck-r-vitales'), dren: r('#ck-row-' + ek + ' .ck-r-drenajes'), dieta: r('#ck-row-' + ek + ' .ck-r-dieta'), clin: r('#ck-row-' + ek + ' .ck-r-clinico'),
       recEnDetails: !!(document.getElementById('sec-rec-' + ek) && document.getElementById('sec-rec-' + ek).closest('details')),
       recAntesDeBento: (() => { const a = document.getElementById('sec-rec-' + ek); return !!(a && a.parentElement.classList.contains('fc-main') && a.parentElement.firstElementChild === a); })(),
@@ -71,12 +73,12 @@ const NOTES = [
     };
   }, EK);
 
-  // ── R1 iPad vertical: No olvidar → DX → Pase (vitales, drenajes, luego dieta…) → Labs → Cirugías → Cronología ──
+  // ── R1 iPad vertical: No olvidar → DX → Pase (vitales, drenajes, luego dieta…) → Labs → Cirugías (ya sin caja de Cronología ni de Otros) ──
   const v = await medir();
-  check('R1 iPad vertical: 📌 No olvidar arriba (fuera de las columnas y de los plegables), luego DX, enseguida el Pase con signos vitales y drenajes, y después Labs, Cirugías y Cronología; sin scroll horizontal',
-    v.rec && v.dx && v.pase && v.labs && v.rec.t < v.dx.t && v.dx.t < v.pase.t && v.pase.t < v.labs.t && v.labs.t < v.cx.t && v.cx.t < v.crono.t
+  check('R1 iPad vertical: 📌 No olvidar arriba (fuera de las columnas y de los plegables), luego DX, enseguida el Pase con signos vitales y drenajes, y después Labs y Cirugías; la caja de Cronología y la de Otros ya no están en la ficha (el dato entrega sigue en el modelo); sin scroll horizontal',
+    v.rec && v.dx && v.pase && v.labs && v.cx && v.rec.t < v.dx.t && v.dx.t < v.pase.t && v.pase.t < v.labs.t && v.labs.t < v.cx.t && v.crono === null && v.sinCrono && v.entregaEnModelo
     && v.vit.t < v.dren.t && v.dren.t < v.dieta.t && v.dieta.t < v.clin.t && !v.recEnDetails && v.recAntesDeBento && !v.scrollX && v.nRec === 1 && v.nInput === 1
-    && v.gaps.length >= 8 && v.gaps.every(g => g >= 6 && g <= 10), JSON.stringify(v));
+    && v.gaps.length >= 7 && v.gaps.every(g => g >= 6 && g <= 10), JSON.stringify(v));
 
   // ── R2 cuadro: abiertos a la vista, hechos plegados, contador; nada se agrega solo ──
   const r2 = await page.evaluate((ek) => {
