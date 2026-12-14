@@ -332,12 +332,20 @@ const MOCK = `(() => {
   await page.evaluate(()=>{ document.querySelectorAll('.ff-labs .ff-labs-wrap').forEach((wr)=>{ wr.scrollLeft = -wr.scrollWidth; }); });
   await page.waitForTimeout(300);
   const u12c = await medir();
+  // al imprimir (con columnas ocultas en pantalla) la hoja lleva la tabla completa: nada oculto, sin desplazar
+  await page.emulateMedia({ media:'print' });
+  const u12d = await page.evaluate(()=>Array.from(document.querySelectorAll('.ff-labs .ff-labs-wrap')).map((wr)=>({
+    marcadas: wr.querySelectorAll('.ff-col-cut').length,
+    ocultas: Array.from(wr.querySelectorAll('td,th')).filter((c)=>getComputedStyle(c).visibility === 'hidden').length,
+    ox: getComputedStyle(wr).overflowX, dir: getComputedStyle(wr).direction })));
+  await page.emulateMedia({ media:'screen' });
   await page.evaluate(()=>{ document.documentElement.style.setProperty('--pl-fs-scale','1'); renderView(); });
-  check('U12 labs en iPad horizontal (1180): la columna de HOY se ve completa (cabe); con letra grande no cabe y aun así abre en HOY, con analito y «Otros» visibles; nunca una columna a medias con dígitos sueltos (al abrir ni al deslizar)',
+  check('U12 labs en iPad horizontal (1180): la columna de HOY se ve completa (cabe); con letra grande no cabe y aun así abre en HOY, con analito y «Otros» visibles; nunca una columna a medias con dígitos sueltos (al abrir ni al deslizar); al imprimir, tabla completa sin nada oculto',
     u12a.length === 2 && u12a.every((x)=>!x.ovf && x.hoyVisible && x.analito && x.hoy === u12prep.hoy)
     && u12a.every((x)=>x.medias.length === 0 && x.cortadas === 0)
     && u12b.length === 2 && u12b.some((x)=>x.ovf) && u12b.every((x)=>x.hoyVisible && x.analito && x.otrosVisible !== false && x.medias.length === 0)
-    && u12c.length === 2 && u12c.every((x)=>x.medias.length === 0 && x.analito && (!x.ovf || !x.hoyVisible)), JSON.stringify({ u12prep, u12a, u12b, u12c }));
+    && u12c.length === 2 && u12c.every((x)=>x.medias.length === 0 && x.analito && (!x.ovf || !x.hoyVisible))
+    && u12d.length === 2 && u12d.some((x)=>x.marcadas > 0) && u12d.every((x)=>x.ocultas === 0 && x.ox === 'visible' && x.dir === 'ltr'), JSON.stringify({ u12prep, u12a, u12b, u12c, u12d }));
 
   check('final: sin errores no capturados', errors.length===0, errors.join(' | '));
   console.log('RESULT APP-UI: '+pass+' passed, '+fail+' failed');

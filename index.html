@@ -4525,7 +4525,8 @@ body.dark .wlo-txt pre{ color:#cbd5e1; }
 .ff-labs-wrap{ direction:rtl; }
 .ff-labs-wrap > .ff-labtable{ direction:ltr; }
 .ff-labtable .ff-stick{ position:sticky; left:10px; display:inline-block; }
-.ff-labtable td.ff-col-cut, .ff-labtable th.ff-col-cut{ visibility:hidden; }   /* columna de fecha a medio ver: oculta completa (ver _labsMaskPartial) */   /* «Otros» y notas de fila completa: visibles al deslizar */
+.ff-labtable td.ff-col-cut, .ff-labtable th.ff-col-cut{ visibility:hidden; }   /* columna de fecha a medio ver: oculta completa (ver _labsMaskPartial) */
+@media print{ .ff-labs-wrap{ direction:ltr; overflow:visible; } .ff-labtable td.ff-col-cut, .ff-labtable th.ff-col-cut{ visibility:visible !important; } }   /* en papel: tabla completa, nada oculto (el ocultamiento es solo de pantalla) */   /* «Otros» y notas de fila completa: visibles al deslizar */
 .fc-hist-grid{ grid-template-columns:1fr 1fr; }
 @media (max-width:640px){ .ff-labs-split{ grid-template-columns:1fr; } .fc-hist-grid{ grid-template-columns:1fr; } }
 body.hdr-min #quote-bar, body.hdr-min #header-top{ display:none !important; }

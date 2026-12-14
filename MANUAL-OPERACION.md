@@ -680,7 +680,8 @@ Cada caja tiene un color propio para ubicarla de un vistazo. Columna principal, 
 - **🧪 Tabla de labs: la columna de HOY siempre se ve** (2026.12.14-2): en iPad horizontal y en pantallas de 1366 px
   la fecha más reciente (a la derecha) quedaba cortada y parecía que «no estaban los labs de hoy» (cama 161). Ahora las
   dos mitades caben; si no caben (letra grande), la tabla abre en la fecha más reciente y las viejas se ven deslizando a
-  la izquierda (el nombre del analito y «Otros» quedan fijos).
+  la izquierda (el nombre del analito y «Otros» quedan fijos). Una columna que solo se vería a medias se oculta
+  completa (nunca dígitos sueltos junto al analito). Al imprimir sale la tabla completa, sin nada oculto.
 - **🕓 Cronología** (azul; 19 oct 2026, sustituye a «Entrega / Recibo de guardia», que se confundían):
   UNA sola caja por paciente donde cada guardia anota, con fecha y hora, **lo que pasa y lo que hace**
   (eventos, llamadas, lo que se hizo). El botón **➕ Ahora** agrega un renglón **arriba** con `dd/mm hh:mm GF: `
