@@ -430,11 +430,12 @@ const PT = { id: '7b000000-0000-4000-8000-000000000001', cama: '3-301', exp: '26
   await page.focus('#mf-dr-tipo'); await page.keyboard.type('Jackson', { delay: 5 }); await page.keyboard.press('Enter');
   await page.$eval('#modal-save-btn', b => b.click()); await page.waitForTimeout(300);
   r11.dren = await page.evaluate((k) => getNote(k).drenajes, kF);
-  // d) Esc cierra como ✕: lo escrito en Otros queda firmado en la nota y la ventana cerrada por dentro
+  // d) Esc cierra como ✕: lo escrito en la nota de drenajes queda firmado y la ventana cerrada por dentro
+  //    (dic 2026: antes era «Otros», que ya no se ve: su campo sigue en la ventana pero oculto)
   await page.evaluate((k) => openEditModal(k), kF);
-  await page.focus('#mf-manejo-modal'); await page.keyboard.type('Curación diaria', { delay: 5 });
+  await page.focus('#mf-drenajes-modal'); await page.keyboard.press('Control+End'); await page.keyboard.press('Enter'); await page.keyboard.type('Curación diaria', { delay: 5 });
   await page.keyboard.press('Escape'); await page.waitForTimeout(200);
-  r11.esc = await page.evaluate((k) => ({ otros: getNote(k).manejo, vis: document.getElementById('patient-modal').style.display, clave: _modalCurrentEditKey }), kF);
+  r11.esc = await page.evaluate((k) => ({ otros: getNote(k).drenajes, otrosOculto: getComputedStyle(document.getElementById('mf-manejo-modal').closest('.modal-field')).display === 'none', vis: document.getElementById('patient-modal').style.display, clave: _modalCurrentEditKey }), kF);
   // e) ocultar la app con la ventana abierta (persistBeforeExit): lo escrito se firma en la nota; al cerrar no se refirma
   await page.evaluate((k) => openEditModal(k), kF);
   await page.focus('#mf-pendientes-modal'); await page.keyboard.press('Control+End');
@@ -520,8 +521,8 @@ const PT = { id: '7b000000-0000-4000-8000-000000000001', cama: '3-301', exp: '26
     && /Retirar sonda Foley/.test(r11.notaTrasTarjeta) && /TAC control$/.test(r11.notaTrasTarjeta), JSON.stringify(r11));
   check('F11b-c Drenajes en ✏️ Editar: guardar solo el estado no une los renglones; ➕ (Enter en Tipo) agrega un renglón nuevo firmado',
     r11.drenOk === true && lin(r11.dren).length === 3 && lin(r11.dren)[0] === 'Ana 09.11.26 08:00 - Penrose FID 30 cc seroso' && lin(r11.dren)[1] === 'Beto 10.11.26 09:00 - Blake 50 cc hemático' && stRe.test(lin(r11.dren)[2]) && /Jackson$/.test(r11.dren), JSON.stringify(r11));
-  check('F11d-e Esc cierra ✏️ Editar como ✕ (Otros firmado, ventana cerrada por dentro); ocultar la app con la ventana abierta firma lo escrito y cerrar después no lo refirma',
-    r11.esc && stRe.test(r11.esc.otros || '') && /Curación diaria$/.test(r11.esc.otros) && r11.esc.vis === 'none' && r11.esc.clave === null
+  check('F11d-e Esc cierra ✏️ Editar como ✕ (lo escrito en drenajes firmado, «Otros» oculto en la ventana, ventana cerrada por dentro); ocultar la app con la ventana abierta firma lo escrito y cerrar después no lo refirma',
+    r11.esc && r11.esc.otrosOculto && /Jackson\n/.test(r11.esc.otros || '') && stRe.test((r11.esc.otros || '').split('\n').pop()) && /Curación diaria$/.test(r11.esc.otros) && r11.esc.vis === 'none' && r11.esc.clave === null
     && r11.salir && stRe.test(lin(r11.salir.a)[1] || '') && /Interconsulta a nutrición$/.test(r11.salir.a) && r11.salir.b === r11.salir.a, JSON.stringify(r11));
   check('F11f-g la marca de pegado no pasa a la siguiente ventana y un alta compara contra nada; ➕ Agregar que termina en «Mover» suma lo escrito a la nota (Pendientes firmado, APP tal cual) sin duplicar al paciente',
     r11.pegado === true && r11.mover && r11.mover.cama === '3-399' && r11.mover.n === 1 && stRe.test(lin(r11.mover.pend).slice(-1)[0]) && /Ver TAC de abdomen$/.test(r11.mover.pend) && r11.mover.app === 'HAS', JSON.stringify(r11));
