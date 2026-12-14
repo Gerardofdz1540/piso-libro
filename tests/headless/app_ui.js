@@ -303,7 +303,12 @@ const MOCK = `(() => {
     return Array.from(card.querySelectorAll('.ff-labs .ff-labs-wrap')).map((wr)=>{
       const th = wr.querySelectorAll('thead th'), L = th[th.length-1].getBoundingClientRect(), A = th[0].getBoundingClientRect(), W = wr.getBoundingClientRect();
       const o = wr.querySelector('.ff-stick'); const O = o ? o.getBoundingClientRect() : null;
-      return { ovf: wr.scrollWidth > wr.clientWidth + 1, hoy: th[th.length-1].textContent.trim(), hoyVisible: L.left >= A.right - 1 && L.right <= W.right + 1,
+      // ninguna columna a medias con dígitos a la vista: o entera dentro de la caja, o oculta (ff-col-cut)
+      const medias = []; for (let j = 1; j < th.length; j++) { const r = th[j].getBoundingClientRect(); const dentro = r.left >= A.right - 1 && r.right <= W.right + 1;
+        const oculta = th[j].classList.contains('ff-col-cut') && getComputedStyle(th[j]).visibility === 'hidden'
+          && Array.from(wr.querySelectorAll('tbody tr')).every((tr)=> tr.children.length !== th.length || getComputedStyle(tr.children[j]).visibility === 'hidden');
+        if (!dentro && !oculta) medias.push(th[j].textContent.trim()); if (dentro && th[j].classList.contains('ff-col-cut')) medias.push('oculta-entera:' + th[j].textContent.trim()); }
+      return { medias, cortadas: wr.querySelectorAll('thead th.ff-col-cut').length, ovf: wr.scrollWidth > wr.clientWidth + 1, hoy: th[th.length-1].textContent.trim(), hoyVisible: L.left >= A.right - 1 && L.right <= W.right + 1,
         analito: A.left >= W.left - 1 && A.left <= W.left + 3, otrosVisible: O ? (O.left >= W.left - 1 && O.right <= W.right + 1) : null };
     });
   });
@@ -323,10 +328,16 @@ const MOCK = `(() => {
   await page.evaluate(()=>{ document.documentElement.style.setProperty('--pl-fs-scale','1.4'); renderView(); });
   await page.waitForTimeout(300);
   const u12b = await medir();
+  // deslizar hasta las fechas viejas (rtl: scrollLeft negativo): HOY queda fuera a la derecha y se oculta entera
+  await page.evaluate(()=>{ document.querySelectorAll('.ff-labs .ff-labs-wrap').forEach((wr)=>{ wr.scrollLeft = -wr.scrollWidth; }); });
+  await page.waitForTimeout(300);
+  const u12c = await medir();
   await page.evaluate(()=>{ document.documentElement.style.setProperty('--pl-fs-scale','1'); renderView(); });
-  check('U12 labs en iPad horizontal (1180): la columna de HOY se ve completa (cabe); con letra grande no cabe y aun así abre en HOY, con analito y «Otros» visibles',
+  check('U12 labs en iPad horizontal (1180): la columna de HOY se ve completa (cabe); con letra grande no cabe y aun así abre en HOY, con analito y «Otros» visibles; nunca una columna a medias con dígitos sueltos (al abrir ni al deslizar)',
     u12a.length === 2 && u12a.every((x)=>!x.ovf && x.hoyVisible && x.analito && x.hoy === u12prep.hoy)
-    && u12b.length === 2 && u12b.some((x)=>x.ovf) && u12b.every((x)=>x.hoyVisible && x.analito && x.otrosVisible !== false), JSON.stringify({ u12prep, u12a, u12b }));
+    && u12a.every((x)=>x.medias.length === 0 && x.cortadas === 0)
+    && u12b.length === 2 && u12b.some((x)=>x.ovf) && u12b.every((x)=>x.hoyVisible && x.analito && x.otrosVisible !== false && x.medias.length === 0)
+    && u12c.length === 2 && u12c.every((x)=>x.medias.length === 0 && x.analito && (!x.ovf || !x.hoyVisible)), JSON.stringify({ u12prep, u12a, u12b, u12c }));
 
   check('final: sin errores no capturados', errors.length===0, errors.join(' | '));
   console.log('RESULT APP-UI: '+pass+' passed, '+fail+' failed');

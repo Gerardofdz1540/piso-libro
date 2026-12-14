@@ -4524,7 +4524,8 @@ body.dark .wlo-txt pre{ color:#cbd5e1; }
 .ff-labs-split .ff-labtable th, .ff-labs-split .ff-labtable td{ padding-left:6px; padding-right:6px; }
 .ff-labs-wrap{ direction:rtl; }
 .ff-labs-wrap > .ff-labtable{ direction:ltr; }
-.ff-labtable .ff-stick{ position:sticky; left:10px; display:inline-block; }   /* «Otros» y notas de fila completa: visibles al deslizar */
+.ff-labtable .ff-stick{ position:sticky; left:10px; display:inline-block; }
+.ff-labtable td.ff-col-cut, .ff-labtable th.ff-col-cut{ visibility:hidden; }   /* columna de fecha a medio ver: oculta completa (ver _labsMaskPartial) */   /* «Otros» y notas de fila completa: visibles al deslizar */
 .fc-hist-grid{ grid-template-columns:1fr 1fr; }
 @media (max-width:640px){ .ff-labs-split{ grid-template-columns:1fr; } .fc-hist-grid{ grid-template-columns:1fr; } }
 body.hdr-min #quote-bar, body.hdr-min #header-top{ display:none !important; }
@@ -21004,6 +21005,48 @@ function plExportBackup() {
       } catch (_) {}
       return hh + h;
     }
+    // 🧪 Tabla de labs (14 dic 2026, cama 161): si la tabla no cabe y se desliza, una columna de fecha a medio ver
+    // (tapada por la columna fija del analito a la izquierda, o cortada en el borde derecho) dejaba ver solo unos
+    // dígitos («31» de «331» junto a «Plaq») que se leían como un valor real. Esas columnas a medias se ocultan
+    // completas (visibility) y se recalcula al deslizar y al cambiar de tamaño; las columnas enteras no se tocan.
+    function _labsMaskPartial(wr) {
+      try {
+        const t = wr && wr.querySelector("table.ff-labtable"); if (!t) return;
+        const th = t.querySelectorAll("thead th"); if (th.length < 2) return;
+        const W = wr.getBoundingClientRect(), aR = th[0].getBoundingClientRect().right;
+        const ovf = wr.scrollWidth > wr.clientWidth + 1;
+        const cut = [];
+        for (let j = 1; j < th.length; j++) {
+          const r = th[j].getBoundingClientRect();
+          cut[j] = ovf && (r.left < aR - 1 || r.right > W.right + 1);
+        }
+        t.querySelectorAll("tr").forEach(function (tr) {
+          const cs = tr.children; if (cs.length !== th.length) return;   // filas de colspan («Otros», notas): no
+          for (let j = 1; j < cs.length; j++) cs[j].classList.toggle("ff-col-cut", !!cut[j]);
+        });
+      } catch (_) {}
+    }
+    (function _labsMaskInit() {
+      if (typeof window === "undefined" || window.__labsMaskInit) return; window.__labsMaskInit = true;
+      const pend = new Set(); let raf = 0;
+      const flush = function () { raf = 0; pend.forEach(_labsMaskPartial); pend.clear(); };
+      const q = function (wr) { pend.add(wr); if (!raf) raf = requestAnimationFrame(flush); };
+      const seen = new WeakSet();
+      const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(function (es) { es.forEach(function (e) { const w = e.target.closest ? e.target.closest(".ff-labs-wrap") : null; if (w) q(w); }); }) : null;
+      const scan = function () {
+        document.querySelectorAll(".ff-labs-wrap").forEach(function (wr) {
+          if (seen.has(wr)) return; seen.add(wr);
+          wr.addEventListener("scroll", function () { q(wr); }, { passive: true });
+          if (ro) { ro.observe(wr); const tb = wr.querySelector("table"); if (tb) ro.observe(tb); } q(wr);   // la tabla cambia con 🔠 Letra aunque la caja no
+        });
+      };
+      const start = function () {
+        scan();
+        try { new MutationObserver(function () { scan(); }).observe(document.body, { childList: true, subtree: true }); } catch (_) {}
+        window.addEventListener("resize", function () { document.querySelectorAll(".ff-labs-wrap").forEach(q); });
+      };
+      if (document.body) start(); else document.addEventListener("DOMContentLoaded", start);
+    })();
     function fcJump(k, name) {
       const ek = k.replace(/[^a-zA-Z0-9]/g, "_");
       const el = document.getElementById("sec-" + name + "-" + ek);
