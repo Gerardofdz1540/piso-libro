@@ -121,11 +121,12 @@ const today = iso(new Date()); const ayer = iso(new Date(Date.now() - 86400e3));
     handleRisChange({ eventType: 'INSERT', new: { id: 777, exp: p.exp, patient_id: p._supa_id, paciente: p.nombre, fecha: a.ayer, hora: '10:00', modalidad: 'CT', estudios: 'TAC ABDOMEN CONTRASTADA',
       reporte: 'HALLAZGOS: ... CONCLUSIÓN: DERRAME PLEURAL BILATERAL. ATENTAMENTE DR RADIOLOGO', critico: false, scraped_at: new Date().toISOString() } });
     await new Promise(r => setTimeout(r, 400));
-    // La caja de Cronología y su botón ✨ Resumen ya no están en la tarjeta (el dato nd.entrega se conserva):
-    // ✨ Resumen se invoca directo (applyPaseInteligente sigue existiendo).
+    // La caja de Cronología ya no está en la tarjeta (el dato nd.entrega se conserva); ✨ Resumen pasó a la cabecera de
+    // Pendientes / Plan (dic 2026) y se toca ahí.
     const card = document.querySelector('#card-' + CSS.escape(k));
-    const sinBtn = !(card && card.querySelector('.pase-inteligente-btn'));
-    applyPaseInteligente(k);
+    const btnRes = card && card.querySelector('[id^="sec-plan-"] .pase-inteligente-btn');
+    const sinBtn = !!btnRes;   // (nombre histórico del campo: ahora significa «el botón está en Plan»)
+    if (btnRes) btnRes.click(); else applyPaseInteligente(k);
     await new Promise(r => setTimeout(r, 200));
     const ov = document.getElementById('resumen-overlay');
     const resumen = (document.getElementById('resumen-texto') || {}).textContent || '';

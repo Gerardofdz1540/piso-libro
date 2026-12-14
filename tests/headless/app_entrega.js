@@ -116,7 +116,7 @@ const MOCK = `(() => {
     const R = buildEntregaResumen(patients[0], nd);
     const txt = entregaResumenTexto(patients[0], nd);
     _rerenderCard(k);
-    const btn = document.querySelector('#card-' + CSS.escape(k) + ' .pase-inteligente-btn');
+    const btn = document.querySelector('#card-' + CSS.escape(k) + ' [id^="sec-plan-"] .pase-inteligente-btn');   // dic 2026: ✨ Resumen pasó a la cabecera de Pendientes / Plan
     // ✨ Resumen (27 oct 2026): solo se MUESTRA en una ventana; la Cronología no se toca.
     applyPaseInteligente(k); const e1 = getNote(k).entrega;
     const ov = document.getElementById('resumen-overlay'); const vis = !!(ov && ov.style.display === 'flex');
@@ -147,7 +147,7 @@ const MOCK = `(() => {
     txtLabs: tl[4] === '🧪 Labs ' + e3.dmH + ': Hb 7.4▼ (de 9.1) · K 6.1▲ (de 4.0) · Lac 3.1 · INR ≈1.52▲ (de 1.20)',   // TP 19.8 es "anormal", no crítico → no estorba
     txtNuevo: tl[5] === '🆕 Nuevo: ' + e3.dmH + ' Pendientes: TAC de control · ' + e3.dmH + ' IC: IC a nefrología por LRA · ' + e3.dmA + ' se solicitó TAC de control · ' + e3.dmA + ' US (RIS): estudio realizado, reporte pendiente · ' + e3.dmH + ' se colocó Saratoga I · ' + e3.dmH + ' CT TAC ABDOMEN: COLECCIÓN SUBFRÉNICA DE 6 CM.',
     txtPend: tl[6] === '📋 Pendientes: TAC de control · Valoración por nutrición · No olvidar: Pedir CE',
-    sinCajaNiBoton: e3.cardOk && e3.btn === null && e3.taGone && e3.ancGone && e3.cronoGone,
+    sinCajaNiBoton: e3.cardOk && /Resumen/.test(e3.btn || '') && e3.taGone && e3.ancGone && e3.cronoGone,
     soloVer: e3.vis && e3.shown === e3.txt && e3.e1 === e3.orig,
     sinEscribir: e3.e2 === e3.orig && e3.ndEntrega === e3.orig && e3.alerts === 0,
     // la Entrega viaja dentro de checklist.__pl_note_meta (buildChecklistForSync), no como columna propia: el resumen NO se sube
