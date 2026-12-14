@@ -295,6 +295,39 @@ const MOCK = `(() => {
     && u11.qxFechaSigue && u11.dirty.includes('ck_cirugias') && u11.noOldBoxes && u11.drenNote && /APP \/ PA/.test(u11.histTitle) && !/Qx/.test(u11.histTitle) && u11.colored && u11.noCrono && u11.afterRemove === 1
     && u11.entrega === '— Recibido 18/10 07:30 DG —\nVIGILAR SANGRADO\n\nPendiente TAC control\nK 2.9 en reposición' && u11.recibo === '' && u11.reciboTa === null && u11.entregaTa === null && u11.dirty2.includes('entrega') && u11.dirty2.includes('ck_recibo') && u11.entrega3 === u11.entrega && u11.recibo3 === '', JSON.stringify(u11));
 
+  // U12 (14 dic 2026, cama 161 «no están los labs de hoy»): en iPad horizontal (1180) la columna de HOY quedaba cortada
+  // a la derecha de la tabla de labs. Debe verse completa con letra normal (cabe) y, con letra grande (no cabe), la caja
+  // abre en la fecha más reciente; la columna del analito y la etiqueta «Otros» siguen visibles.
+  const medir = async () => page.evaluate(()=>{
+    const k = pid(patients[0]); const card = document.getElementById('card-' + k);
+    return Array.from(card.querySelectorAll('.ff-labs .ff-labs-wrap')).map((wr)=>{
+      const th = wr.querySelectorAll('thead th'), L = th[th.length-1].getBoundingClientRect(), A = th[0].getBoundingClientRect(), W = wr.getBoundingClientRect();
+      const o = wr.querySelector('.ff-stick'); const O = o ? o.getBoundingClientRect() : null;
+      return { ovf: wr.scrollWidth > wr.clientWidth + 1, hoy: th[th.length-1].textContent.trim(), hoyVisible: L.left >= A.right - 1 && L.right <= W.right + 1,
+        analito: A.left >= W.left - 1 && A.left <= W.left + 3, otrosVisible: O ? (O.left >= W.left - 1 && O.right <= W.right + 1) : null };
+    });
+  });
+  const u12prep = await page.evaluate(()=>{
+    const k = pid(patients[0]); const nd = getNote(k);
+    if (typeof _paseCols !== 'undefined' && _paseCols) togglePaseMode();
+    const d = (n)=>{ const x = new Date(); x.setDate(x.getDate() - n); return x.toISOString().slice(0,10); };
+    const labs = { hb:'10.10', leucos:'15.54', plaq:'331', glu:'112.0', cr:'1.28', bun:'22.0', urea:'47.1', k:'4.49', na:'130.0', cl:'96.6', ca:'8.20', mg:'1.6', p:'5.6',
+      pcr:'223.40', pct:'2.24', alb:'2.1', ggt:'213.0', fa:'173.0', mcv:'91.50', mch:'28.80', mchc:'31.50' };
+    nd.labHistory = [0,2,5,7].map((n)=>({ fecha: d(n), labs: Object.assign({}, labs) }));
+    noteData[k] = nd; return { hoy: fmtDateChip(d(0)) };
+  });
+  await page.setViewportSize({ width:1180, height:820 });
+  await page.evaluate(()=>{ document.documentElement.style.setProperty('--pl-fs-scale','1'); renderView(); });
+  await page.waitForTimeout(300);
+  const u12a = await medir();
+  await page.evaluate(()=>{ document.documentElement.style.setProperty('--pl-fs-scale','1.4'); renderView(); });
+  await page.waitForTimeout(300);
+  const u12b = await medir();
+  await page.evaluate(()=>{ document.documentElement.style.setProperty('--pl-fs-scale','1'); renderView(); });
+  check('U12 labs en iPad horizontal (1180): la columna de HOY se ve completa (cabe); con letra grande no cabe y aun así abre en HOY, con analito y «Otros» visibles',
+    u12a.length === 2 && u12a.every((x)=>!x.ovf && x.hoyVisible && x.analito && x.hoy === u12prep.hoy)
+    && u12b.length === 2 && u12b.some((x)=>x.ovf) && u12b.every((x)=>x.hoyVisible && x.analito && x.otrosVisible !== false), JSON.stringify({ u12prep, u12a, u12b }));
+
   check('final: sin errores no capturados', errors.length===0, errors.join(' | '));
   console.log('RESULT APP-UI: '+pass+' passed, '+fail+' failed');
   await browser.close();

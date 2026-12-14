@@ -4516,6 +4516,15 @@ body.dark .wlo-txt pre{ color:#cbd5e1; }
 @keyframes fc-flash{ 0%{ box-shadow:0 0 0 3px rgba(14,116,144,.55); } 100%{ box-shadow:0 0 0 0 rgba(14,116,144,0); } }
 .ff-labs-split{ display:grid; grid-template-columns:1fr 1fr; gap:6px; align-items:start; }
 .ff-labs-split .ff-labs-wrap{ min-width:0; }
+/* 14 dic 2026 (cama 161): en iPad horizontal (1180) y 1366 px cada mitad quedaba ~33 px más ancha que su caja y
+   abría pegada a la izquierda → la columna de HOY (la más reciente, a la derecha) salía cortada y parecía que «no
+   estaban los labs de hoy». (1) Menos relleno lateral en las dos mitades: ya caben. (2) Si aun así no cabe (letra
+   grande, pantalla angosta), la caja abre desplazada al FINAL (direction:rtl en el contenedor) → siempre se ve la
+   fecha más reciente; la columna del analito sigue fija a la izquierda y las fechas viejas quedan al deslizar. */
+.ff-labs-split .ff-labtable th, .ff-labs-split .ff-labtable td{ padding-left:6px; padding-right:6px; }
+.ff-labs-wrap{ direction:rtl; }
+.ff-labs-wrap > .ff-labtable{ direction:ltr; }
+.ff-labtable .ff-stick{ position:sticky; left:10px; display:inline-block; }   /* «Otros» y notas de fila completa: visibles al deslizar */
 .fc-hist-grid{ grid-template-columns:1fr 1fr; }
 @media (max-width:640px){ .ff-labs-split{ grid-template-columns:1fr; } .fc-hist-grid{ grid-template-columns:1fr; } }
 body.hdr-min #quote-bar, body.hdr-min #header-top{ display:none !important; }
@@ -12405,8 +12414,8 @@ function plExportBackup() {
           return has;
         }).map(function(p){ return cellRow(p[0], p[1]); });
         var mainRows = mainRowList.join('');
-        var hiddenNote = (_pase && _hiddenEmpty) ? '<tr class="ff-otros-h"><td colspan="' + (shown.length + 1) + '" style="font-weight:600;text-transform:none;letter-spacing:0">' + _hiddenEmpty + ' analitos sin valor ocultos (modo Pase)</td></tr>' : '';
-        var inrNote = Object.keys(inrEst).length ? '<tr class="ff-otros-h ff-inr-note"><td colspan="' + (shown.length + 1) + '" style="font-weight:600;text-transform:none;letter-spacing:0">≈ INR estimado = TP ÷ testigo (WinLab no reporta INR)</td></tr>' : '';
+        var hiddenNote = (_pase && _hiddenEmpty) ? '<tr class="ff-otros-h"><td colspan="' + (shown.length + 1) + '" style="font-weight:600;text-transform:none;letter-spacing:0"><span class="ff-stick">' + _hiddenEmpty + ' analitos sin valor ocultos (modo Pase)</span></td></tr>' : '';
+        var inrNote = Object.keys(inrEst).length ? '<tr class="ff-otros-h ff-inr-note"><td colspan="' + (shown.length + 1) + '" style="font-weight:600;text-transform:none;letter-spacing:0"><span class="ff-stick">≈ INR estimado = TP ÷ testigo (WinLab no reporta INR)</span></td></tr>' : '';
         // ── OTROS: labs estándar con valor que NO están en tu orden ──
         var labelMap = {}, fieldOrder = {};
         if(typeof LAB_FIELDS !== "undefined" && Array.isArray(LAB_FIELDS)){
@@ -12449,7 +12458,7 @@ function plExportBackup() {
         }).join('');
         var otros = "";
         if(otherRows || extraRows){
-          otros = '<tr class="ff-otros-h"><td colspan="' + (shown.length + 1) + '">Otros</td></tr>' + otherRows + extraRows;
+          otros = '<tr class="ff-otros-h"><td colspan="' + (shown.length + 1) + '"><span class="ff-stick">Otros</span></td></tr>' + otherRows + extraRows;
         }
         var hdr = '<div class="ff-labs-h">Labs <button type="button" class="ff-chart-btn" onclick="openLabCharts(\'' + k + '\')">📈 Gráficas</button> <button type="button" class="ff-chart-btn" data-testid="lab-corregir" onclick="openLabEditor(\'' + k + '\')" title="Corregir un valor mal transcrito (el robot ya no lo cambia) o capturar uno que falta">✏️ Corregir</button></div>' + _robotHtml;
         function tbl(rows){ return '<div class="ff-labs-wrap"><table class="ff-labtable"><thead>' + head + '</thead><tbody>' + rows + '</tbody></table></div>'; }
@@ -32893,7 +32902,7 @@ Esquema exacto a devolver (deja "" si el campo no está en el documento, false p
     // que volvió— se actualiza sola (_plVersionAutoActualizar); si algo no se alcanza a subir, no recarga y queda la barra.
     // Sin red o si version.json falla, nada. En pruebas automatizadas (navigator.webdriver) y en copias
     // locales (localhost, file://) no se revisa nada, salvo con window.__PL_BUILD_TEST__ (tests/headless/app_hotfix_carga.js).
-    const PL_BUILD = "2026.12.14-1";
+    const PL_BUILD = "2026.12.14-2";
     const PL_VER_PRIMERA_MS = 15000, PL_VER_CADA_MS = 3 * 60000, PL_VER_MIN_MS = 60000, PL_VER_SUBIR_MS = 8000;
     // «Actualizar»: espera máxima a que el SW nuevo tome el control y, si la recarga no ocurre, cuándo la barra se rescata.
     const PL_VER_SW_MS = 8000, PL_VER_RESCATE_MS = 15000;
