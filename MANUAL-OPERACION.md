@@ -665,8 +665,9 @@ Cada caja tiene un color propio para ubicarla de un vistazo. Columna principal, 
 - **💉 Manejo médico actual** (verde azulado).
 - **⚠️ Pendientes / Plan** (ámbar).
 - **Dic 2026 (2026.12.14-1): se quitaron de la tarjeta las cajas 🕓 Cronología de guardias y 🗂️ Otros** (pedido de
-  Gera: ocupaban mucho espacio). **No se borró nada**: lo escrito sigue en la base, en 🕘 historial, en la impresión y en
-  la nota de alta (que sigue usando la Cronología). Ya no aparecen en la ficha, la barra de saltos, la Hoja de visita,
+  Gera: ocupaban mucho espacio). **No se borró nada**: lo escrito sigue en la base, en 🕘 historial y en la nota de alta (que
+  sigue usando la Cronología); ya no sale en la impresión. Lo escrito a mano que se guardó como imagen en esas cajas se
+  ve (solo lectura) dentro de ⚠️ Pendientes / Plan. Ya no aparecen en la ficha, la barra de saltos, la Hoja de visita,
   la tarjeta simple, la búsqueda ni en el dictado / lienzo ✍️. **✨ Resumen** pasó a la cabecera de ⚠️ Pendientes / Plan;
   el aviso 🩸 de cruce sanguíneo va debajo de Pendientes; «📋 Insertar» de la calculadora de corrección va a Pendientes.
   Lo de abajo describe cómo eran antes.

@@ -1800,8 +1800,7 @@
         "labs labs labs labs"
         "hist hist cx cx"
         "ic ic img plan"
-        "guardia guardia guardia guardia"
-        "manejo manejo roles roles"
+        "roles roles roles roles"
         "sug ind diag diag";
       gap: 8px;
     }
@@ -1839,13 +1838,13 @@
     @media (max-width: 1000px) {
       body.pl-hoja .fc-bento {
         grid-template-columns: repeat(2, minmax(0, 1fr));
-        grid-template-areas: "rec rec" "dx dx" "pase pase" "labs labs" "hist hist" "cx cx" "ic ic" "img plan" "guardia guardia" "manejo roles" "sug ind" "diag diag";
+        grid-template-areas: "rec rec" "dx dx" "pase pase" "labs labs" "hist hist" "cx cx" "ic ic" "img plan" "roles roles" "sug ind" "diag diag";
       }
     }
     @media (max-width: 640px) {
       body.pl-hoja .fc-bento {
         grid-template-columns: minmax(0, 1fr);
-        grid-template-areas: "rec" "dx" "pase" "labs" "hist" "cx" "ic" "img" "plan" "guardia" "manejo" "roles" "sug" "ind" "diag";
+        grid-template-areas: "rec" "dx" "pase" "labs" "hist" "cx" "ic" "img" "plan" "roles" "sug" "ind" "diag";
       }
       body.pl-hoja .fc-hist-grid { grid-template-columns: 1fr; }
       body.pl-hoja .fc-side-g2 { grid-template-columns: 1fr !important; }
@@ -3083,6 +3082,7 @@
     .vp-res.vp-hi, .vm-chip.vm-hi { background: #fee2e2; border-color: #fca5a5; color: #991b1b; }
     .vp-res.vp-na, .vm-chip.vm-na { background: #f1f5f9; border-color: #cbd5e1; color: #64748b; font-weight: 600; }
     /* Índice urinario (28 oct 2026); 30 oct: uresis, horas, peso y resultado en un mismo grupo, en renglón */
+    .pm-field.pm-resc { border-color: #fdba74; } body.dark .pm-field.pm-resc { border-color: #9a3412; }
     .pm-field.pm-iu-calc { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 3px; padding: 2px 5px; border: 1px dashed #5eead4; border-radius: 8px; }
     body.dark .pm-field.pm-iu-calc { border-color: #0f766e; }
     .iu-res { font-size: 11px; font-weight: 800; white-space: nowrap; padding: 1px 7px; border-radius: 10px; margin-left: 2px; }
@@ -11371,7 +11371,7 @@ function plExportBackup() {
         labs: { hb: "", leucos: "", plaq: "", cr: "", glu: "", na: "", k: "", alb: "", pcr: "", pct: "", inr: "", urea: "", fecha_labs: "" },
         labHistory: [], imagenHistory: [],
         checklist: { npo: false, npo_dias: "", atb: false, atb_nombre: "", atb_dias: "", tvp: false, tvp_tipo: "", tvp_dosis: "", tvp_otro: "", dieta: "", dren: false, cur_necesita: false, cur_realizada: false, npt: false, npt_pct: "", npt_fecha: "", sexo: "", pendientes_mips: "", pendientes_r1: "", interconsultas: "", cultivos: "",
-          pm_fc: "", pm_fr: "", pm_temp: "", pm_sao2: "", pm_o2l: "", pm_ta: "", pm_uresis: "", pm_uresis_h: "", pm_dxtx: "", pm_iu: "", /* FIX-v47 · pm_uresis_h: horas de la uresis (índice urinario) */
+          pm_fc: "", pm_fr: "", pm_temp: "", pm_sao2: "", pm_o2l: "", pm_ta: "", pm_uresis: "", pm_uresis_h: "", pm_dxtx: "", pm_resc: "", pm_resc_h: "", pm_iu: "", /* FIX-v47 · pm_uresis_h: horas de la uresis (índice urinario) */
           pm_fecha: "", pm_hist: [], /* oct 2026: fecha de los vitales del pase e historial por día */
           pm_sng: false, pm_sng_desc: "", pm_prs1: false, pm_prs1_desc: "", pm_prs2: false, pm_prs2_desc: "", pm_prs3: false, pm_prs3_desc: "",
           pm_estoma: false, pm_estoma_desc: "", pm_estoma_tipo: "", pm_estoma_gasto: "", pm_balance: "", pm_sep: false, pm_sep_gasto: "", pm_sep_fuga: false, pm_sep_fuga_grado: "", pm_hxqx: "",
@@ -11885,6 +11885,7 @@ function plExportBackup() {
       if(_plneVal2(ck.pm_ta)) vit.push("TA "+_plneVal2(ck.pm_ta)+" MMHG"+(_pam!==null?" (PAM "+_pam+" MMHG)":"")+(_vpTxt?" "+_vpTxt:""));
       else if(_vpTxt) vit.push(_vpTxt);
       if(_plneVal2(ck.pm_dxtx)) vit.push("GLUCEMIA CAPILAR "+_plneVal2(ck.pm_dxtx)+" MG/DL");
+      if(_plneVal2(ck.pm_resc)){ var _rn=_plneVal2(ck.pm_resc); vit.push((_rn==="1"?"1 RESCATE":_rn+" RESCATES")+" DE INSULINA EN "+(_plneVal2(ck.pm_resc_h)||"24")+" HORAS"); }
       var o=_plneVal2(ck.nota_o);
       var disp=_plneDispositivos(ck);
       var obj="PACIENTE "+SX+(vit.length?", CON "+vit.join(", "):"")+". "+(o?_plneOra(o):"[EXPLORACIÓN FÍSICA: ESTADO DE ALERTA, MUCOSAS, TÓRAX, PRECORDIO, ABDOMEN, HERIDA QUIRÚRGICA, EXTREMIDADES].");
@@ -18599,7 +18600,7 @@ function plExportBackup() {
       const by = meta && isPlainObject(meta.by) ? meta.by : {}, out = [];
       Object.keys(by).forEach(function (f) {
         const b = by[f], t = b && b.t ? Date.parse(b.t) : NaN;
-        if (!(t >= desde) || f === "winlab_alias") return;
+        if (!(t >= desde) || f === "winlab_alias" || f === "entrega" || f === "manejo") return;   // dic 2026: cajas quitadas de la tarjeta (no hay a dónde saltar)
         const lbl = _undoFieldLabel(f);
         out.push({ f: f, sec: PL_QC_SEC[f] || "pase", label: lbl === f ? f.replace(/_/g, " ") : lbl, u: toSafeString(b.u || b.i), i: toSafeString(b.i || toSafeString(b.u).slice(0, 2).toUpperCase()), t: t });
       });
@@ -20031,14 +20032,14 @@ function plExportBackup() {
     function _egVitales(ck) {
       ck = ck || {};
       const v = function (x) { return toSafeString(x).trim(); };
-      const F = ["fc", "fr", "temp", "sao2", "o2l", "ta", "dxtx"];
-      let src = {}; F.forEach(function (f) { src[f] = v(ck["pm_" + f]); });
+      const F = ["fc", "fr", "temp", "sao2", "o2l", "ta", "dxtx", "resc"];
+      let src = {}; F.forEach(function (f) { src[f] = v(ck["pm_" + f]); }); src.resc_h = v(ck.pm_resc_h);
       let fecha = v(ck.pm_fecha);
       if (!F.some(function (f) { return src[f]; })) {
         const hist = (Array.isArray(ck.pm_hist) ? ck.pm_hist : []).filter(function (h) { return h && F.some(function (f) { return v(h[f]); }); })
           .sort(function (a, b) { return String(b.fecha || "").localeCompare(String(a.fecha || "")); });
         if (!hist.length) return { items: [], fecha: "" };
-        src = {}; F.forEach(function (f) { src[f] = v(hist[0][f]); }); fecha = v(hist[0].fecha);
+        src = {}; F.forEach(function (f) { src[f] = v(hist[0][f]); }); src.resc_h = v(hist[0].resc_h); fecha = v(hist[0].fecha);
       }
       const it = [];
       if (src.ta) { const pam = (typeof vpPam === "function") ? vpPam(src.ta) : null; it.push("TA " + src.ta + (pam !== null ? " (PAM " + pam + ")" : "")); }
@@ -20047,6 +20048,7 @@ function plExportBackup() {
       if (src.temp) it.push("T " + src.temp + " °C");
       if (src.sao2 || src.o2l || ck.pm_vent) it.push("SaO₂ " + (src.sao2 ? src.sao2 + " %" : "—") + (ck.pm_vent ? " con VMI" : (src.o2l ? " con O₂ " + src.o2l + " L" : "")));
       if (src.dxtx) it.push("Dxtx " + src.dxtx);
+      if (src.resc) it.push("Rescates " + src.resc + " en " + (src.resc_h || "24") + " h");
       return { items: it, fecha: (fecha && fecha !== todayStr()) ? fecha : "" };
     }
     // 🦠 Cultivos: los de WinLab (germen y antibiograma, o "en proceso"), los micro capturados a mano en labs y los
@@ -20747,7 +20749,7 @@ function plExportBackup() {
       }
 
       /* FIX-v47: plantilla COMPLETA del pase matutino, calcada de la hoja GoodNotes */
-      var PM = [["FC","pm_fc"],["T °C","pm_temp"],["TA","pm_ta"],["FR","pm_fr"],["SaO₂","pm_sao2"],["Dxtx","pm_dxtx"],["IU","pm_iu"],["O₂ L","pm_o2l"],["Uresis","pm_uresis"]];
+      var PM = [["FC","pm_fc"],["T °C","pm_temp"],["TA","pm_ta"],["FR","pm_fr"],["SaO₂","pm_sao2"],["Dxtx","pm_dxtx"],["Rescates","pm_resc"],["Resc. en h","pm_resc_h"],["IU","pm_iu"],["O₂ L","pm_o2l"],["Uresis","pm_uresis"]];
       var pmHtml = PM.map(function(f){ return pmInput(f[0], f[1]); }).join("");
       var PM2 = [["SNG","pm_sng_desc"],["HxQx","pm_hxqx"],["PRS","pm_prs1_desc"],["PRS₂","pm_prs2_desc"],["Estoma","pm_estoma_desc"],["SEP","pm_sep_gasto"],["Balance","pm_balance"]];
       var pm2Html = PM2.map(function(f){ return pmInput(f[0], f[1]); }).join("");
@@ -22568,10 +22570,12 @@ function plExportBackup() {
           placeholder="Pendientes / Plan...">${esc(nd.pendientes || "")}</textarea>
         ${renderFotoStrip(k, "ink:pendientes", _fotoList(nd, "ink:pendientes", false), { add: false })}
         ${renderPendList(nd, k)}
+        ${cruceText ? `<div style="font-size:10px;color:#dc2626;font-weight:600;margin-top:6px;padding:3px 6px;background:#fef2f2;border-radius:4px;border-left:3px solid #dc2626" data-testid="cruce-aviso">${esc(cruceText)}</div>` : ""}
+        ${["entrega", "manejo"].map(function (f) { const L = _fotoList(nd, "ink:" + f, false); return (L && L.length) ? `<div class="pcomp" data-testid="ink-antiguo-${f}">✍️ Escrito a mano en la caja anterior «${f === "entrega" ? "Cronología" : "Otros"}» (solo se ve):</div>` + renderFotoStrip(k, "ink:" + f, L, { add: false }) : ""; }).join("")}
       </div>
       <!-- dic 2026 (pedido de Gera): se quitaron de la tarjeta las cajas 🕓 Cronología de guardias (nd.entrega) y 🗂️ Otros
-           (nd.manejo). Lo escrito NO se borra: sigue en la base, en la impresión y en la nota de alta (Cronología). -->
-      ${cruceText ? `<div style="font-size:10px;color:#dc2626;font-weight:600;margin-top:6px;padding:3px 6px;background:#fef2f2;border-radius:4px;border-left:3px solid #dc2626">${esc(cruceText)}</div>` : ""}
+           (nd.manejo). Lo escrito NO se borra: sigue en la base, en 🕘 historial y en la nota de alta (Cronología). El aviso
+           🩸 de cruce y lo escrito a mano que se guardó como imagen en esas cajas se muestran ahora dentro de Plan. -->
       <div class="fc-secs">
       ${fcSec("historia", k, "📋 Historia · APP / PA", (toSafeString(nd.app).trim() || toSafeString(nd.pa).trim()) ? "con texto" : "vacío",
         `<div class="grid-2 fc-hist-grid fc-blk fc-blk-hist" style="margin-top:0">
@@ -33170,7 +33174,7 @@ Esquema exacto a devolver (deja "" si el campo no está en el documento, false p
     // Pase matutino con FECHA (oct 2026): los vitales llevan el día en que se tomaron (pm_fecha). Al primer
     // dato de un día nuevo, los del día anterior pasan al historial (pm_hist, 14 días) y la fila queda
     // limpia para el pase de hoy, como en la hoja de GoodNotes donde cada día tiene su renglón.
-    const PM_DAILY = ["pm_fc", "pm_fr", "pm_temp", "pm_sao2", "pm_o2l", "pm_ta", "pm_uresis", "pm_uresis_h", "pm_dxtx", "pm_iu", "pm_balance"];
+    const PM_DAILY = ["pm_fc", "pm_fr", "pm_temp", "pm_sao2", "pm_o2l", "pm_ta", "pm_uresis", "pm_uresis_h", "pm_dxtx", "pm_resc", "pm_resc_h", "pm_iu", "pm_balance"];
     function _pmRollover(k, cl) {
       const today = todayStr();
       if (cl.pm_fecha === today) return false;
@@ -33224,6 +33228,7 @@ Esquema exacto a devolver (deja "" si el campo no está en el documento, false p
       add("FC", h.fc); add("FR", h.fr); add("T", h.temp); add("SaO₂", h.sao2, "%"); add("O₂", h.o2l, " L"); add("TA", h.ta);
       add("Uresis", h.uresis, toSafeString(h.uresis_h).trim() ? " en " + toSafeString(h.uresis_h).trim() + " h" : "");
       add("Dxtx", h.dxtx);
+      add("Rescates", h.resc, " en " + (toSafeString(h.resc_h).trim() || "24") + " h");
       if (toSafeString(h.iu).trim()) add("IU", h.iu);
       else { const iu = iuCalc(h.uresis, peso, h.uresis_h); if (iu) parts.push("IU " + vpFmt(iu.v, 2) + " mL/kg/h"); }
       add("Bal", h.balance);
@@ -33868,7 +33873,7 @@ Esquema exacto a devolver (deja "" si el campo no está en el documento, false p
           </div>
           <textarea class="cx-in cx-in-hal" rows="${_cxRows(c.hallazgos, 60)}" autocorrect="off" autocapitalize="sentences" spellcheck="false" placeholder="Hallazgos / técnica / complicaciones" data-ck="${k}" data-id="${id}" data-f="hallazgos" oninput="updateCirugia(this.dataset.ck,this.dataset.id,this.dataset.f,this.value);_autoResizeTA(this)">${esc(c.hallazgos || "")}</textarea>
           <div class="cx-meta">
-            <input class="cx-in cx-sang" inputmode="decimal" autocorrect="off" autocapitalize="off" spellcheck="false" value="${esc(c.sangrado || "")}" size="${Math.max(5, toSafeString(c.sangrado).length + 1)}" placeholder="🩸 mL" data-ck="${k}" data-id="${id}" data-f="sangrado" oninput="updateCirugia(this.dataset.ck,this.dataset.id,this.dataset.f,this.value);this.size=Math.max(5,this.value.length+1)" title="Sangrado transoperatorio"/>
+            <input class="cx-in cx-sang" inputmode="decimal" autocorrect="off" autocapitalize="off" spellcheck="false" value="${esc(c.sangrado || "")}" size="${Math.max(5, toSafeString(c.sangrado).length + 1)}" placeholder="🩸 mL" data-ck="${k}" data-id="${id}" data-f="sangrado" oninput="updateCirugia(this.dataset.ck,this.dataset.id,this.dataset.f,this.value);this.size=Math.max(5,this.value.length+1);_autoResizeTA(this.parentElement.querySelector('.cx-cir'))" title="Sangrado transoperatorio"/>
             <textarea class="cx-in cx-cir" rows="${_cxRows(c.cirujano, 22)}" autocorrect="off" autocapitalize="words" spellcheck="false" placeholder="Cirujano" title="${esc(c.cirujano || "Cirujano")}" data-ck="${k}" data-id="${id}" data-f="cirujano" oninput="updateCirugia(this.dataset.ck,this.dataset.id,this.dataset.f,this.value);_autoResizeTA(this)">${esc(c.cirujano || "")}</textarea>
             ${_cxEstructuraHtml(k, c)}
             ${renderFotoStrip(k, "cx:" + String(c.id || ""), c.fotos, { add: true, label: "Foto de la nota postquirúrgica (cámara o galería): la IA llena los campos vacíos", tail: _cxAiTail(k, c) })}
@@ -34374,7 +34379,11 @@ Esquema exacto a devolver (deja "" si el campo no está en el documento, false p
         `<span class="pm-label" title="Horas en que se juntó la uresis (vacío = 24 h)">mL en</span><input class="pm-input" inputmode="decimal" autocorrect="off" autocapitalize="off" spellcheck="false" value="${esc(cl.pm_uresis_h || "")}" placeholder="24" data-ck="${k}" data-field="pm_uresis_h" oninput="updatePmField(this.dataset.ck,this.dataset.field,this.value)" style="width:38px" title="Horas en que se juntó la uresis (vacío = 24 h)"/><span class="pm-label">h ·</span>` +
         `<span class="pm-label">⚖️</span><input class="pm-input" inputmode="decimal" autocorrect="off" autocapitalize="off" spellcheck="false" value="${esc(cl.pm_peso || "")}" placeholder="kg" data-ck="${k}" data-field="pm_peso" data-testid="iu-peso" oninput="updatePmField(this.dataset.ck,this.dataset.field,this.value)" style="width:44px" title="Peso en kg (el mismo de la fila Clínico y del vasopresor)"/><span class="pm-label">kg →</span>` +
         `<span class="pm-iu" title="Índice urinario = uresis ÷ peso ÷ horas">${_iuSpan(cl, ek)}</span></div>` +
-        `<div class="pm-field"><span class="pm-label">DxTx</span>${pmInp("dxtx")}</div>`;
+        `<div class="pm-field"><span class="pm-label">DxTx</span>${pmInp("dxtx")}</div>` +
+        // 💉 Rescates de insulina (14 dic 2026, pedido de Gera): cuántos y en cuántas horas (vacío = 24 h), junto a la DxTx.
+        `<div class="pm-field pm-iu-calc pm-resc" data-testid="resc"><span class="pm-label" title="Rescates de insulina: cuántos se pusieron y en cuántas horas">💉 Rescates</span>` +
+        `<input class="pm-input" inputmode="decimal" autocorrect="off" autocapitalize="off" spellcheck="false" value="${esc(cl.pm_resc || "")}" placeholder="—" data-ck="${k}" data-field="pm_resc" data-testid="resc-n" oninput="updatePmField(this.dataset.ck,this.dataset.field,this.value)" style="width:40px" title="Número de rescates de insulina"/>` +
+        `<span class="pm-label" title="Horas en que se pusieron los rescates (vacío = 24 h)">en</span><input class="pm-input" inputmode="decimal" autocorrect="off" autocapitalize="off" spellcheck="false" value="${esc(cl.pm_resc_h || "")}" placeholder="24" data-ck="${k}" data-field="pm_resc_h" data-testid="resc-h" oninput="updatePmField(this.dataset.ck,this.dataset.field,this.value)" style="width:38px" title="Horas en que se pusieron los rescates (vacío = 24 h)"/><span class="pm-label">h</span></div>`;
 
       // ── Row 4 (oct 2026): Drenajes y sondas PERSONALIZABLES por paciente ──
       // Lista nd.checklist.dispositivos: cada dispositivo con lado (D/I), sitio, gasto mL/24 h,

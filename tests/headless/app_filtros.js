@@ -217,6 +217,46 @@ const wlRow = () => ({ exp: '26-70001', paciente: 'ANA DIAZ RIOS', fecha: TODAY,
     grupo === 'pm_uresis,pm_uresis_h,pm_peso | IU: ⚖️ falta el peso' && i4.res === 'IU 0.42 mL/kg/h (24 h)' && i4.peso === '60' && i4.otros.length >= 1 && i4.otros.every((v) => v === '60'),
     JSON.stringify({ grupo, i4 }));
 
+  // ── R: 💉 Rescates de insulina (14 dic 2026): junto a la DxTx, cuántos y en cuántas horas (vacío = 24 h) ──
+  const rSel = '[id="card-' + K + '"] [data-testid="resc"]';
+  const r0 = await page.evaluate((s) => { const g = document.querySelector(s); if (!g) return 'SIN'; const dx = g.previousElementSibling;
+    return Array.from(g.querySelectorAll('input')).map((i) => i.dataset.field + ':' + i.getAttribute('inputmode')).join(',') + ' | ' + g.textContent.replace(/\s+/g, '').trim() + ' | antes:' + (dx ? dx.textContent.trim() : ''); }, rSel);
+  await page.fill(rSel + ' [data-testid="resc-n"]', '3');
+  await page.fill(rSel + ' [data-testid="resc-h"]', '12');
+  await page.waitForTimeout(200);
+  const r1 = await page.evaluate((k) => { const p = patients.find(x => pid(x) === k); const nd = getNote(k); const ck = nd.checklist; const n0 = ck.pm_resc;
+    const nota = (_plneBuild(p, nd).match(/\d+ RESCATES? DE INSULINA EN [^,.]*/) || [''])[0];
+    const ent = (_egVitales(ck).items || []).filter((x) => /Rescates/.test(x)).join();
+    ck.pm_resc_h = ''; const nota24 = (_plneBuild(p, nd).match(/\d+ RESCATES? DE INSULINA EN [^,.]*/) || [''])[0]; ck.pm_resc_h = '12';
+    // Día siguiente: lo de ayer pasa al historial con los rescates y la fila queda limpia
+    ck.pm_fecha = '2026-01-01'; updatePmField(k, 'pm_fc', '88');
+    const h = (ck.pm_hist || []).filter((x) => x.fecha === '2026-01-01')[0] || {};
+    const linea = _pmHistLine(h, ck.pm_peso);
+    return { n: n0, nota, nota24, ent, hist: [h.resc, h.resc_h].join('/'), linea: (linea.match(/Rescates[^·]*/) || [''])[0].trim(), hoy: [ck.pm_resc, ck.pm_resc_h].join('/'),
+      inp: document.querySelector('[id="card-' + k + '"] [data-testid="resc-n"]').value };
+  }, K);
+  check('R1 «💉 Rescates» va junto a la DxTx con número y horas (teclado numérico); se guarda y la nota dice «3 RESCATES DE INSULINA EN 12 HORAS» (vacío = 24 h); la vista Entrega lo trae',
+    /^pm_resc:decimal,pm_resc_h:decimal \| 💉Rescatesenh \| antes:DxTx/.test(r0) && r1.n === '3' && r1.nota === '3 RESCATES DE INSULINA EN 12 HORAS' && r1.nota24 === '3 RESCATES DE INSULINA EN 24 HORAS' && r1.ent === 'Rescates 3 en 12 h',
+    JSON.stringify({ r0, r1 }));
+  check('R2 al día siguiente los rescates pasan al historial del pase («Rescates 3 en 12 h») y la fila de hoy queda vacía',
+    r1.hist === '3/12' && r1.linea === 'Rescates 3 en 12 h' && r1.hoy === '/' && r1.inp === '', JSON.stringify(r1));
+  // ── R3 (14 dic 2026, revisión): sin las cajas Cronología/Otros, el aviso 🩸 de cruce y lo escrito a mano que se guardó
+  // como imagen en ellas se ven dentro de ⚠️ Plan; «quién cambió qué» no manda a una caja que ya no existe.
+  const r3 = await page.evaluate((k) => {
+    const nd = getNote(k); const ck = nd.checklist; const ek = k.replace(/[^a-zA-Z0-9]/g, '_');
+    ck.cruce_activo = true; ck.cruce_ts = new Date().toISOString(); ck.cruce_unidades = '2 CE';
+    const L = _fotoList(nd, 'ink:entrega', true); L.push({ id: 'fz1', name: 'tinta.png', type: 'image/png', b64: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', ts: new Date().toISOString() });
+    noteData[k] = nd; _rerenderCard(k);
+    const plan = document.getElementById('sec-plan-' + ek);
+    const meta = ck[NOTE_SYNC_META_KEY] = ck[NOTE_SYNC_META_KEY] || {}; meta.by = meta.by || {};
+    const t = new Date().toISOString(); meta.by.entrega = { u: 'X', i: 'XX', t }; meta.by.manejo = { u: 'X', i: 'XX', t }; meta.by.pendientes = { u: 'X', i: 'XX', t };
+    const fs = _cambiosDe(nd, Date.now() - 3600e3).map((c) => c.f);
+    return { cruce: !!(plan && plan.querySelector('[data-testid="cruce-aviso"]')), cruceTxt: ((plan && plan.querySelector('[data-testid="cruce-aviso"]')) || {}).textContent || '',
+      ink: !!(plan && plan.querySelector('[data-testid="ink-antiguo-entrega"]')), img: !!(plan && plan.querySelector('.pl-fotos[data-scope="ink:entrega"] .pl-foto')),
+      inkAdd: !!(plan && plan.querySelector('.pl-fotos[data-scope="ink:entrega"] .pl-foto-add')), fs };
+  }, K);
+  check('R3 el aviso 🩸 de cruce y la tinta guardada en la Cronología quitada se ven dentro de ⚠️ Plan (solo lectura); «quién cambió qué» ya no lista Cronología/Otros',
+    r3.cruce && /Cruce/.test(r3.cruceTxt) && r3.ink && r3.img && !r3.inkAdd && r3.fs.includes('pendientes') && !r3.fs.includes('entrega') && !r3.fs.includes('manejo'), JSON.stringify(r3));
   check('sin errores de página', errors.length === 0, errors.join(' | '));
   console.log(`\n${pass} passed, ${fail} failed`);
   await browser.close();
