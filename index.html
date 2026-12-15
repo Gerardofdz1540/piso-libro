@@ -17280,7 +17280,14 @@ function plExportBackup() {
             const pr = await _sGet("winlab_labs", "select=updated_at&order=updated_at.desc&limit=1");
             (Array.isArray(pr) ? pr : []).forEach(function (r) { const u = String((r && r.updated_at) || ""); if (u > marca) marca = u; });
           } catch (e) { if (isLikelyNetworkError(e)) return null; }
-          if (marca && marca === _wlLigeroMarca) return { cambio: 0, sonda: true };
+          // La marca también lleva QUÉ se consultaría (expedientes del censo) y cuántas filas hay en memoria: un paciente
+          // nuevo o con expediente corregido, o filas borradas de memoria por una carga fallida, obligan a pedir la lista.
+          const firma = function () {
+            const vars = new Set(); patients.forEach(function (p) { getExpVariants(p && p.exp).forEach(function (v) { vars.add(String(v || "").trim()); }); });
+            let n = 0; Object.keys(winlabRowsByExp).forEach(function (e) { n += (winlabRowsByExp[e] || []).length; });
+            return marca + "|" + Array.from(vars).sort().join(",") + "|" + n;
+          };
+          if (marca && firma() === _wlLigeroMarca) return { cambio: 0, sonda: true };
           const rows = await _dcConsulta({ st: "wl", tabla: "winlab_labs", id: "id", ver: "updated_at", cols: WL_SELECT, soloDelta: true,
             q: function (sel) { return _winlabRowsQuery(patients, sel); },
             ids: function (lote) { return "id=in.(" + lote.map(encodeURIComponent).join(",") + ")"; } });
@@ -17294,8 +17301,7 @@ function plExportBackup() {
               return !prev.some(function (x) { return x.fecha === r.fecha && _wlVer(x) >= _wlVer(r); });
             });
           });
-          if (marca) _wlLigeroMarca = marca;   // solo cuando la lista se procesó (si algo falla, la próxima vuelve a revisar)
-          if (!cambio.length) return { cambio: 0 };
+          if (!cambio.length) { if (marca) _wlLigeroMarca = firma(); return { cambio: 0 }; }
           cambio.forEach(function (e) {
             // De cada fecha gana la corrida más nueva; las fechas viejas del respaldo se quedan.
             winlabRowsByExp[e] = _wlUnirFilas(winlabRowsByExp[e] || [], ix.all[e] || []);
@@ -17303,6 +17309,7 @@ function plExportBackup() {
             if (b && (!winlabByExp[e] || winlabByExp[e].fecha === b.fecha || _wlMasNueva(winlabByExp[e], b))) winlabByExp[e] = b;
           });
           _winlabExpIndex = null;
+          if (marca) _wlLigeroMarca = firma();   // ya procesada la lista (si algo falla antes, la próxima vuelve a revisar)
           const only = patients.filter(function (p) {
             const r = findWinlabRowForPatient(p);
             return !!r && cambio.indexOf(String(r.exp || "").trim()) !== -1;

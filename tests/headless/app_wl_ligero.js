@@ -133,6 +133,12 @@ const mkRow = (exp, nombre, fecha, reportes, scrapedAt) => ({ id: idSeq++, exp, 
   const w3b = await page.evaluate(() => _winlabRefrescoLigero('test'));
   check('W3b sin escrituras nuevas: solo la sonda (sin lista id+versión)', w3b && w3b.sonda === true && calls.filter(c => /winlab_labs\?select=id,updated_at/.test(c.url)).length === nLista, JSON.stringify(w3b));
 
+  // ── W3c: sin escrituras del robot, pero el censo trae un expediente nuevo (paciente agregado en este equipo) → sí pide la lista.
+  const w3c = await page.evaluate(() => { patients[1].exp = patients[1].exp + ' '; const r = _winlabRefrescoLigero('test'); return r; });
+  const w3d = await page.evaluate(() => { patients[1].exp = patients[1].exp.trim(); return _winlabRefrescoLigero('test'); });
+  const w3e = await page.evaluate(() => { const keep = winlabRowsByExp; winlabRowsByExp = {}; const pr = _winlabRefrescoLigero('test'); return pr.then(r => ({ r, n: Object.keys(winlabRowsByExp).length })); });
+  check('W3c la sonda no tapa un censo distinto ni la memoria vaciada (filas repuestas)', w3e && w3e.r && !w3e.r.sonda && w3e.n >= 2, JSON.stringify({ w3c, w3d, w3e }));
+
   // ── W1: la recarga completa (volver a la app) aplica el sync del robot.
   upsert(EXP, NAME, TODAY, [repNa(NOW, '139', '09:49'), repBH(NOW, '8.20', '13:31'), repNa(NOW, '133', '16:40', '16:00')], new Date(NOW - 10 * 60e3).toISOString());
   await page.evaluate(() => { _wlLigeroUlt = Date.now(); _lastVisibleRefreshTs = 0; });   // que el reloj de 5 min no se adelante; sin el tope de 3 min
