@@ -136,6 +136,21 @@ const mkRow = (exp, nombre, fecha, reportes, scrapedAt) => ({ id: idSeq++, exp, 
   const w1 = await labsHoy(0);
   check('W1 recarga completa (al volver a la app): aplica a la tarjeta lo nuevo del robot (Na 133 de las 16:40)', w1 && w1.na === '133' && w1.hb === '8.20', JSON.stringify(w1));
 
+  // ── W6: la recarga pidió la lista ANTES de que el robot escribiera (fila vieja), y el canal en vivo ya había traído la
+  // corrida nueva: la recarga NO regresa a la fila vieja ni quita de la tarjeta lo recién llegado.
+  const filaVieja = JSON.parse(JSON.stringify(wl[EXP + TODAY]));
+  const filaNueva = mkRow(EXP, NAME, TODAY, [repNa(NOW, '139', '09:49'), repBH(NOW, '8.20', '13:31'), repNa(NOW, '133', '16:40', '16:00'), repNa(NOW, '131', '17:50', '17:30')], new Date(NOW - 2 * 60e3).toISOString());
+  filaNueva.id = filaVieja.id;
+  await page.evaluate((row) => { handleWinlabChange({ eventType: 'UPDATE', new: row }); }, filaNueva);
+  await page.waitForTimeout(3000);
+  const w6a = await labsHoy(0);
+  await page.evaluate(() => { _wlLigeroUlt = Date.now(); _lastVisibleRefreshTs = 0; });
+  await page.evaluate(() => _recargaCompleta('test'));   // la base aún sirve la fila vieja (Na 133)
+  await page.waitForTimeout(800);
+  const w6 = await labsHoy(0);
+  check('W6 una recarga con la fila vieja del robot no quita lo que ya trajo el canal en vivo (Na 131 de las 17:50 se queda)', w6a && w6a.na === '131' && w6 && w6.na === '131', JSON.stringify({ antes: w6a && w6a.na, despues: w6 && w6.na }));
+  wl[EXP + TODAY] = filaNueva;
+
   // ── W5: el reloj (cada 60 s, al pasar 5 min del último) lo dispara solo.
   upsert(EXP2, NAME2, TODAY, [repNa(NOW, '140', '09:00'), repBH(NOW, '11.30', '17:10')], new Date(NOW - 5 * 60e3).toISOString());
   await page.evaluate(() => { _wlLigeroUlt = Date.now() - 6 * 60 * 1000; });
@@ -164,6 +179,16 @@ const mkRow = (exp, nombre, fecha, reportes, scrapedAt) => ({ id: idSeq++, exp, 
   await pv.goto(BASE_URL + '/index.html', { waitUntil: 'load', timeout: 90000 });
   await pv.waitForFunction(() => typeof patients !== 'undefined' && patients.length === 1, null, { timeout: 60000 });
   await pv.waitForTimeout(1500);
+  // V9: la actualización sola ya empezó y alguien toca la pantalla mientras sube/espera al SW → no recarga.
+  const navsV = []; pv.on('framenavigated', f => { if (f === pv.mainFrame()) navsV.push(Date.now()); });
+  const v9 = await pv.evaluate(async () => {
+    _plVerNueva = '2099.01.01-1';
+    const pr = plVersionActualizar(true);
+    document.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));   // ya empezó (sube lo pendiente)
+    await pr; return { act: _plVerActualizando };
+  });
+  await pv.waitForTimeout(1500);
+  check('V9 si la tocan mientras se está actualizando sola, no recarga', navsV.length === 0 && v9.act === false, JSON.stringify({ navs: navsV.length, v9 }));
   await pv.evaluate(() => { window.__auto = 0; plVersionActualizar = function () { window.__auto++; return Promise.resolve(); }; });
   // escenario: m = minutos sin tocar, vis = minutos en pantalla de corrido; prep = preparación extra
   const caso = (m, vis, prep) => pv.evaluate(async ([m, vis, prep]) => {
