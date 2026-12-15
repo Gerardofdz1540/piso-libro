@@ -151,6 +151,32 @@ const mkRow = (exp, nombre, fecha, reportes, scrapedAt) => ({ id: idSeq++, exp, 
   check('W6 una recarga con la fila vieja del robot no quita lo que ya trajo el canal en vivo (Na 131 de las 17:50 se queda)', w6a && w6a.na === '131' && w6 && w6.na === '131', JSON.stringify({ antes: w6a && w6a.na, despues: w6 && w6.na }));
   wl[EXP + TODAY] = filaNueva;
 
+  // ── W7: la MISMA corrida reescribe la fila (mismo scraped_at, otra versión updated_at) con un reporte más → entra.
+  const w7row = JSON.parse(JSON.stringify(wl[EXP + TODAY]));
+  w7row.data.reportes.push(repNa(NOW, '129', '18:20', '18:00'));
+  w7row.updated_at = new Date(Date.parse(w7row.updated_at) + 60e3).toISOString();
+  wl[EXP + TODAY] = w7row;
+  await page.evaluate(() => { _wlLigeroUlt = Date.now(); });
+  const w7 = await page.evaluate(() => _winlabRefrescoLigero('test'));
+  await page.waitForTimeout(500);
+  const w7l = await labsHoy(0);
+  check('W7 reescritura de la misma corrida (mismo scraped_at, otra versión): el refresco la detecta (Na 129)', w7 && w7.cambio === 1 && w7l && w7l.na === '129', JSON.stringify({ w7, na: w7l && w7l.na }));
+
+  // ── W8: otro equipo ya subió lo del robot a la nota (la de este equipo es vieja): al releerla, aquí también sale el aviso.
+  await page.waitForTimeout(2500);
+  const w8row = JSON.parse(JSON.stringify(wl[EXP + TODAY]));
+  w8row.data.reportes.push(repNa(NOW, '127', '19:10', '19:00'));
+  w8row.scraped_at = w8row.updated_at = new Date().toISOString();
+  wl[EXP + TODAY] = w8row;
+  // la nota de la nube ya trae el Na 127 (la subió el otro equipo), con versión más nueva
+  const n8 = JSON.parse(JSON.stringify(notes.a1)); const s8 = n8.lab_history.find(x => x.fecha === TODAY); s8.labs.na = '127'; s8.scraped_at = w8row.scraped_at;
+  n8.updated_at = new Date(Date.now() + 1000).toISOString(); Object.assign(notes.a1, n8);
+  const tAntes = toasts.length;
+  const w8 = await page.evaluate(() => _winlabRefrescoLigero('test'));
+  await page.waitForTimeout(800);
+  const w8n = await page.evaluate((T) => { const k = pid(patients[0]); const n = _labNewsFor(k); return { na: ((noteData[k].labHistory || []).find(x => x.fecha === T) || { labs: {} }).labs.na, news: !!(n && n.items.some(i => i.key === 'na' && i.valor === '127')) }; }, TODAY);
+  check('W8 nota ya actualizada por otro equipo: Na 127 en la tarjeta, con aviso «labs nuevos» y toast aquí también', w8n.na === '127' && w8n.news && toasts.slice(tAntes).some(t => /Labs WinLab actualizados/.test(t)), JSON.stringify({ w8, w8n, toasts: toasts.slice(tAntes) }));
+
   // ── W5: el reloj (cada 60 s, al pasar 5 min del último) lo dispara solo.
   upsert(EXP2, NAME2, TODAY, [repNa(NOW, '140', '09:00'), repBH(NOW, '11.30', '17:10')], new Date(NOW - 5 * 60e3).toISOString());
   await page.evaluate(() => { _wlLigeroUlt = Date.now() - 6 * 60 * 1000; });

@@ -7647,9 +7647,11 @@ function plExportBackup() {
     // Une filas del robot por fecha (una fila por exp+fecha): de cada fecha gana la corrida más nueva (scraped_at).
     // base: filas que se conservan tal cual si su fecha no viene en las otras listas; soloFechasDe: si es true, las filas
     // de `extra` solo cuentan para fechas que ya están en `nuevas` (no se agregan fechas viejas que la carga soltó).
+    // Versión de una fila del robot: corrida (scraped_at) y, dentro de la misma corrida, la reescritura (updated_at).
+    function _wlVer(r) { return String((r && r.scraped_at) || "") + "|" + String((r && r.updated_at) || ""); }
     function _wlUnirFilas(base, nuevas, extra, soloFechasDe) {
       const porFecha = {};
-      const poner = function (r) { if (!r) return; const f = String(r.fecha || ""); const a = porFecha[f]; if (!a || String(r.scraped_at || "") > String(a.scraped_at || "")) porFecha[f] = r; };
+      const poner = function (r) { if (!r) return; const f = String(r.fecha || ""); const a = porFecha[f]; if (!a || _wlVer(r) > _wlVer(a)) porFecha[f] = r; };
       (base || []).forEach(poner); (nuevas || []).forEach(poner);
       (extra || []).forEach(function (r) { if (!soloFechasDe || (r && porFecha[String(r.fecha || "")])) poner(r); });
       return Object.keys(porFecha).map(function (f) { return porFecha[f]; }).sort(function (a, b) { return String(a.scraped_at || a.fecha || "").localeCompare(String(b.scraped_at || b.fecha || "")); });
@@ -10407,7 +10409,7 @@ function plExportBackup() {
     // Antes bajaban las 500 filas más nuevas COMPLETAS (≈11,6 MB medidos: 127 expedientes cuando el
     // censo necesita ~45) en cada arranque, cada vuelta a la pestaña y cada clic del pill. Lo
     // anterior a 4 días ya vive en labHistory (tabla notes), así que no se pierde nada.
-    const WL_SELECT = "exp,paciente,fecha,scraped_at,data";
+    const WL_SELECT = "exp,paciente,fecha,scraped_at,data,updated_at";   // updated_at: versión de la fila (una corrida puede reescribirla con el mismo scraped_at)
     // sel: columnas (por defecto las de siempre); las descargas por diferencia piden primero solo id,updated_at.
     function _winlabRowsQuery(rows, sel) {
       const vars = new Set();
@@ -14925,7 +14927,7 @@ function plExportBackup() {
           if (!vars.size) continue;
           const minFloor = Object.keys(floorByVar).reduce(function (m, s) { return floorByVar[s] < m ? floorByVar[s] : m; }, since);
           if (minFloor >= since) { chunk.forEach(function (p) { done[String(p.exp).trim()] = now; }); continue; }
-          const q = "select=exp,paciente,fecha,scraped_at,data&scraped_at=lt." + encodeURIComponent(since) + "&scraped_at=gte." + encodeURIComponent(minFloor) + "&order=scraped_at.asc&limit=400&exp=in.(" + Array.from(vars).map(encodeURIComponent).join(",") + ")";
+          const q = "select=" + WL_SELECT + "&scraped_at=lt." + encodeURIComponent(since) + "&scraped_at=gte." + encodeURIComponent(minFloor) + "&order=scraped_at.asc&limit=400&exp=in.(" + Array.from(vars).map(encodeURIComponent).join(",") + ")";
           let rows;
           try { rows = await retryNetwork(function () { return _sGet("winlab_labs", q); }, 1, 500); }
           catch (e) { safeLog("[winlab backfill] corte de red; se retoma en el siguiente arranque", e); break; }
@@ -15098,6 +15100,7 @@ function plExportBackup() {
       let salida;
       try {
         if (faltan.length > 2 * PL_DC_LOTE && faltan.length * 2 > lista.length) {
+          if (cfg.soloDelta) return null;   // copia vacía/vieja: que la baje la recarga completa, no el refresco de 5 min
           // Copia vacía o vieja (primer arranque, más de 20 h sin abrir): UNA consulta completa, ahora con la versión.
           const filas = await retryNetwork(function () { return _sGet(cfg.tabla, cfg.q(colsCon)); }, 2, 200);
           if (!Array.isArray(filas) || !filas.every(conVersion)) return completa();
@@ -17086,6 +17089,11 @@ function plExportBackup() {
           patients = _applyOutboxPatientOverlay(sanitizePatients(loaded.patients)); // cama/dx editados sin red (outbox) sobre lo remoto
           _applyLoadedNotes(loaded.notes);
           lsSavePatients(patients);
+          // Igual que la recarga: lo que el robot trajo mientras no había red pasa a las tarjetas (15 dic 2026).
+          if (isWinlabAutoSyncEnabled()) {
+            try { const st = await applyWinlabSyncToPatients({ verbose: false }); _wlAvisoCambios(st, null); } catch (e) { safeLog("online winlab:", e); }
+            _wlLigeroUlt = Date.now();
+          }
           buildEspFilters(); renderViewSoft();
           localStorage.setItem("pl_last_supabase_sync_ts", Date.now().toString());
           _limpiarNotasHuerfanas();
@@ -17249,7 +17257,7 @@ function plExportBackup() {
     function _winlabRefrescoLigero(motivo) {
       if (_wlLigeroEnCurso) return _wlLigeroEnCurso;
       try {
-        if (!isWinlabAutoSyncEnabled() || !_dcActivo() || navigator.onLine === false || !_userAccessToken || _recargando || !Array.isArray(patients) || !patients.length) return Promise.resolve(null);
+        if (!isWinlabAutoSyncEnabled() || !_dcActivo() || navigator.onLine === false || !_userAccessToken || _recargando || _rtPatientLoads.size || !Array.isArray(patients) || !patients.length) return Promise.resolve(null);
       } catch (_) { return Promise.resolve(null); }
       _wlLigeroUlt = Date.now();
       _wlLigeroEnCurso = (async function () {
@@ -17257,14 +17265,14 @@ function plExportBackup() {
           const rows = await _dcConsulta({ st: "wl", tabla: "winlab_labs", id: "id", ver: "updated_at", cols: WL_SELECT, soloDelta: true,
             q: function (sel) { return _winlabRowsQuery(patients, sel); },
             ids: function (lote) { return "id=in.(" + lote.map(encodeURIComponent).join(",") + ")"; } });
-          if (!Array.isArray(rows) || _recargando) return null;   // sin copia local útil, o una recarga completa ya en camino
+          if (!Array.isArray(rows) || _recargando || _rtPatientLoads.size) return null;   // sin copia local útil, o una recarga completa ya en camino
           const ix = _winlabIndexRows(rows);
           // Cambió un expediente si alguna de sus filas (una por fecha) es nueva o trae otra corrida (otro scraped_at),
           // aunque no sea la de la fecha más reciente (p. ej. un cultivo que se actualiza en la fila de ayer).
           const cambio = Object.keys(ix.all).filter(function (e) {
             const prev = winlabRowsByExp[e] || [];
             return ix.all[e].some(function (r) {
-              return !prev.some(function (x) { return x.fecha === r.fecha && String(x.scraped_at || "") >= String(r.scraped_at || ""); });
+              return !prev.some(function (x) { return x.fecha === r.fecha && _wlVer(x) >= _wlVer(r); });
             });
           });
           if (!cambio.length) return { cambio: 0 };
@@ -17282,6 +17290,8 @@ function plExportBackup() {
           if (!only.length) return { cambio: cambio.length, pacientes: 0 };
           // Con el canal en vivo caído la nota de este equipo puede estar vieja (lo que otro capturó o corrigió): antes de
           // aplicar el robot se releen SOLO las notas de esos pacientes (lista id+versión; baja solo las que cambiaron).
+          const antes = {};   // labHistory ANTES de releer: si otro equipo ya subió lo del robot, aquí también es «labs nuevos»
+          only.forEach(function (p) { const k = pid(p); antes[k] = JSON.parse(JSON.stringify((noteData[k] && noteData[k].labHistory) || [])); });
           try {
             const ids = only.map(function (p) { return p._supa_id; }).filter(function (x) { return x && /^[\w-]+$/.test(String(x)); });
             if (ids.length) {
@@ -17295,6 +17305,16 @@ function plExportBackup() {
             }
           } catch (e) { safeLog("[winlab ligero] notas:", e); }
           const st = await applyWinlabSyncToPatients({ verbose: false, only: only });
+          try {
+            const corte = (function () { const d = new Date(Date.now() - 4 * 86400000); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); })();
+            only.forEach(function (p) {
+              const k = pid(p); if (!st || st.changed_keys.indexOf(k) !== -1 || !noteData[k]) return;
+              const h = noteData[k].labHistory || [];
+              if (_wlHistSig(h) === _wlHistSig(antes[k])) return;
+              st.changed_keys.push(k);
+              _labNewsAdd(k, h.filter(function (s) { return s && s.fecha && s.fecha >= corte; }), antes[k]);
+            });
+          } catch (e) { safeLog("[winlab ligero] avisos:", e); }
           _wlAvisoCambios(st, only);
           return { cambio: cambio.length, pacientes: only.length, changed: (st && st.changed_keys) || [] };
         } catch (e) { safeLog("[winlab ligero] (" + motivo + "):", e); return null; }
@@ -17772,6 +17792,7 @@ function plExportBackup() {
       if (loaded) {
         patients = _applyOutboxPatientOverlay(sanitizePatients(loaded.patients)); _applyLoadedNotes(loaded.notes); // lo encolado sigue mandando, como en online/init
         lsSavePatients(patients);
+        if (isWinlabAutoSyncEnabled()) { try { await applyWinlabSyncToPatients({ verbose: false }); } catch (e) { safeLog("migración winlab:", e); } }
         buildEspFilters(); renderView();
       }
       startRealtime();
@@ -33225,8 +33246,9 @@ Esquema exacto a devolver (deja "" si el campo no está en el documento, false p
         else if (document.visibilityState === "visible") { _plVerVisibleDesde = Date.now(); _plVersionAlVolver(); }
       });
       _plVerVisibleDesde = Date.now();   // contar la inactividad desde que se abrió
-      // Uso = tocar, teclear, rueda, mover el mouse (leer pasando sobre los labs) o desplazar cualquier lista.
-      ["pointerdown", "keydown", "wheel", "touchstart", "pointermove", "scroll"].forEach(function (ev) { document.addEventListener(ev, function () { _plVerToque = Date.now(); }, { capture: true, passive: true }); });
+      // Uso = tocar, teclear, rueda o mover el mouse (leer pasando sobre los labs). No «scroll»: la app también desplaza
+      // sola (tira de camas, barra de saltos) al repintar, y eso no es que alguien la esté usando.
+      ["pointerdown", "keydown", "wheel", "touchstart", "pointermove"].forEach(function (ev) { document.addEventListener(ev, function () { _plVerToque = Date.now(); }, { capture: true, passive: true }); });
       // Regreso desde la caché de páginas del navegador (atrás/adelante): ahí no corre el arranque ni hay visibilitychange.
       window.addEventListener("pageshow", function (e) { if (e && e.persisted) { _plVerVisibleDesde = Date.now(); _plVersionAuto(); } });
       // Mientras se escribe la barra se esconde (el teclado del iPad sube desde abajo) y vuelve al soltar la caja.
