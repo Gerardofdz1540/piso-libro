@@ -7648,6 +7648,15 @@ function plExportBackup() {
     // base: filas que se conservan tal cual si su fecha no viene en las otras listas; soloFechasDe: si es true, las filas
     // de `extra` solo cuentan para fechas que ya están en `nuevas` (no se agregan fechas viejas que la carga soltó).
     // Versión de una fila del robot: corrida (scraped_at) y, dentro de la misma corrida, la reescritura (updated_at).
+    function _wlMasNueva(a, b) {   // ¿b es más reciente que a? corrida, luego fecha (como el canal en vivo), luego versión
+      if (!a) return !!b; if (!b) return false;
+      const sa = String(a.scraped_at || ""), sb = String(b.scraped_at || "");
+      if (sb !== sa) return sb > sa;
+      const fa = String(a.fecha || ""), fb = String(b.fecha || "");
+      if (fb !== fa) return fb > fa;
+      return String(b.updated_at || "") > String(a.updated_at || "");
+    }
+    function _wlUltima(list) { let u = null; (list || []).forEach(function (r) { if (_wlMasNueva(u, r)) u = r; }); return u; }
     function _wlVer(r) { return String((r && r.scraped_at) || "") + "|" + String((r && r.updated_at) || ""); }
     function _wlUnirFilas(base, nuevas, extra, soloFechasDe) {
       const porFecha = {};
@@ -10893,7 +10902,9 @@ function plExportBackup() {
       getExpVariants(p && p.exp).forEach(function (v) {
         (winlabRowsByExp[v] || []).forEach(function (r) { const key = (r.exp || "") + "|" + (r.fecha || "") + "|" + (r.scraped_at || ""); if (!seen.has(key)) { seen.add(key); out.push(r); } });
       });
-      if (latest && !out.includes(latest)) out.push(latest);
+      // `latest` solo entra si no hay ya una versión igual o más nueva de esa misma fecha (15 dic 2026: una copia vieja de
+      // la fila quedaba al final y sus valores pisaban los de la reescritura de la misma corrida).
+      if (latest && !out.includes(latest) && !out.some(function (r) { return r.exp === latest.exp && r.fecha === latest.fecha && _wlVer(r) >= _wlVer(latest); })) out.push(latest);
       return out.sort(function (a, b) { return String(a.scraped_at || a.fecha || "").localeCompare(String(b.scraped_at || b.fecha || "")); });
     }
     // ── Firma de labs insensible al orden de llaves (19 oct 2026) ─────────────────────────────────────────────
@@ -15167,8 +15178,8 @@ function plExportBackup() {
             // sync de la recarga quitaba de la tarjeta los labs recién llegados).
             Object.keys(_ix.all).forEach(function (e) {
               if (winlabRowsByExp[e]) _ix.all[e] = _wlUnirFilas([], _ix.all[e], winlabRowsByExp[e], true);
-              const ult = _ix.all[e][_ix.all[e].length - 1];
-              if (ult && (!_ix.latest[e] || String(ult.scraped_at || "") > String(_ix.latest[e].scraped_at || ""))) _ix.latest[e] = ult;
+              const ult = _wlUltima(_ix.all[e]);
+              if (ult) _ix.latest[e] = ult;
             });
             winlabByExp = _ix.latest; winlabRowsByExp = _ix.all;
             _winlabLoadedOnce = true;
@@ -17237,7 +17248,7 @@ function plExportBackup() {
     // pacientes y se repinta su tarjeta. Antes, con el canal caído, una validación posterior (BH 13:31 de la 155) no
     // llegaba hasta recargar la página y se capturaba a mano.
     const PL_WL_LIGERO_MS = 5 * 60 * 1000;
-    let _wlLigeroUlt = 0, _wlLigeroEnCurso = null;
+    let _wlLigeroUlt = 0, _wlLigeroEnCurso = null, _wlLigeroMarca = "";
     function _wlAvisoCambios(st, only) {
       try {
         const changed = (st && Array.isArray(st.changed_keys)) ? st.changed_keys : [];
@@ -17262,6 +17273,14 @@ function plExportBackup() {
       _wlLigeroUlt = Date.now();
       _wlLigeroEnCurso = (async function () {
         try {
+          // Sonda diminuta (≈60 bytes): ¿escribió el robot algo desde la última vez? Si no, ni la lista id+versión se pide
+          // (con 10 equipos prendidos la lista cada 5 min eran ~1 GB al mes de cuota para responder «nada nuevo»).
+          let marca = "";
+          try {
+            const pr = await _sGet("winlab_labs", "select=updated_at&order=updated_at.desc&limit=1");
+            (Array.isArray(pr) ? pr : []).forEach(function (r) { const u = String((r && r.updated_at) || ""); if (u > marca) marca = u; });
+          } catch (e) { if (isLikelyNetworkError(e)) return null; }
+          if (marca && marca === _wlLigeroMarca) return { cambio: 0, sonda: true };
           const rows = await _dcConsulta({ st: "wl", tabla: "winlab_labs", id: "id", ver: "updated_at", cols: WL_SELECT, soloDelta: true,
             q: function (sel) { return _winlabRowsQuery(patients, sel); },
             ids: function (lote) { return "id=in.(" + lote.map(encodeURIComponent).join(",") + ")"; } });
@@ -17275,12 +17294,13 @@ function plExportBackup() {
               return !prev.some(function (x) { return x.fecha === r.fecha && _wlVer(x) >= _wlVer(r); });
             });
           });
+          if (marca) _wlLigeroMarca = marca;   // solo cuando la lista se procesó (si algo falla, la próxima vuelve a revisar)
           if (!cambio.length) return { cambio: 0 };
           cambio.forEach(function (e) {
             // De cada fecha gana la corrida más nueva; las fechas viejas del respaldo se quedan.
             winlabRowsByExp[e] = _wlUnirFilas(winlabRowsByExp[e] || [], ix.all[e] || []);
-            const a = winlabByExp[e], b = winlabRowsByExp[e][winlabRowsByExp[e].length - 1];
-            if (b && (!a || String(a.scraped_at || "") <= String(b.scraped_at || ""))) winlabByExp[e] = b;
+            const b = _wlUltima(winlabRowsByExp[e]);
+            if (b && (!winlabByExp[e] || winlabByExp[e].fecha === b.fecha || _wlMasNueva(winlabByExp[e], b))) winlabByExp[e] = b;
           });
           _winlabExpIndex = null;
           const only = patients.filter(function (p) {

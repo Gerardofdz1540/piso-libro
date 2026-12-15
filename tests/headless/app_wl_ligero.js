@@ -58,7 +58,7 @@ const mkRow = (exp, nombre, fecha, reportes, scrapedAt) => ({ id: idSeq++, exp, 
     [EXP2 + TODAY]: mkRow(EXP2, NAME2, TODAY, [repNa(NOW, '140', '09:00')], corrida1),
   };
   // upsert del robot: misma fila (exp+fecha, mismo id), otra corrida → otro scraped_at/updated_at
-  const upsert = (exp, nombre, fecha, reportes, when) => { const k = exp + fecha; const old = wl[k]; const r = mkRow(exp, nombre, fecha, reportes, when); if (old) r.id = old.id; wl[k] = r; };
+  const upsert = (exp, nombre, fecha, reportes, when) => { const k = exp + fecha; const old = wl[k]; const r = mkRow(exp, nombre, fecha, reportes, when); if (old) r.id = old.id; r.updated_at = new Date().toISOString(); wl[k] = r; };   // updated_at: el disparador de la base pone now()
   await page.route('**/vendor/supabase*', r=>r.abort());
   await page.route('**/rest/v1/**', async (route) => {
     const req=route.request(); const url=decodeURIComponent(req.url().replace(/^https?:\/\/[^/]+/,'')); const m=req.method();
@@ -128,6 +128,11 @@ const mkRow = (exp, nombre, fecha, reportes, scrapedAt) => ({ id: idSeq++, exp, 
   const w4l = await page.evaluate((A) => { const k = pid(patients[1]); const s = (noteData[k].labHistory || []).find(x => x.fecha === A); return s ? s.labs : null; }, AYER);
   check('W4 una fila de otra fecha (ayer) que trae otra corrida también entra', w4 && w4.cambio === 1 && w4l && w4l.hb === '9.90', JSON.stringify({ w4, w4l }));
 
+  // ── W3b: sin escrituras nuevas del robot ni siquiera se pide la lista id+versión (solo la sonda diminuta).
+  const nLista = calls.filter(c => /winlab_labs\?select=id,updated_at/.test(c.url)).length;
+  const w3b = await page.evaluate(() => _winlabRefrescoLigero('test'));
+  check('W3b sin escrituras nuevas: solo la sonda (sin lista id+versión)', w3b && w3b.sonda === true && calls.filter(c => /winlab_labs\?select=id,updated_at/.test(c.url)).length === nLista, JSON.stringify(w3b));
+
   // ── W1: la recarga completa (volver a la app) aplica el sync del robot.
   upsert(EXP, NAME, TODAY, [repNa(NOW, '139', '09:49'), repBH(NOW, '8.20', '13:31'), repNa(NOW, '133', '16:40', '16:00')], new Date(NOW - 10 * 60e3).toISOString());
   await page.evaluate(() => { _wlLigeroUlt = Date.now(); _lastVisibleRefreshTs = 0; });   // que el reloj de 5 min no se adelante; sin el tope de 3 min
@@ -140,7 +145,7 @@ const mkRow = (exp, nombre, fecha, reportes, scrapedAt) => ({ id: idSeq++, exp, 
   // corrida nueva: la recarga NO regresa a la fila vieja ni quita de la tarjeta lo recién llegado.
   const filaVieja = JSON.parse(JSON.stringify(wl[EXP + TODAY]));
   const filaNueva = mkRow(EXP, NAME, TODAY, [repNa(NOW, '139', '09:49'), repBH(NOW, '8.20', '13:31'), repNa(NOW, '133', '16:40', '16:00'), repNa(NOW, '131', '17:50', '17:30')], new Date(NOW - 2 * 60e3).toISOString());
-  filaNueva.id = filaVieja.id;
+  filaNueva.id = filaVieja.id; filaNueva.updated_at = new Date().toISOString();
   await page.evaluate((row) => { handleWinlabChange({ eventType: 'UPDATE', new: row }); }, filaNueva);
   await page.waitForTimeout(3000);
   const w6a = await labsHoy(0);
@@ -154,7 +159,7 @@ const mkRow = (exp, nombre, fecha, reportes, scrapedAt) => ({ id: idSeq++, exp, 
   // ── W7: la MISMA corrida reescribe la fila (mismo scraped_at, otra versión updated_at) con un reporte más → entra.
   const w7row = JSON.parse(JSON.stringify(wl[EXP + TODAY]));
   w7row.data.reportes.push(repNa(NOW, '129', '18:20', '18:00'));
-  w7row.updated_at = new Date(Date.parse(w7row.updated_at) + 60e3).toISOString();
+  w7row.updated_at = new Date().toISOString();
   wl[EXP + TODAY] = w7row;
   await page.evaluate(() => { _wlLigeroUlt = Date.now(); });
   const w7 = await page.evaluate(() => _winlabRefrescoLigero('test'));
