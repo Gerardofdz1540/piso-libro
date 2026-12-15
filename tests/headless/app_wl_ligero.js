@@ -162,6 +162,18 @@ const mkRow = (exp, nombre, fecha, reportes, scrapedAt) => ({ id: idSeq++, exp, 
   check('W6 una recarga con la fila vieja del robot no quita lo que ya trajo el canal en vivo (Na 131 de las 17:50 se queda)', w6a && w6a.na === '131' && w6 && w6.na === '131', JSON.stringify({ antes: w6a && w6a.na, despues: w6 && w6.na }));
   wl[EXP + TODAY] = filaNueva;
 
+  // ── W9: una fila de fecha NUEVA llegó en vivo mientras corría la recarga (la lista de la recarga no la vio): se queda.
+  const w9 = await page.evaluate(async (args) => {
+    const [EXP2, row] = args;
+    _lastVisibleRefreshTs = 0;
+    const pr = _recargaCompleta('test');
+    (winlabRowsByExp[EXP2] = winlabRowsByExp[EXP2] || []).push(row); winlabByExp[EXP2] = row;   // como handleWinlabChange
+    await pr;
+    return { tiene: (winlabRowsByExp[EXP2] || []).some(r => r.fecha === row.fecha), ult: winlabByExp[EXP2] && winlabByExp[EXP2].fecha };
+  }, [EXP2, Object.assign(mkRow(EXP2, NAME2, '2099-01-01', [repNa(NOW, '138', '20:00')], new Date().toISOString()), { updated_at: new Date(Date.now() + 1000).toISOString() })]);
+  check('W9 fila que llegó en vivo durante la recarga (fecha nueva) no se pierde', w9.tiene && w9.ult === '2099-01-01', JSON.stringify(w9));
+  await page.evaluate((E) => { winlabRowsByExp[E] = winlabRowsByExp[E].filter(r => r.fecha !== '2099-01-01'); winlabByExp[E] = winlabRowsByExp[E][winlabRowsByExp[E].length - 1]; }, EXP2);
+
   // ── W7: la MISMA corrida reescribe la fila (mismo scraped_at, otra versión updated_at) con un reporte más → entra.
   const w7row = JSON.parse(JSON.stringify(wl[EXP + TODAY]));
   w7row.data.reportes.push(repNa(NOW, '129', '18:20', '18:00'));
