@@ -1,0 +1,193 @@
+// Labs del robot que llegan con la app YA ABIERTA y el canal en vivo caído (14 dic 2026, cama 155: la BH validada a
+// las 13:31 nunca apareció en los equipos abiertos y se capturó a mano). La tarjeta lee labHistory; antes solo el aviso
+// en vivo (o abrir la app de cero) pasaba las filas nuevas de winlab_labs ahí. Ahora:
+//   W1  la recarga completa (_recargaCompleta: al volver a la app, cada 30 min, al reconectar) aplica el sync del robot;
+//   W2  el refresco ligero (cada 5 min con la app en pantalla) baja solo lo que cambió y lo aplica a esos pacientes;
+//   W3  sin cambios no se toca nada (no se sube ninguna nota);
+//   W4  una fila de OTRA fecha que cambia (cultivo en la fila de ayer) también se detecta;
+//   W5  el reloj de 5 min dispara el refresco ligero solo (sin canal en vivo, sin llamarlo a mano).
+// Datos inventados.
+const { launch } = require('./_browser');
+const BASE_URL = process.env.PL_BASE_URL || 'http://127.0.0.1:8771';
+const fs = require('fs'); const path = require('path');
+const FIX = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixture_ego_bh.json'), 'utf8'));
+const MOCK = `(() => {
+  try{ navigator.serviceWorker.register=function(){ return Promise.resolve({}); }; }catch(_){}
+  const KEY='__mock_session'; const listeners=[];
+  sessionStorage.setItem(KEY, JSON.stringify({ access_token:'mock-token-123', refresh_token:'r', user:{ email:'t@t.t' } }));
+  window.prompt=function(){ return 'Tester'; }; window.alert=function(){}; window.confirm=function(){ return true; };
+  const auth={
+    getSession: async()=>({ data:{ session: JSON.parse(sessionStorage.getItem(KEY)) }, error:null }),
+    onAuthStateChange: (cb)=>{ listeners.push(cb); return { data:{ subscription:{ unsubscribe(){} } } }; },
+    refreshSession: async()=>({ data:{ session:null }, error:{ message:'no' } }),
+    signInWithPassword: async()=>({ data:{}, error:{ message:'n/a' } }),
+    signOut: async()=>({ error:null }),
+  };
+  // Canal en vivo que NUNCA entrega nada (como en el iPad con el canal caído).
+  const chan={ on(){ return chan; }, subscribe(){ return chan; }, unsubscribe(){ return Promise.resolve('ok'); }, send(){ return Promise.resolve('ok'); } };
+  window.supabase={ createClient:()=>({ auth, channel:()=>chan, removeChannel:()=>Promise.resolve('ok'), removeAllChannels:()=>Promise.resolve([]), getChannels:()=>[], storage:{ from:()=>({}) } }) };
+})();`;
+const DAY = 86400e3;
+const pad = (n) => String(n).padStart(2, '0');
+const dmy = (t) => { const d = new Date(t); return `${pad(d.getDate())}/${pad(d.getMonth()+1)}/${d.getFullYear()}`; };
+const iso = (t) => { const d = new Date(t); return `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`; };
+const NOW = Date.now();
+const TODAY = iso(NOW), AYER = iso(NOW - DAY);
+const NAME = 'RUIZ SOTO MATEO ANDRES', EXP = '24-99901';
+const NAME2 = 'LOPEZ VEGA ANA SOFIA', EXP2 = '24-99902';
+// Reporte de BH del fixture con la Hb indicada; sin la Hb (solo PCT) para la validación temprana.
+const repBH = (t, hb, hora) => ({ __cells: ['', '', '', `${dmy(t)} 06:10`, `${dmy(t)} ${hora}`, '', ''], __hasLink: true,
+  valores: FIX.valores.map(v => v.estudio === 'HEMOGLOBINA' ? { ...v, valor: hb } : v) });
+const repNa = (t, na, hora, toma) => ({ __cells: ['', '', '', `${dmy(t)} ${toma || '06:10'}`, `${dmy(t)} ${hora}`, '', ''], __hasLink: true,
+  valores: [{ estudio: 'SODIO', valor: na, unidades: 'mmol/L', referencia: '135 - 145' }] });
+let idSeq = 1;
+const mkRow = (exp, nombre, fecha, reportes, scrapedAt) => ({ id: idSeq++, exp, paciente: nombre, fecha, scraped_at: scrapedAt, updated_at: scrapedAt, data: { headers: [], reportes } });
+
+(async()=>{
+  const browser=await launch(); const page=await browser.newPage();
+  const errors=[]; page.on('pageerror',e=>errors.push(String((e&&e.stack)||e).slice(0,300)));
+  const calls=[];
+  const notes = {
+    a1: { patient_id:'a1', app:'', pa:'', drenajes:'', qx:'', manejo:'', sangrado:'', sv:'', balance:'', pendientes:'', checklist:{}, imagen_history:[], lab_history: [] },
+    a2: { patient_id:'a2', app:'', pa:'', drenajes:'', qx:'', manejo:'', sangrado:'', sv:'', balance:'', pendientes:'', checklist:{}, imagen_history:[], lab_history: [] },
+  };
+  const corrida1 = new Date(NOW - 5 * 3600e3).toISOString();   // la corrida de la mañana: solo el sodio de hoy
+  const wl = {
+    [EXP + TODAY]: mkRow(EXP, NAME, TODAY, [repNa(NOW, '139', '09:49')], corrida1),
+    [EXP2 + AYER]: mkRow(EXP2, NAME2, AYER, [repNa(NOW - DAY, '141', '10:00')], new Date(NOW - 20 * 3600e3).toISOString()),
+    [EXP2 + TODAY]: mkRow(EXP2, NAME2, TODAY, [repNa(NOW, '140', '09:00')], corrida1),
+  };
+  // upsert del robot: misma fila (exp+fecha, mismo id), otra corrida → otro scraped_at/updated_at
+  const upsert = (exp, nombre, fecha, reportes, when) => { const k = exp + fecha; const old = wl[k]; const r = mkRow(exp, nombre, fecha, reportes, when); if (old) r.id = old.id; wl[k] = r; };
+  await page.route('**/vendor/supabase*', r=>r.abort());
+  await page.route('**/rest/v1/**', async (route) => {
+    const req=route.request(); const url=decodeURIComponent(req.url().replace(/^https?:\/\/[^/]+/,'')); const m=req.method();
+    let body=null; try { body=JSON.parse(req.postData()||'null'); } catch(_) {}
+    calls.push({ m, url, body, t: Date.now() });
+    const json=(status, obj)=>route.fulfill({ status, contentType:'application/json', body: JSON.stringify(obj) });
+    if (url.startsWith('/rest/v1/patients')) {
+      if (m==='GET') return json(200, [
+        { id:'a1', cama:'3-155', exp:EXP, nombre:NAME, esp:'CG', edad:'60', ingreso: iso(NOW - 3 * DAY) },
+        { id:'a2', cama:'3-161', exp:EXP2, nombre:NAME2, esp:'CG', edad:'45', ingreso: iso(NOW - 3 * DAY) } ]);
+      return json(200, [{ id:'a1' }]);
+    }
+    if (url.startsWith('/rest/v1/winlab_labs')) {
+      const sel = (url.match(/select=([^&]+)/) || [])[1] || '';
+      const ids = (url.match(/id=in\.\(([^)]*)\)/) || [])[1];
+      let out = Object.values(wl);
+      if (ids) { const set = ids.split(',').map(String); out = out.filter(r => set.includes(String(r.id))); }
+      const gte = (url.match(/scraped_at=gte\.([^&]+)/) || [])[1];
+      if (gte) out = out.filter(r => r.scraped_at >= gte);
+      const cols = sel ? sel.split(',') : null;
+      return json(200, out.map(r => { if (!cols) return r; const o = {}; cols.forEach(c => { if (c in r) o[c] = JSON.parse(JSON.stringify(r[c])); }); return o; }));
+    }
+    if (url.startsWith('/rest/v1/notes')) {
+      if (m==='GET') return json(200, Object.values(notes).map(n => JSON.parse(JSON.stringify(n))));
+      if (m==='POST') { const rows = Array.isArray(body) ? body : [body]; rows.forEach(r => { if (r && notes[r.patient_id]) Object.assign(notes[r.patient_id], r); }); return json(201, rows); }
+    }
+    return json(200, []);
+  });
+  await page.addInitScript(MOCK);
+  let pass=0, fail=0; const check=(n,c,x)=>{ if(c){pass++;console.log('PASS '+n);} else {fail++;console.log('FAIL '+n+(x?' :: '+x:''));} };
+  await page.goto(BASE_URL + '/index.html',{waitUntil:'load',timeout:90000});
+  await page.waitForFunction(() => typeof patients !== 'undefined' && patients.length === 2 && typeof _winlabLoadedOnce !== 'undefined' && _winlabLoadedOnce, null, { timeout: 60000 });
+  await page.waitForTimeout(5000);
+  check('init: sin errores no capturados', errors.length===0, errors.join(' | '));
+  const labsHoy = (idx) => page.evaluate(([i, T]) => { const k = pid(patients[i]); const s = (noteData[k].labHistory || []).find(x => x.fecha === T); return s ? Object.assign({}, s.labs) : null; }, [idx, TODAY]);
+  const cardTxt = (idx) => page.evaluate((i) => { const k = pid(patients[i]); const c = document.getElementById('card-' + k); return c ? c.textContent : ''; }, idx);
+  const w0 = await labsHoy(0);
+  check('W0 arranque: la tarjeta tiene el sodio de la mañana y aún no la Hb', w0 && w0.na === '139' && !w0.hb, JSON.stringify(w0));
+  const toasts = [];
+  await page.exposeFunction('__toast', (t) => toasts.push(t));
+  await page.evaluate(() => { const o = _showRTToast; window._showRTToast = _showRTToast = function (m) { try { window.__toast(String(m)); } catch (_) {} return o.apply(this, arguments); }; });
+
+  // ── W2: la corrida de las 15:00 trae la BH (validada 13:31) a la MISMA fila de hoy. El canal en vivo no avisa.
+  upsert(EXP, NAME, TODAY, [repNa(NOW, '139', '09:49'), repBH(NOW, '8.20', '13:31')], new Date(NOW - 3600e3).toISOString());
+  const posts0 = calls.filter(c => c.m === 'POST' && c.url.startsWith('/rest/v1/notes')).length;
+  const w2 = await page.evaluate(() => _winlabRefrescoLigero('test'));
+  await page.waitForTimeout(800);
+  const w2l = await labsHoy(0), w2b = await labsHoy(1);
+  check('W2 refresco ligero: la Hb 8.20 de la validación posterior entra a la tarjeta del paciente (sin canal en vivo)', w2l && w2l.hb === '8.20' && w2l.na === '139', JSON.stringify({ w2, w2l }));
+  check('W2b solo el paciente que cambió (el otro sigue igual) y la lista se pidió por id+versión', w2 && w2.cambio === 1 && w2.pacientes === 1 && w2b && w2b.na === '140'
+    && calls.some(c => c.url.startsWith('/rest/v1/winlab_labs') && /select=id,updated_at/.test(c.url)), JSON.stringify(w2));
+  check('W2c la tarjeta en pantalla muestra la Hb nueva y sale el aviso «Labs WinLab actualizados»', /8\.20|8\.2\b/.test(await cardTxt(0)) && toasts.some(t => /Labs WinLab actualizados/.test(t) && t.includes(NAME)), JSON.stringify(toasts));
+  await page.waitForTimeout(2500);
+  check('W2d la Hb nueva se sube a la nube (nota del paciente)', ((notes.a1.lab_history || []).find(s => s.fecha === TODAY) || { labs: {} }).labs.hb === '8.20', JSON.stringify(notes.a1.lab_history));
+
+  // ── W3: sin cambios en el robot → no se toca nada.
+  const posts1 = calls.filter(c => c.m === 'POST' && c.url.startsWith('/rest/v1/notes')).length;
+  const nToasts = toasts.length;
+  const w3 = await page.evaluate(() => _winlabRefrescoLigero('test'));
+  await page.waitForTimeout(2500);
+  check('W3 sin nada nuevo del robot: no cambia nada, no sube notas, sin aviso', w3 && w3.cambio === 0 && calls.filter(c => c.m === 'POST' && c.url.startsWith('/rest/v1/notes')).length === posts1 && toasts.length === nToasts, JSON.stringify({ w3, posts: calls.filter(c => c.m === 'POST' && c.url.startsWith('/rest/v1/notes')).length - posts1 }));
+
+  // ── W4: cambia la fila de AYER del otro paciente (la de hoy no): también se detecta.
+  upsert(EXP2, NAME2, AYER, [repNa(NOW - DAY, '141', '10:00'), repBH(NOW - DAY, '9.90', '18:00')], new Date(NOW - 30 * 60e3).toISOString());
+  const w4 = await page.evaluate(() => _winlabRefrescoLigero('test'));
+  await page.waitForTimeout(500);
+  const w4l = await page.evaluate((A) => { const k = pid(patients[1]); const s = (noteData[k].labHistory || []).find(x => x.fecha === A); return s ? s.labs : null; }, AYER);
+  check('W4 una fila de otra fecha (ayer) que trae otra corrida también entra', w4 && w4.cambio === 1 && w4l && w4l.hb === '9.90', JSON.stringify({ w4, w4l }));
+
+  // ── W1: la recarga completa (volver a la app) aplica el sync del robot.
+  upsert(EXP, NAME, TODAY, [repNa(NOW, '139', '09:49'), repBH(NOW, '8.20', '13:31'), repNa(NOW, '133', '16:40', '16:00')], new Date(NOW - 10 * 60e3).toISOString());
+  await page.evaluate(() => { _wlLigeroUlt = Date.now(); _lastVisibleRefreshTs = 0; });   // que el reloj de 5 min no se adelante; sin el tope de 3 min
+  await page.evaluate(() => _recargaCompleta('test'));
+  await page.waitForTimeout(800);
+  const w1 = await labsHoy(0);
+  check('W1 recarga completa (al volver a la app): aplica a la tarjeta lo nuevo del robot (Na 133 de las 16:40)', w1 && w1.na === '133' && w1.hb === '8.20', JSON.stringify(w1));
+
+  // ── W5: el reloj (cada 60 s, al pasar 5 min del último) lo dispara solo.
+  upsert(EXP2, NAME2, TODAY, [repNa(NOW, '140', '09:00'), repBH(NOW, '11.30', '17:10')], new Date(NOW - 5 * 60e3).toISOString());
+  await page.evaluate(() => { _wlLigeroUlt = Date.now() - 6 * 60 * 1000; });
+  await page.waitForFunction((T) => { const k = pid(patients[1]); const s = (noteData[k].labHistory || []).find(x => x.fecha === T); return !!(s && s.labs.hb === '11.30'); }, TODAY, { timeout: 75000 }).catch(() => {});
+  const w5 = await labsHoy(1);
+  check('W5 sin tocar nada, el reloj de 5 min trae la BH nueva del otro paciente', w5 && w5.hb === '11.30', JSON.stringify(w5));
+  // y con la pestaña oculta no consulta
+  await page.evaluate(() => { Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' }); _wlLigeroUlt = Date.now() - 6 * 60 * 1000; });
+  // (la consulta diminuta «¿cuándo corrió el robot?» — select=scraped_at&limit=1 — es otra cosa y no cuenta)
+  const wlCalls = () => calls.filter(c => c.url.startsWith('/rest/v1/winlab_labs') && !/select=scraped_at&/.test(c.url));
+  const nWl = wlCalls().length;
+  await page.waitForTimeout(65000);
+  check('W5b con la app oculta el reloj no consulta al robot', wlCalls().length === nWl, JSON.stringify(wlCalls().slice(nWl).map(c => c.url.slice(0, 160))));
+
+  check('final: sin errores no capturados', errors.length===0, errors.join(' | '));
+
+  // ── V: equipo olvidado ABIERTO con versión vieja (14 dic: iPhone/iPad/Mac seguían en 2026.12.10-2 y 2026.11.26-1).
+  // Con la app en pantalla y nadie tocándola 10 min, al revisar la versión se actualiza sola (si es seguro).
+  const ctxV = await browser.newContext(); const pv = await ctxV.newPage();
+  const errV = []; pv.on('pageerror', e => errV.push(String(e).slice(0, 200)));
+  let verRemota = '2099.01.01-1';
+  await pv.route('**/version.json*', r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ v: verRemota }) }));
+  await pv.route('**/vendor/supabase*', r => r.abort());
+  await pv.route('**/rest/v1/**', r => r.fulfill({ status: 200, contentType: 'application/json', body: r.request().url().includes('/patients') ? JSON.stringify([{ id:'a1', cama:'3-155', exp:EXP, nombre:NAME, esp:'CG', edad:'60' }]) : '[]' }));
+  await pv.addInitScript(MOCK); await pv.addInitScript('window.__PL_BUILD_TEST__=true;');
+  await pv.goto(BASE_URL + '/index.html', { waitUntil: 'load', timeout: 90000 });
+  await pv.waitForFunction(() => typeof patients !== 'undefined' && patients.length === 1, null, { timeout: 60000 });
+  await pv.waitForTimeout(1500);
+  await pv.evaluate(() => { window.__auto = 0; plVersionActualizar = function () { window.__auto++; return Promise.resolve(); }; });
+  // escenario: m = minutos sin tocar, vis = minutos en pantalla de corrido; prep = preparación extra
+  const caso = (m, vis, prep) => pv.evaluate(async ([m, vis, prep]) => {
+    window.__auto = 0;
+    if (prep === 'modal') openEditModal(pid(patients[0]));
+    if (prep === 'cola') outboxEnqueue({ type: 'note', key: pid(patients[0]), data: migrateNote({}), dirty: ['pendientes'] });
+    _plVerToque = Date.now() - m * 60000; _plVerVisibleDesde = Date.now() - vis * 60000;
+    if (prep === 'toque') document.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+    await _plVersionRevisar();
+    const r = window.__auto;
+    if (prep === 'modal') { try { closeModal(); } catch (_) {} }
+    if (prep === 'cola') { outboxSave([]); }
+    return r;
+  }, [m, vis, prep || '']);
+  const v1 = await caso(11, 11), v2 = await caso(3, 60), v3 = await caso(40, 2), v4 = await caso(11, 11, 'modal'), v5 = await caso(11, 11, 'cola'), v6 = await caso(11, 11, 'toque');
+  verRemota = await pv.evaluate(() => PL_BUILD);
+  const v7 = await caso(11, 11);
+  check('V1 en pantalla 11 min sin que nadie la toque y con versión nueva → se actualiza sola', v1 === 1, String(v1));
+  check('V2 tocada hace 3 min → no; V3 recién vuelta a la app (2 min en pantalla) → no (eso lo decide la regla de 30 min oculta)', v2 === 0 && v3 === 0, JSON.stringify({ v2, v3 }));
+  check('V4 con una ventana abierta → no; V5 con algo sin subir → no; V6 la tocan justo ahora → no; V7 misma versión → no', v4 === 0 && v5 === 0 && v6 === 0 && v7 === 0, JSON.stringify({ v4, v5, v6, v7 }));
+  const vlis = await pv.evaluate(() => { const t0 = _plVerToque; document.dispatchEvent(new Event('wheel', { bubbles: true })); const a = _plVerToque > t0; _plVerToque = 0; document.dispatchEvent(new Event('touchstart', { bubbles: true })); return a && _plVerToque > 0; }).catch(e => 'ERR ' + e);
+  check('V8 la rueda y el toque en pantalla cuentan como uso', vlis === true, String(vlis));
+  check('V final: sin errores no capturados', errV.length === 0, errV.join(' | '));
+  await ctxV.close();
+  console.log('RESULT APP-WL-LIGERO: '+pass+' passed, '+fail+' failed');
+  await browser.close();
+})().catch(e=>{ console.error('CRASH', e); process.exit(2); });

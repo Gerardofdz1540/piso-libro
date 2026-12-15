@@ -682,6 +682,16 @@ Cada caja tiene un color propio para ubicarla de un vistazo. Columna principal, 
   dos mitades caben; si no caben (letra grande), la tabla abre en la fecha más reciente y las viejas se ven deslizando a
   la izquierda (el nombre del analito y «Otros» quedan fijos). Una columna que solo se vería a medias se oculta
   completa (nunca dígitos sueltos junto al analito). Al imprimir sale la tabla completa, sin nada oculto.
+- **🧪 Labs del robot con la app ya abierta** (2026.12.15-1): antes, con la app abierta horas (iPad, iPhone, Mac), las
+  validaciones que el robot traía más tarde (p. ej. la BH de la 155 validada a las 13:31) solo llegaban por el canal en
+  vivo, que en iPhone/iPad se cae solo; al volver a la app se bajaban pero NO pasaban a la tarjeta, y se capturaban a
+  mano. Ahora: (1) cada recarga (al volver a la app, cada 30 min, al reconectar) las aplica a la tarjeta; (2) cada 5 min,
+  con la app en pantalla, revisa solo lo que cambió en el robot (casi nada de datos) y lo aplica a esos pacientes, con el
+  aviso «🧪 Labs WinLab actualizados». Un valor capturado o corregido a mano nunca se pisa.
+- **🔄 Actualización sola con la app olvidada abierta** (2026.12.15-1): si hay versión nueva y la app lleva 10 min en
+  pantalla sin que nadie la toque (dedo, lápiz, tecla o rueda), se actualiza sola, con las mismas condiciones seguras
+  (sin ventanas abiertas, sin escribir, nada pendiente de subir). Así los equipos que se quedan prendidos no se quedan
+  en versiones viejas. Al regresar a la app después de tenerla oculta sigue la regla de antes (30 min oculta).
 - **🕓 Cronología** (azul; 19 oct 2026, sustituye a «Entrega / Recibo de guardia», que se confundían):
   UNA sola caja por paciente donde cada guardia anota, con fecha y hora, **lo que pasa y lo que hace**
   (eventos, llamadas, lo que se hizo). El botón **➕ Ahora** agrega un renglón **arriba** con `dd/mm hh:mm GF: `

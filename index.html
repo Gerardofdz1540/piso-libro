@@ -17166,6 +17166,13 @@ function plExportBackup() {
             patients = _applyOutboxPatientOverlay(sanitizePatients(loaded.patients)); // el flush previo pudo fallar: lo encolado sigue mandando
             _applyLoadedNotes(loaded.notes);
             lsSavePatients(patients);
+            // 14 dic 2026 (155/161: «no aparecen los labs»): la recarga ya bajaba las filas nuevas del robot a winlabByExp,
+            // pero la tarjeta lee labHistory y SOLO el canal en vivo (o abrir la app de cero) las pasaba ahí. Con el canal
+            // caído (iPad/iPhone, horas abierta) los labs validados más tarde no aparecían nunca. Ahora se aplican aquí.
+            if (isWinlabAutoSyncEnabled()) {
+              try { const st = await applyWinlabSyncToPatients({ verbose: false }); _wlAvisoCambios(st, null); } catch (e) { safeLog("recarga (" + motivo + ") winlab:", e); }
+              _wlLigeroUlt = Date.now();
+            }
             buildEspFilters(); renderViewSoft();
             localStorage.setItem("pl_last_supabase_sync_ts", Date.now().toString());
             _limpiarNotasHuerfanas();
@@ -17192,6 +17199,79 @@ function plExportBackup() {
         if (document.visibilityState !== "visible" || !navigator.onLine || !_userAccessToken) return;
         if (Date.now() - _lastVisibleRefreshTs < PL_RECARGA_LIGERA_MS || _alguienEscribe()) return;
         _recargaCompleta("periódica");
+      } catch (_) {}
+    }, 60 * 1000);
+    // 🧪 Refresco ligero de los labs del robot (14 dic 2026), INDEPENDIENTE del canal en vivo: cada 5 min con la app en
+    // pantalla pide solo la lista id+versión de winlab_labs y baja las filas que cambiaron (copia local _dcConsulta: casi
+    // nada de cuota). Si el robot trajo algo nuevo (otra corrida → otro scraped_at) se aplica a labHistory de esos
+    // pacientes y se repinta su tarjeta. Antes, con el canal caído, una validación posterior (BH 13:31 de la 155) no
+    // llegaba hasta recargar la página y se capturaba a mano.
+    const PL_WL_LIGERO_MS = 5 * 60 * 1000;
+    let _wlLigeroUlt = 0, _wlLigeroEnCurso = null;
+    function _wlAvisoCambios(st, only) {
+      try {
+        const changed = (st && Array.isArray(st.changed_keys)) ? st.changed_keys : [];
+        if (!changed.length && !(st && st.otros > 0)) return;
+        const lista = only || patients;
+        changed.forEach(function (k) { if (document.getElementById("card-" + k)) _rerenderCardSoft(k); });
+        if (only) only.forEach(function (p) { const k = pid(p); if (changed.indexOf(k) < 0 && document.getElementById("card-" + k)) _rerenderCardSoft(k); });
+        const nombres = lista.filter(function (p) { return changed.indexOf(pid(p)) !== -1; }).map(function (p) { return p.nombre || p.exp; });
+        if (nombres.length) {
+          _showRTToast("🧪 Labs WinLab actualizados: " + nombres.slice(0, 6).join(", ") + (nombres.length > 6 ? " y " + (nombres.length - 6) + " más" : ""));
+          if (typeof _refreshJumpBar === "function") _refreshJumpBar();
+        }
+        try { renderStaleLabsBanner(); } catch (_) {}
+      } catch (e) { safeLog("[winlab aviso]", e); }
+    }
+    function _winlabRefrescoLigero(motivo) {
+      if (_wlLigeroEnCurso) return _wlLigeroEnCurso;
+      try {
+        if (!isWinlabAutoSyncEnabled() || navigator.onLine === false || !_userAccessToken || !Array.isArray(patients) || !patients.length) return Promise.resolve(null);
+      } catch (_) { return Promise.resolve(null); }
+      _wlLigeroUlt = Date.now();
+      _wlLigeroEnCurso = (async function () {
+        try {
+          const rows = await _dcConsulta({ st: "wl", tabla: "winlab_labs", id: "id", ver: "updated_at", cols: WL_SELECT,
+            q: function (sel) { return _winlabRowsQuery(patients, sel); },
+            ids: function (lote) { return "id=in.(" + lote.map(encodeURIComponent).join(",") + ")"; } });
+          if (!Array.isArray(rows)) return null;
+          const ix = _winlabIndexRows(rows);
+          // Cambió un expediente si alguna de sus filas (una por fecha) es nueva o trae otra corrida (otro scraped_at),
+          // aunque no sea la de la fecha más reciente (p. ej. un cultivo que se actualiza en la fila de ayer).
+          const cambio = Object.keys(ix.all).filter(function (e) {
+            const prev = winlabRowsByExp[e] || [];
+            return ix.all[e].some(function (r) {
+              return !prev.some(function (x) { return x.fecha === r.fecha && String(x.scraped_at || "") >= String(r.scraped_at || ""); });
+            });
+          });
+          if (!cambio.length) return { cambio: 0 };
+          cambio.forEach(function (e) {
+            // Las filas de la ventana sustituyen a las de la misma fecha; las viejas del respaldo se quedan.
+            const nuevas = ix.all[e] || [];
+            const list = (winlabRowsByExp[e] || []).filter(function (x) { return !nuevas.some(function (y) { return y.fecha === x.fecha; }); });
+            winlabRowsByExp[e] = list.concat(nuevas).sort(function (a, b) { return String(a.scraped_at || "").localeCompare(String(b.scraped_at || "")); });
+            const a = winlabByExp[e], b = ix.latest[e];
+            if (!a || String(a.scraped_at || "") <= String(b.scraped_at || "")) winlabByExp[e] = b;
+          });
+          _winlabExpIndex = null;
+          const only = patients.filter(function (p) {
+            const r = findWinlabRowForPatient(p);
+            return !!r && cambio.indexOf(String(r.exp || "").trim()) !== -1;
+          });
+          if (!only.length) return { cambio: cambio.length, pacientes: 0 };
+          const st = await applyWinlabSyncToPatients({ verbose: false, only: only });
+          _wlAvisoCambios(st, only);
+          return { cambio: cambio.length, pacientes: only.length, changed: (st && st.changed_keys) || [] };
+        } catch (e) { safeLog("[winlab ligero] (" + motivo + "):", e); return null; }
+        finally { _wlLigeroEnCurso = null; }
+      })();
+      return _wlLigeroEnCurso;
+    }
+    setInterval(function () {
+      try {
+        if (document.visibilityState !== "visible" || _recargando) return;
+        if (Date.now() - _wlLigeroUlt < PL_WL_LIGERO_MS) return;
+        _winlabRefrescoLigero("periódico");
       } catch (_) {}
     }, 60 * 1000);
     // ¿El usuario está escribiendo en un campo ahora mismo?
@@ -32946,14 +33026,19 @@ Esquema exacto a devolver (deja "" si el campo no está en el documento, false p
     // que volvió— se actualiza sola (_plVersionAutoActualizar); si algo no se alcanza a subir, no recarga y queda la barra.
     // Sin red o si version.json falla, nada. En pruebas automatizadas (navigator.webdriver) y en copias
     // locales (localhost, file://) no se revisa nada, salvo con window.__PL_BUILD_TEST__ (tests/headless/app_hotfix_carga.js).
-    const PL_BUILD = "2026.12.14-2";
+    const PL_BUILD = "2026.12.15-1";
     const PL_VER_PRIMERA_MS = 15000, PL_VER_CADA_MS = 3 * 60000, PL_VER_MIN_MS = 60000, PL_VER_SUBIR_MS = 8000;
     // «Actualizar»: espera máxima a que el SW nuevo tome el control y, si la recarga no ocurre, cuándo la barra se rescata.
     const PL_VER_SW_MS = 8000, PL_VER_RESCATE_MS = 15000;
     const PL_VER_AUTO_MS = 30 * 60000;   // oculta al menos esto → al volver puede actualizarse sola (ver arriba)
+    // 14 dic 2026: equipos que se quedan ABIERTOS días (iPad del piso, Mac) seguían con versiones de hace semanas
+    // (2026.11.26-1, 2026.12.10-2) y no recibían los arreglos de labs. Ahora también se actualiza sola con la app en
+    // pantalla si NADIE la ha tocado (dedo, lápiz, tecla, rueda) en PL_VER_INACTIVO_MS, con las mismas condiciones
+    // seguras (sin ventanas abiertas, sin escribir, nada pendiente de subir).
+    const PL_VER_INACTIVO_MS = 10 * 60000;
     const PL_VER_TXT = "🔄 Hay una versión nueva de la app ·";
     let _plVerUltima = 0, _plVerNueva = "", _plVerOculta = false, _plVerActualizando = false;
-    let _plVerOcultaDesde = 0, _plVerToque = 0;
+    let _plVerOcultaDesde = 0, _plVerToque = 0, _plVerVisibleDesde = 0;
     function _plVerActiva() {
       try { if (window.__PL_BUILD_TEST__) return true; } catch (_) {}
       try {
@@ -32976,6 +33061,10 @@ Esquema exacto a devolver (deja "" si el campo no está en el documento, false p
       _plVerNueva = v !== PL_BUILD ? v : "";
       _plVerOculta = false;          // el ✕ dura solo hasta esta revisión
       _plVerPintar();
+      // En pantalla pero sin uso (equipo olvidado abierto): actualizar sola, con las mismas condiciones seguras.
+      // Sin uso = sin tocarla Y en pantalla de corrido ese tiempo (al volver de estar oculta el conteo empieza de nuevo:
+      // quien regresa a la app va a tocarla; ese caso lo decide _plVersionAlVolver con sus 30 min).
+      try { if (_plVerNueva && _plVerVisibleDesde > 0 && Date.now() - Math.max(_plVerToque, _plVerVisibleDesde) >= PL_VER_INACTIVO_MS) _plVersionAutoActualizar(Date.now()); } catch (_) {}
       return v;
     }
     // Revisión automática (a los 15 s, cada 3 min, al volver a primer plano): solo con la pestaña visible y con 60 s o más
@@ -33090,9 +33179,10 @@ Esquema exacto a devolver (deja "" si el campo no está en el documento, false p
       setInterval(_plVersionAuto, PL_VER_CADA_MS);
       document.addEventListener("visibilitychange", function () {
         if (document.visibilityState === "hidden") { if (!_plVerOcultaDesde) _plVerOcultaDesde = Date.now(); }
-        else if (document.visibilityState === "visible") _plVersionAlVolver();
+        else if (document.visibilityState === "visible") { _plVerVisibleDesde = Date.now(); _plVersionAlVolver(); }
       });
-      ["pointerdown", "keydown"].forEach(function (ev) { document.addEventListener(ev, function () { _plVerToque = Date.now(); }, true); });
+      _plVerVisibleDesde = Date.now();   // contar la inactividad desde que se abrió
+      ["pointerdown", "keydown", "wheel", "touchstart"].forEach(function (ev) { document.addEventListener(ev, function () { _plVerToque = Date.now(); }, { capture: true, passive: true }); });
       // Regreso desde la caché de páginas del navegador (atrás/adelante): ahí no corre el arranque ni hay visibilitychange.
       window.addEventListener("pageshow", function (e) { if (e && e.persisted) _plVersionAuto(); });
       // Mientras se escribe la barra se esconde (el teclado del iPad sube desde abajo) y vuelve al soltar la caja.
