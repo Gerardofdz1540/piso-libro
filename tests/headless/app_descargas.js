@@ -124,7 +124,7 @@ function pgrest(table, url) {
   // D1 · Arranque: la app ve exactamente lo de siempre (WinLab 4 días + fila vieja del paciente sin labs, imagen).
   const d1 = await page.evaluate(() => ({
     wl: Object.keys(winlabRowsByExp).sort().map(e => e + ':' + winlabRowsByExp[e].map(r => r.fecha).join('|')),
-    sinId: Object.values(winlabRowsByExp).every(l => l.every(r => !('id' in r) && !('updated_at' in r))),
+    sinId: Object.values(winlabRowsByExp).every(l => l.every(r => !('id' in r))),
     ris: Object.keys(risByExp).sort().map(e => e + ':' + risByExp[e].map(r => r.id).join('|')),
     risSinVer: Object.values(risByExp).every(l => l.every(r => !('updated_at' in r))),
     stats: Object.assign({}, window.__plDc.stats),
@@ -132,7 +132,7 @@ function pgrest(table, url) {
   const wlEsperado = ['26-90101:' + dia(1) + '|' + dia(0), '26-90102:' + dia(0), '26-90103:' + dia(9)];
   check('D1 WinLab en memoria igual que la consulta completa (4 días + fila vieja de quien no tiene labs)',
     JSON.stringify(d1.wl) === JSON.stringify(wlEsperado), JSON.stringify(d1.wl));
-  check('D1 filas sin columnas extra (id/updated_at no se cuelan en lo que ve la app)', d1.sinId && d1.risSinVer);
+  check('D1 filas sin columnas extra (id no se cuela en lo que ve la app; WinLab sí trae updated_at desde 2026.12.15-1: versión de la fila)', d1.sinId && d1.risSinVer);
   check('D1 imagen completa', JSON.stringify(d1.ris) === JSON.stringify(['26-90101:71', '26-90102:72']), JSON.stringify(d1.ris));
   check('D1 se pidieron listas de versiones (id,updated_at) de las tres tablas',
     gets(/winlab_labs\?select=id,updated_at/).length >= 1 && gets(/ris_estudios\?select=id,updated_at/).length >= 1 && gets(/notes\?patient_id=in\..*select=patient_id,updated_at/).length >= 1, JSON.stringify(calls.slice(0, 12).map(c => c.url.slice(0, 90))));
@@ -230,7 +230,7 @@ function pgrest(table, url) {
   });
   const d14c = calls.slice(n0).filter(c => /fake_big/.test(c.url));
   check('D14 copia vacía grande: lista + una consulta completa con versión, luego solo lista; idéntico', d14.igual && d14.n === 130
-    && d14c.filter(c => /id=in\./.test(c.url)).length === 0 && d14c.filter(c => /select=exp,paciente,fecha,scraped_at,data,id,updated_at/.test(c.url)).length === 1, JSON.stringify({ d14, urls: d14c.map(c => c.url.slice(0, 90)) }));
+    && d14c.filter(c => /id=in\./.test(c.url)).length === 0 && d14c.filter(c => /select=exp,paciente,fecha,scraped_at,data,updated_at,id/.test(c.url)).length === 1, JSON.stringify({ d14, urls: d14c.map(c => c.url.slice(0, 90)) }));
 
   // D15 · Filas que dejan de aparecer se olvidan a los 3 días (memoria e IndexedDB).
   const d15 = await page.evaluate(async () => {
