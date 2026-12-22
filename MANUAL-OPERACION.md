@@ -2266,3 +2266,22 @@ Para saber si está activo: `select tgname from pg_trigger where tgname in ('pl_
   `select ts, usuario, dispositivo, cajas, llego, quedo from copias_frenadas order by id desc limit 20;`
 - Límite: si alguien escribe a mano en una caja con el texto atrasado en pantalla, su guardado cuenta como un cambio suyo.
 - Pruebas: `scripts/supabase_copia_vieja_pruebas.sql` (se corren en un Postgres local, nunca en producción) y `app_cxdet` (CB1–CB9).
+
+## 🫀 Ronda de signos (22 de diciembre de 2026, 2026.12.22-3)
+
+Para capturar los signos de la mañana de corrido, una cama tras otra. Se abre arriba, en **🫀 Ronda de signos** (en el teléfono,
+en **⋯ Más**).
+
+- Abre en la primera cama que falta, en el orden del pase, y dice cuántas faltan. Una cama cuenta como hecha (✓) con TA, FC o
+  temperatura de hoy.
+- Lo anterior sale en gris, con su fecha, debajo de cada casilla. Nunca se copia como si fuera de hoy.
+- En la TA, al escribir 120 pasa solo a la diastólica. Con teclado, Enter pasa a la siguiente casilla y, en la última, a la
+  siguiente cama.
+- «¿Está bien?» avisa de un número raro (336.5 °C). No lo corrige ni impide guardar.
+- El gasto de drenajes muestra el último guardado, sea o no de hoy: escribir uno nuevo lo reemplaza, igual que en la ficha.
+- Guarda al escribir, en las mismas casillas de la ficha. Lo que capture otro compañero aparece solo.
+- No salen los servicios que en el tablero van en tarjeta simple.
+- Pruebas: `app_ronda_signos`.
+
+**Papelera:** las «copias de rescate» (lo que un iPad tenía sin subir cuando otro equipo dio el alta) ya no se mezclan con los
+egresos: se ven con el botón «Ver copias de rescate». Si es la única copia del paciente en la lista, sigue a la vista.
