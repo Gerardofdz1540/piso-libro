@@ -2270,7 +2270,7 @@ Para saber si está activo: `select tgname from pg_trigger where tgname in ('pl_
 ## 🫀 Ronda de signos (22 de diciembre de 2026, 2026.12.22-3)
 
 Para capturar los signos de la mañana de corrido, una cama tras otra. Se abre arriba, en **🫀 Ronda de signos** (en el teléfono,
-en **⋯ Más**).
+en **⋯ Más**; en el iPad vertical, en **⋯ Más** del encabezado).
 
 - Abre en la primera cama que falta, en el orden del pase, y dice cuántas faltan. Una cama cuenta como hecha (✓) con TA, FC o
   temperatura de hoy.
@@ -2278,10 +2278,11 @@ en **⋯ Más**).
 - En la TA, al escribir 120 pasa solo a la diastólica. Con teclado, Enter pasa a la siguiente casilla y, en la última, a la
   siguiente cama.
 - «¿Está bien?» avisa de un número raro (336.5 °C). No lo corrige ni impide guardar.
-- El gasto de drenajes muestra el último guardado, sea o no de hoy: escribir uno nuevo lo reemplaza, igual que en la ficha.
+- El peso y el gasto de drenajes muestran el último guardado, sea o no de hoy: escribir uno nuevo lo reemplaza, igual que en la ficha.
+- Si dan de alta a la persona que tienes abierta, la ronda lo dice y espera a que sigas; no pone a otra en su lugar.
 - Guarda al escribir, en las mismas casillas de la ficha. Lo que capture otro compañero aparece solo.
 - No salen los servicios que en el tablero van en tarjeta simple.
 - Pruebas: `app_ronda_signos`.
 
 **Papelera:** las «copias de rescate» (lo que un iPad tenía sin subir cuando otro equipo dio el alta) ya no se mezclan con los
-egresos: se ven con el botón «Ver copias de rescate». Si es la única copia del paciente en la lista, sigue a la vista.
+egresos: se ven con el botón «Ver copias de rescate». La tarjeta del egreso avisa «Hay cambios de un iPad sin subir» si tiene una. Si es la única copia del paciente en la lista, sigue a la vista.

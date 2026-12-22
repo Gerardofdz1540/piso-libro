@@ -2509,6 +2509,8 @@
     .rsig-grid { display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px } .rsig-h { font-size:13px;font-weight:800;color:#334155;margin:16px 0 6px }
     .rsig-c { background:#fff;border:1px solid #cbd5e1;border-radius:12px;padding:8px 10px } .rsig-c label { display:block;font-size:13px;font-weight:700;color:#334155 }
     .rsig-c input { width:100%;min-width:0;box-sizing:border-box;border:none;border-bottom:2px solid #94a3b8;background:transparent;color:#0f172a;font:800 24px var(--font);padding:4px 0;border-radius:0 } .rsig-c input:focus { outline:none;border-color:#0369a1 }
+    #rsig .rsig-c input { font-size:calc(24px * var(--pl-fs-scale,1)) !important }   /* gana a la regla de 16 px de iOS */
+    .rsig-fuera { background:#fffbeb;border:2px solid #f59e0b;border-radius:12px;padding:18px;font-size:16px;font-weight:700 } .rsig-fuera button { margin-top:14px;display:block }
     .rsig-c input::placeholder { color:#94a3b8;font-weight:400 }
     .rsig-ta { display:flex;align-items:center;gap:6px;font-size:22px;color:#64748b }
     .rsig-ant { font-size:13px;color:#64748b;min-height:18px;margin-top:3px } .rsig-c .rsig-av { font-size:13px;font-weight:700;color:#b45309 } .rsig-c.raro { border-color:#f59e0b;background:#fffbeb }
@@ -4651,6 +4653,7 @@ body.dark #board-nav .bn-jump button{ color:#cbd5e1; }
           <button id="hc-more-btn" onclick="toggleHeaderMore(event)" title="Más herramientas">⋯ Más</button>
           <div id="hc-more-menu" style="display:none">
             <button id="pl-fs-btn" onclick="cambiarLetra()" title="Tamaño de la letra de la ficha (cajas, labs, fechas). Se guarda en este iPad." style="background:#f1f5f9;border:1px solid #cbd5e1;color:#0f172a;padding:6px 14px;border-radius:8px;cursor:pointer;font-size:12px;font-weight:700;font-family:var(--font)">🔠 Letra: normal</button>
+            <button data-testid="mas-rsig" style="background:#0369a1;border:none;color:#fff;padding:6px 14px;border-radius:8px;cursor:pointer;font-size:12px;font-weight:600;font-family:var(--font)" onclick="document.getElementById('hc-more-menu').style.display='none';rsigAbrir()" title="Capturar los signos de una cama tras otra">🫀 Ronda de signos</button>
             <div class="hcm-sec">Herramientas</div>
             <div class="quick-access-group">
               <button class="qa-btn qa-lab" onclick="openSystem('lab')" title="Abrir Laboratorio">🧪 Labs (sistema)</button>
@@ -14686,6 +14689,7 @@ function plExportBackup() {
     function _relinkPatientId(p, newId) {
       const oldKey = pid(p);
       p._supa_id = newId;
+      if (_rsigK === oldKey) _rsigK = pid(p);   // la ronda de signos sigue en la misma persona
       const newKey = pid(p);
       if (oldKey === newKey) return;
       try {
@@ -17133,7 +17137,7 @@ function plExportBackup() {
       warn.setAttribute("data-testid", "aviso-alta-remota");
       warn.style.cssText = "position:fixed;top:80px;left:50%;transform:translateX(-50%);max-width:92vw;background:#dc2626;color:#fff;padding:12px 20px;border-radius:8px;font-size:13px;font-weight:600;z-index:99999;box-shadow:0 4px 12px rgba(0,0,0,.3)";
       warn.textContent = "⚠️ " + (nombre ? nombre + ": " : "") + "dado de alta desde otro dispositivo" + (why ? " (" + why + ")" : "") + "." +
-        (rescatado ? " Lo que este iPad no había subido quedó en la 🗑️ Papelera («cambios de este iPad sin subir»)." : " Revisa la Papelera.");
+        (rescatado ? " Lo que este iPad no había subido quedó en la 🗑️ Papelera como «copia de rescate»." : " Revisa la Papelera.");
       document.body.appendChild(warn);
       setTimeout(function () { if (warn.parentNode) warn.parentNode.removeChild(warn); }, rescatado ? 10000 : 6000);
     }
@@ -21521,14 +21525,14 @@ function plExportBackup() {
     const RSIG = [["pm_ta", "TA"], ["pm_fc", "FC"], ["pm_fr", "FR"], ["pm_temp", "Temperatura °C"], ["pm_sao2", "SaO₂ %"], ["pm_o2l", "O₂ L/min"],
       ["pm_uresis", "Uresis mL"], ["pm_uresis_h", "Uresis: horas", "24"], ["pm_dxtx", "DxTx"], ["pm_resc", "Rescates de insulina"], ["pm_resc_h", "Rescates: horas", "24"], ["pm_peso", "Peso kg"]];
     const RSIG_RANGO = { pm_fc: [20, 250], pm_fr: [4, 70], pm_temp: [30, 43], pm_sao2: [70, 100], pm_o2l: [0, 60], pm_uresis: [0, 12000], pm_uresis_h: [1, 72], pm_resc_h: [1, 72], pm_peso: [2, 400] };
-    let _rsigK = null, _rsigT = null;
+    let _rsigK = null, _rsigT = null, _rsigPac = null, _rsigPos = 0;   // clave abierta, reloj, persona abierta y su lugar en la lista
     function _rsigLista() { return orderPisoPatients((patients || []).filter(function (p) { return p && !isSimpleEsp(p.esp, noteData[pid(p)]); })); }
     function _rsigCk(k) { return getNote(k).checklist || {}; }
     function _rsigHecho(k) { const c = _rsigCk(k); return c.pm_fecha === todayStr() && ["pm_ta", "pm_fc", "pm_temp"].some(function (f) { return !!toSafeString(c[f]).trim(); }); }
     // Lo de hoy va en la casilla; lo de otro día, solo en gris debajo (al escribir el primero de hoy pasa al historial).
     function _rsigHoy(c, f) { return f === "pm_peso" || c.pm_fecha === todayStr() ? toSafeString(c[f]) : ""; }
     function _rsigAntes(c, f) {
-      if (f === "pm_peso") return "";
+      if (f === "pm_peso") return toSafeString(c[f]).trim() ? "último guardado" : "";   // el peso no lleva fecha
       if (c.pm_fecha !== todayStr() && toSafeString(c[f]).trim()) return (c.pm_fecha ? fmtDateChip(c.pm_fecha) : "antes") + ": " + toSafeString(c[f]).trim();
       const h = (Array.isArray(c.pm_hist) ? c.pm_hist : []).filter(function (x) { return x && x.fecha !== todayStr() && toSafeString(x[f.slice(3)]).trim(); }).pop();
       return h ? (h.fecha ? fmtDateChip(h.fecha) : "antes") + ": " + toSafeString(h[f.slice(3)]).trim() : "";
@@ -21542,74 +21546,117 @@ function plExportBackup() {
       return n >= r[0] && n <= r[1] ? "" : "¿Está bien? " + v;
     }
     function _rsigTaDos(v) { return /^\d{0,3}(\/\d{0,3})?$/.test(toSafeString(v).trim()); }   // «90/50 (65)» se queda en una sola casilla, sin tocarla
+    // Lo de atrás no recibe el cursor: con «anterior» del teclado se llegaba a la ficha oculta y se escribía en otro paciente.
+    function _rsigFondo(quieto) { ["header", "main", "rnav"].forEach(function (id) { const e = document.getElementById(id); if (e) e.inert = quieto; }); }
     function rsigAbrir() {
       const l = _rsigLista(); if (!l.length) { alert("No hay pacientes en piso."); return; }
       const ae = document.activeElement; if (ae && ae.blur) ae.blur();
-      _rsigK = pid(l.find(function (p) { return !_rsigHecho(pid(p)); }) || l[0]);
-      document.getElementById("rsig").classList.add("open"); document.body.style.overflow = "hidden";
-      _rsigPintar(true);
+      document.getElementById("rsig").classList.add("open"); document.body.style.overflow = "hidden"; _rsigFondo(true);
+      rsigIr(pid(l.find(function (p) { return !_rsigHecho(pid(p)); }) || l[0]));
       clearInterval(_rsigT); _rsigT = setInterval(_rsigRefrescar, 2000);
     }
     function rsigCerrar() {
-      clearInterval(_rsigT); _rsigT = null; _rsigK = null;
+      clearInterval(_rsigT); _rsigT = null;
       const o = document.getElementById("rsig"); if (o.contains(document.activeElement)) document.activeElement.blur();
+      _rsigK = null; _rsigPac = null; _rsigFondo(false);
       o.classList.remove("open"); document.body.style.overflow = "";
       document.getElementById("rsig-body").innerHTML = "";
       renderView();   // la ficha de atrás se pinta con lo capturado
     }
-    function rsigIr(k) { _rsigK = k; _rsigPintar(true); }
+    // La persona abierta, si sigue en la lista. Si solo cambió su clave (recién agregada, ya subió), la sigue.
+    function _rsigViva() {
+      if (!_rsigK) return null;
+      const p = _findPatientByKey(_rsigK, _rsigPac); if (p) _rsigK = pid(p);
+      return p && _rsigLista().indexOf(p) >= 0 ? p : null;
+    }
+    // La dieron de alta o cambió de servicio en otro equipo: se dice y NO se pone a otra persona en su lugar; sin clave abierta no se escribe nada.
+    function _rsigSeFue(perdido) {
+      const q = _rsigPac || {}, ae = document.activeElement; if (ae && ae.blur && document.getElementById("rsig-body").contains(ae)) ae.blur();
+      _rsigK = null;
+      document.getElementById("rsig-body").innerHTML = `<div class="rsig-fuera" data-testid="rsig-fuera" role="alert">${esc((q.cama || "S/C") + " · " + (q.nombre || "Sin nombre"))} ya no está en la lista: lo dieron de alta o lo cambiaron en otro equipo.${perdido ? "<br>Lo último que escribiste no se guardó: " + esc(perdido) : ""}<button type="button" class="rsig-btn" onclick="rsigMover(1)">Seguir con la siguiente cama</button></div>`;
+      _rsigBarra();
+    }
+    function rsigIr(k) { const p = _rsigLista().find(function (x) { return pid(x) === k; }); if (!p) return; _rsigK = k; _rsigPac = p; _rsigPintar(true); }
     function rsigMover(d) {
-      const l = _rsigLista().map(pid), i = l.indexOf(_rsigK), j = i + d;
+      const p = _rsigViva(); if (_rsigK && !p) { _rsigSeFue(); return; }
+      const l = _rsigLista().map(pid), j = p ? l.indexOf(_rsigK) + d : (d > 0 ? _rsigPos : _rsigPos - 1);   // si se fue, su lugar ya es el de la siguiente
       if (j >= l.length) { rsigCerrar(); return; }
       if (j >= 0) rsigIr(l[j]);
     }
     function _rsigBarra() {
       const l = _rsigLista(), ks = l.map(pid), faltan = ks.filter(function (k) { return !_rsigHecho(k); }).length, i = ks.indexOf(_rsigK);
+      if (i >= 0) _rsigPos = i;
       const e = document.getElementById("rsig-faltan"); e.classList.toggle("ok", !faltan);
       e.textContent = !faltan ? "✓ Todas las camas tienen signos de hoy" : faltan === 1 ? "Falta 1 cama de " + ks.length : "Faltan " + faltan + " camas de " + ks.length;
       const cont = document.getElementById("rsig-camas"), izq = cont.scrollLeft;
-      cont.innerHTML = l.map(function (p) { const k = pid(p), ok = _rsigHecho(k); return `<button type="button" class="rsig-cama${ok ? " ok" : ""}${k === _rsigK ? " act" : ""}" data-k="${esc(k)}" onclick="rsigIr(this.dataset.k)">${ok ? "✓ " : ""}${esc(p.cama || "S/C")}</button>`; }).join("");
-      cont.scrollLeft = izq;
-      document.getElementById("rsig-ant").disabled = i <= 0;
-      document.getElementById("rsig-sig").textContent = i >= ks.length - 1 ? "✓ Terminar" : "Siguiente ▶";
+      const html = l.map(function (p) { const k = pid(p), ok = _rsigHecho(k); return `<button type="button" class="rsig-cama${ok ? " ok" : ""}${k === _rsigK ? " act" : ""}" data-k="${esc(k)}" onclick="rsigIr(this.dataset.k)">${ok ? "✓ " : ""}${esc(p.cama || "S/C")}</button>`; }).join("");
+      if (cont._html !== html) { cont.innerHTML = cont._html = html; cont.scrollLeft = izq; }   // repintar siempre se comía algunos toques
+      document.getElementById("rsig-ant").disabled = (_rsigK ? i : _rsigPos) <= 0;
+      document.getElementById("rsig-sig").textContent = (_rsigK ? i + 1 : _rsigPos) >= ks.length ? "✓ Terminar" : "Siguiente ▶";
     }
+    function _rsigTitulo(p) { return "🛏 " + (p.cama || "S/C") + " · " + (p.nombre || "Sin nombre"); }
     function _rsigPintar(foco) {
-      const p = _rsigLista().find(function (x) { return pid(x) === _rsigK; }); if (!p) return;
+      const p = _rsigViva(); if (!p) return;
       const c = _rsigCk(_rsigK), body = document.getElementById("rsig-body");
-      const inp = function (f, v, extra, txt) { return `<input inputmode="${txt ? "text" : "decimal"}" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" data-f="${f}" value="${esc(v)}" oninput="rsigEscribir(this)" onfocus="this.select()" onkeydown="rsigTecla(event,this)" ${extra || ""}>`; };
+      const inp = function (attrs, v, txt) { return `<input inputmode="${txt ? "text" : "decimal"}" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" ${attrs} value="${esc(v)}" oninput="rsigEscribir(this)" onfocus="rsigFoco(event,this)" onblur="rsigSalir(event,this)" onkeydown="rsigTecla(event,this)">`; };
       const cuadro = function (f, lab, ph) {
         const v = _rsigHoy(c, f), ta2 = f === "pm_ta" && _rsigTaDos(v), t = v.trim().split("/"), raro = _rsigRaro(f, v);
         return `<div class="rsig-c${raro ? " raro" : ""}" data-c="${f}"><label>${lab}</label>` +
-          (ta2 ? `<div class="rsig-ta">${inp(f, t[0] || "", 'data-ta="0" aria-label="TA sistólica"')}<span>/</span>${inp(f, t[1] || "", 'data-ta="1" aria-label="TA diastólica"')}</div>` : inp(f, v, `aria-label="${lab}"${ph ? ` placeholder="${ph}"` : ""}`, f === "pm_dxtx" || f === "pm_ta")) +
+          (ta2 ? `<div class="rsig-ta">${inp('data-ta="0" aria-label="TA sistólica"', t[0] || "")}<span>/</span>${inp('data-ta="1" aria-label="TA diastólica"', t[1] || "")}</div>` : inp(`aria-label="${lab}"${ph ? ` placeholder="${ph}"` : ""}`, v, f === "pm_dxtx" || f === "pm_ta")) +
           `<div class="rsig-ant">${esc(_rsigAntes(c, f))}</div><div class="rsig-av" role="status">${esc(raro)}</div></div>`;
       };
       const disp = (Array.isArray(c.dispositivos) ? c.dispositivos : []).filter(function (d) { return d && d.id; });
-      body.innerHTML = `<div><div class="rsig-pac" data-testid="rsig-pac">🛏 ${esc(p.cama || "S/C")} · ${esc(p.nombre || "Sin nombre")}</div><div class="rsig-dx">${esc(toSafeString(p.dx).slice(0, 140))}</div>` +
+      body.innerHTML = `<div><div class="rsig-pac" data-testid="rsig-pac">${esc(_rsigTitulo(p))}</div><div class="rsig-dx">${esc(toSafeString(p.dx).slice(0, 140))}</div>` +
         `<div class="rsig-grid">${RSIG.map(function (x) { return cuadro(x[0], x[1], x[2]); }).join("")}</div>` +
         (disp.length ? `<div class="rsig-h">Gasto de drenajes y sondas (mL/24 h): se ve el último guardado</div><div class="rsig-grid">` + disp.map(function (d) {
-          return `<div class="rsig-c" data-d="${esc(String(d.id))}"><label>${esc([d.tipo, d.lado, d.sitio].map(toSafeString).filter(Boolean).join(" "))}</label><input inputmode="decimal" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" data-d="${esc(String(d.id))}" value="${esc(toSafeString(d.gasto))}" oninput="rsigEscribir(this)" onfocus="this.select()" onkeydown="rsigTecla(event,this)" aria-label="Gasto"></div>`; }).join("") + `</div>` : "") + `</div>`;
+          return `<div class="rsig-c" data-d="${esc(String(d.id))}"><label>${esc([d.tipo, d.lado, d.sitio].map(toSafeString).filter(Boolean).join(" "))}</label>${inp('aria-label="Gasto"', toSafeString(d.gasto))}<div class="rsig-av" role="status"></div></div>`; }).join("") + `</div>` : "") + `</div>`;
       body.scrollTop = 0; _rsigBarra();
       const act = document.querySelector(".rsig-cama.act"); if (act) { const cont = act.parentNode; cont.scrollLeft = act.offsetLeft - cont.offsetLeft - cont.clientWidth / 2 + act.offsetWidth / 2; }
       if (foco) { const a = body.querySelector("input"); if (a) a.focus({ preventScroll: true }); }
     }
-    function _rsigValor(el) {
-      if (el.dataset.ta === undefined) return el.value;
-      const par = el.closest(".rsig-ta").querySelectorAll("input"), a = par[0].value.trim(), b = par[1].value.trim();
-      return a || b ? a + (b ? "/" + b : "") : "";
+    function _rsigValor(cu) {
+      const ins = cu.querySelectorAll("input"); if (ins.length < 2) return ins[0].value;
+      const a = ins[0].value.trim(), b = ins[1].value.trim(); return a || b ? a + (b ? "/" + b : "") : "";
+    }
+    function _rsigAviso(cu, txt) { cu.classList.toggle("raro", !!txt); cu.querySelector(".rsig-av").textContent = txt; }
+    // «Tocado» = ya se escribió ahí desde que entró el cursor, y fue HOY. Sin tocar, el cuadro sigue a la nota aunque tenga el cursor.
+    function _rsigTocado(cu) { return cu.dataset.tocado === todayStr(); }
+    function rsigFoco(ev, el) { const cu = el.closest(".rsig-c"); if (!cu.contains(ev.relatedTarget)) delete cu.dataset.tocado; el.select(); }
+    function rsigSalir(ev, el) {
+      const cu = el.closest(".rsig-c"); delete el.dataset.salto;
+      if (!_rsigK || cu.dataset.d !== undefined || cu.contains(ev.relatedTarget)) return;
+      _rsigAviso(cu, _rsigRaro(cu.dataset.c, _rsigValor(cu)));   // al terminar de escribir, no a la primera cifra
     }
     function rsigEscribir(el) {
-      if (!_rsigK) return;
-      if (el.dataset.d !== undefined) { updateDispositivo(_rsigK, el.dataset.d, "gasto", el.value); return; }
-      const f = el.dataset.f, v = _rsigValor(el);
-      updatePmField(_rsigK, f, v);
-      const cu = el.closest(".rsig-c"), raro = _rsigRaro(f, v);
-      if (!raro) { cu.classList.remove("raro"); cu.querySelector(".rsig-av").textContent = ""; }   // el aviso sale al terminar de escribir, no a la primera cifra
-      el.onblur = function () { const dentro = el.dataset.ta !== undefined && el.closest(".rsig-ta").contains(document.activeElement); const r = dentro ? "" : _rsigRaro(f, _rsigValor(el)); cu.classList.toggle("raro", !!r); cu.querySelector(".rsig-av").textContent = r; };
+      const cu = el.closest(".rsig-c"); if (!_rsigK) return;
+      if (!_rsigViva()) { _rsigSeFue(el.value); return; }
+      delete el.dataset.salto;
+      if (cu.dataset.d !== undefined) {
+        const ya = !_findDispositivo(getNote(_rsigK), cu.dataset.d);
+        _rsigAviso(cu, ya ? "Este drenaje ya no está: no se guardó" : ""); if (!ya) updateDispositivo(_rsigK, cu.dataset.d, "gasto", el.value);
+        return;
+      }
+      const f = cu.dataset.c, ins = cu.querySelectorAll("input"), dos = ins.length === 2;
+      if (dos) {
+        const m = /^\s*(\d{2,3})\s*\/\s*(\d{2,3})\s*$/.exec(el.value);   // pegado o dictado completo
+        if (m) { ins[0].value = m[1]; ins[1].value = m[2]; }
+        else {
+          if (/\//.test(el.value)) el.value = el.value.replace(/\//g, "");
+          // La otra mitad puede ser de otro día o ya haberla cambiado un compañero: se toma la vigente, no la que quedó pintada.
+          if (!_rsigTocado(cu)) { const v = _rsigHoy(_rsigCk(_rsigK), f), n = el === ins[0] ? 1 : 0; ins[n].value = _rsigTaDos(v) ? v.trim().split("/")[n] || "" : ""; }
+        }
+      }
+      cu.dataset.tocado = todayStr();
+      updatePmField(_rsigK, f, _rsigValor(cu));
+      if (!_rsigRaro(f, _rsigValor(cu))) _rsigAviso(cu, "");
       _rsigBarra(); _rsigAntesPintar();
-      if (el.dataset.ta === "0" && /^[12]\d\d$/.test(el.value)) el.closest(".rsig-ta").querySelectorAll("input")[1].focus();   // 120 → pasa solo a la diastólica
+      if (dos && el === ins[0] && /^[12]\d\d$/.test(el.value)) { ins[1].focus(); ins[1].dataset.salto = "1"; }   // 120 → pasa solo a la diastólica
     }
     function rsigTecla(ev, el) {
       if (ev.key === "Escape") { ev.preventDefault(); rsigCerrar(); return; }
+      const sigue = ev.key === "Enter" || (ev.key === "Tab" && !ev.shiftKey);
+      if (el.dataset.salto && (sigue || ev.key === "/")) { ev.preventDefault(); delete el.dataset.salto; return; }   // ya pasó solo: «120 Enter 80» y «120/80» siguen aquí
+      if (ev.key === "/" && el.dataset.ta === "1") { ev.preventDefault(); return; }
       if (ev.key !== "Enter" && !(ev.key === "/" && el.dataset.ta === "0")) return;
       ev.preventDefault();
       const t = Array.from(document.querySelectorAll("#rsig-body input")), i = t.indexOf(el);
@@ -21619,23 +21666,30 @@ function plExportBackup() {
       const c = _rsigCk(_rsigK);
       document.querySelectorAll("#rsig-body .rsig-c[data-c]").forEach(function (d) { d.querySelector(".rsig-ant").textContent = _rsigAntes(c, d.dataset.c); });
     }
-    // Lo que captura un compañero mientras la ronda está abierta aparece solo; la casilla donde se escribe no se toca.
+    // Lo que captura un compañero mientras la ronda está abierta aparece solo; el cuadro donde ya se escribió no se toca.
     function _rsigRefrescar() {
-      if (!_rsigK) return;
-      const l = _rsigLista().map(pid);
-      if (l.indexOf(_rsigK) < 0) { if (!l.length) { rsigCerrar(); return; } _rsigK = l.find(function (k) { return !_rsigHecho(k); }) || l[0]; _rsigPintar(false); return; }   // lo dieron de alta en otro equipo
-      const c = _rsigCk(_rsigK), body = document.getElementById("rsig-body"), ids = (Array.isArray(c.dispositivos) ? c.dispositivos : []).filter(function (d) { return d && d.id; }).map(function (d) { return String(d.id); }).join("|");
-      const viejos = Array.from(body.querySelectorAll("input[data-d]")).map(function (x) { return x.dataset.d; }).join("|"), ae = document.activeElement, dentro = body.contains(ae);
-      if (ids !== viejos && !dentro) { _rsigPintar(false); return; }
+      if (!_rsigK) { _rsigBarra(); return; }
+      const p = _rsigViva(); if (!p) { _rsigSeFue(); return; }
+      _rsigPac = p;
+      const c = _rsigCk(_rsigK), body = document.getElementById("rsig-body"), ae = document.activeElement, dentro = body.contains(ae);
+      const tit = body.querySelector(".rsig-pac"), dx = body.querySelector(".rsig-dx"), dxT = toSafeString(p.dx).slice(0, 140);
+      if (tit.textContent !== _rsigTitulo(p)) tit.textContent = _rsigTitulo(p);   // lo cambiaron de cama
+      if (dx.textContent !== dxT) dx.textContent = dxT;
+      const ids = (Array.isArray(c.dispositivos) ? c.dispositivos : []).filter(function (d) { return d && d.id; }).map(function (d) { return String(d.id); }).join("|");
+      if (ids !== Array.from(body.querySelectorAll(".rsig-c[data-d]")).map(function (x) { return x.dataset.d; }).join("|") && !dentro) { _rsigPintar(false); return; }
+      let otra = false;
       body.querySelectorAll(".rsig-c").forEach(function (d) {
-        if (d.contains(ae)) return;
-        const ins = d.querySelectorAll("input");
-        if (d.dataset.d !== undefined) { const x = _findDispositivo(getNote(_rsigK), d.dataset.d); if (x && ins[0].value !== toSafeString(x.gasto)) ins[0].value = toSafeString(x.gasto); return; }
-        const v = _rsigHoy(c, d.dataset.c);
-        if (_rsigValor(ins[0]) === v.trim() || ins[0].value === v) return;
-        if (ins.length === 2) { if (!_rsigTaDos(v)) { if (!dentro) _rsigPintar(false); return; } const t = v.trim().split("/"); ins[0].value = t[0] || ""; ins[1].value = t[1] || ""; } else ins[0].value = v;
-        const r = _rsigRaro(d.dataset.c, v); d.classList.toggle("raro", !!r); d.querySelector(".rsig-av").textContent = r;
+        const con = d.contains(ae); if (con && _rsigTocado(d)) return;
+        const ins = d.querySelectorAll("input"), esD = d.dataset.d !== undefined, x = esD ? _findDispositivo(getNote(_rsigK), d.dataset.d) : null;
+        if (esD && !x) return;
+        const v = esD ? toSafeString(x.gasto) : _rsigHoy(c, d.dataset.c);
+        if (_rsigValor(d) === v || _rsigValor(d) === v.trim()) return;
+        if (d.dataset.c === "pm_ta" && (ins.length === 2) !== _rsigTaDos(v)) { otra = true; return; }
+        if (ins.length === 2) { const t = v.trim().split("/"); ins[0].value = t[0] || ""; ins[1].value = t[1] || ""; } else ins[0].value = v;
+        if (con) ae.select();   // que lo siguiente que se teclee reemplace, no se agregue
+        if (!esD) _rsigAviso(d, _rsigRaro(d.dataset.c, v));
       });
+      if (otra && !(dentro && _rsigTocado(ae.closest(".rsig-c")))) { _rsigPintar(dentro); return; }
       _rsigAntesPintar(); _rsigBarra();
     }
 
@@ -31017,13 +31071,15 @@ Esquema exacto a devolver (deja "" si el campo no está en el documento, false p
     }
 
     // Las copias de rescate («CAMBIOS DE ESTE iPad SIN SUBIR») son 4 de cada 10 registros y tapaban las altas de verdad: van
-    // plegadas, salvo que no haya otra copia de ese paciente en la lista. No se borra ninguna.
+    // plegadas, salvo que no haya otra copia de ese paciente en la lista. No se borra ninguna, y la tarjeta del egreso avisa
+    // que las hay: pueden traer algo que la del egreso no tiene.
     let _papeleraRescates = false;
-    function _esRescateRepetido(arc) {
-      if (!/CAMBIOS DE ESTE iPad/i.test(String((arc && arc._note && arc._note._egreso) || ""))) return false;
-      const id = arc._supa_id || arc._archiveKey;
-      return !!id && archivados.some(function (a) { return a && a !== arc && (a._supa_id || a._archiveKey) === id && !_egresoTecnico(a); });
+    function _esRescate(arc) { return /CAMBIOS DE ESTE iPad/i.test(String((arc && arc._note && arc._note._egreso) || "")); }
+    function _mismaCopia(a, b) {
+      const id = function (x) { return String(x._supa_id || x._archiveKey || "").replace(/^su-/, ""); }, i = id(a);
+      return !!i && i === id(b) && (i.indexOf("pt-") !== 0 || _plSamePerson(a, b) === true);   // pt-exp-cama lo pueden compartir dos personas
     }
+    function _esRescateRepetido(arc) { return _esRescate(arc) && archivados.some(function (a) { return a && a !== arc && !_egresoTecnico(a) && _mismaCopia(a, arc); }); }
     function renderPapelera() {
       const el = document.getElementById("view-papelera");
       if (!el) return;
@@ -31055,7 +31111,7 @@ Esquema exacto a devolver (deja "" si el campo no está en el documento, false p
           ${viejos ? `${viejos} egreso${viejos !== 1 ? "s" : ""} sin motivo que el corte no clasifica (más de 14 días, motivo borrado a mano o sin subir).` : ""} Si sabes el motivo, puedes elegirlo aquí.</div>`;
       try { _papeleraRefrescarMotivos(); } catch (_) {}
       const rescates = archivados.filter(_esRescateRepetido);
-      if (rescates.length) html += `<button type="button" data-testid="papelera-rescates" onclick="_papeleraRescates=!_papeleraRescates;renderPapelera()" style="margin-bottom:10px;background:#f1f5f9;color:#334155;border:1px solid #cbd5e1;border-radius:8px;padding:8px 12px;font-size:12px;font-weight:700;cursor:pointer;font-family:var(--font)" title="Lo que un iPad tenía sin subir cuando otro equipo dio de alta al paciente. La copia completa del egreso es la otra.">${_papeleraRescates ? "Ocultar" : "Ver"} ${rescates.length} ${rescates.length === 1 ? "copia" : "copias"} de rescate de un iPad</button>`;
+      if (rescates.length) html += `<button type="button" data-testid="papelera-rescates" onclick="_papeleraRescates=!_papeleraRescates;renderPapelera()" style="margin-bottom:10px;background:#f1f5f9;color:#334155;border:1px solid #cbd5e1;border-radius:8px;padding:8px 12px;font-size:12px;font-weight:700;cursor:pointer;font-family:var(--font)" title="Lo que un iPad tenía sin subir cuando otro equipo dio de alta al paciente. Puede traer algo que la copia del egreso no tiene.">${_papeleraRescates ? "Ocultar" : "Ver"} ${rescates.length} ${rescates.length === 1 ? "copia" : "copias"} de rescate de un iPad</button>`;
       html += `<div style="display:flex;flex-direction:column;gap:8px">`;
       archivados.forEach(function (arc, idx) {
         const rescate = rescates.indexOf(arc) >= 0; if (rescate && !_papeleraRescates) return;
@@ -31064,7 +31120,7 @@ Esquema exacto a devolver (deja "" si el campo no está en el documento, false p
           <div style="background:linear-gradient(90deg,#475569 0%,#64748b 100%);color:#fff;padding:8px 14px;display:flex;align-items:center;gap:10px;flex-wrap:wrap">
             <span style="font-weight:700;font-size:14px">🛏 ${esc(arc.cama || "—")}</span>
             <span style="flex:1;font-weight:600;font-size:13px;min-width:120px">${esc(arc.nombre || "Sin nombre")}</span>
-            ${rescate ? `<span style="font-size:11px;background:#fde68a;color:#78350f;border-radius:5px;padding:2px 6px">copia de rescate</span>` : ""}
+            ${_esRescate(arc) ? `<span data-testid="papelera-rescate" style="font-size:11px;background:#fde68a;color:#78350f;border-radius:5px;padding:2px 6px">copia de rescate</span>` : ""}
             <span style="font-size:11px;opacity:.8">Egreso: ${fecha}</span>
           </div>
           <div style="padding:8px 14px;display:flex;align-items:center;gap:8px;flex-wrap:wrap">
@@ -31079,6 +31135,7 @@ Esquema exacto a devolver (deja "" si el campo no está en el documento, false p
                   ${_egresoOpcionesHtml(PL_EGRESO_TIPOS[t] ? t : "", falta ? "— elegir —" : "—")}
                 </select></label>${auto ? `<button type="button" data-testid="egreso-confirmar-${idx}" onclick="_egresoConfirmarAuto(${idx}, this)" title="Confirmar «${esc(PL_EGRESO_TIPOS[t])}» como motivo registrado" style="font-size:11px;padding:2px 8px;border:1px solid #cbd5e1;border-radius:5px;background:#f8fafc;color:#334155;cursor:pointer;font-family:var(--font)">✓ Confirmar</button>` : ""}`;
             })()}
+            ${!rescate && rescates.some(function (r) { return _mismaCopia(arc, r); }) ? `<button type="button" data-testid="papelera-hay-rescate" onclick="_papeleraRescates=true;renderPapelera()" style="background:#fef3c7;color:#78350f;border:1px solid #f59e0b;border-radius:6px;padding:5px 10px;font-size:12px;font-weight:700;cursor:pointer;font-family:var(--font)">Hay cambios de un iPad sin subir · Ver</button>` : ""}
             <div style="margin-left:auto;display:flex;gap:6px">
               <button onclick="restorePatient(${idx})" style="background:#059669;color:#fff;border:none;border-radius:6px;padding:5px 14px;font-size:12px;font-weight:700;cursor:pointer;font-family:var(--font)">↩ Restaurar</button>
               <button onclick="deleteArchivedPermanently(${idx})" style="background:#dc2626;color:#fff;border:none;border-radius:6px;padding:5px 12px;font-size:12px;font-weight:700;cursor:pointer;font-family:var(--font)">🗑 Eliminar</button>
@@ -31092,7 +31149,8 @@ Esquema exacto a devolver (deja "" si el campo no está en el documento, false p
 
     async function restorePatient(archiveIdx) {
       const arc = archivados[archiveIdx]; if (!arc) return;
-      if (!confirm(`¿Restaurar a ${arc.nombre} al censo activo?`)) return;
+      const _resc = !_esRescate(arc) && archivados.some(function (r) { return r && r !== arc && _esRescate(r) && _mismaCopia(arc, r); });
+      if (!confirm(`¿Restaurar a ${arc.nombre} al censo activo?` + (_resc ? "\n\nHay además una copia de rescate con cambios de un iPad que no subieron. Esta copia no los trae: revísala en la Papelera." : ""))) return;
       const { _archivedAt, _archiveKey, _note, _supa_id, _supaArchiveId, _deletedRemotely, ...p } = arc;
       delete p._supa_id; // Force new Supabase row on save
       delete p._supaArchiveId;
@@ -36168,6 +36226,8 @@ ${nd.pendientes.trim()}` : "⚠️ Plan: (sin registrar)",
 
     // ─── KEYBOARD SHORTCUTS ─────────────────────────────────────────────────────────
     document.addEventListener("keydown", function (e) {
+      // Con la ronda de signos abierta los atajos (1-7, n…) cambiaban la vista de atrás. Escape la cierra.
+      if (document.querySelector("#rsig.open")) { if (e.key === "Escape" && !e.defaultPrevented) rsigCerrar(); return; }
       // No activar atajos si el foco está en un input, textarea o select
       const tag = document.activeElement ? document.activeElement.tagName : "";
       const inInput = ["INPUT", "TEXTAREA", "SELECT"].includes(tag) ||

@@ -402,9 +402,9 @@ const NOTES = [
     return { img: !!img && img.complete && img.naturalWidth === 96, alt: img && img.getAttribute('alt') === '', bw: Math.round(bb.width), bh: Math.round(bb.height), faltan: ids.filter(i => !document.getElementById(i)),
       tabs, primera: /setView\('piso'/.test(tabs[0] || ''), viejoSvg: !!document.querySelector('svg.pl-brand-logo'), noPrint: badge.classList.contains('no-print') };
   });
-  check('R11 encabezado: logo del servicio (96 px, decorativo) en un círculo de 52 px, sin el ícono anterior; siguen todos los ids y las 7 pestañas en el mismo orden',
-    r11.img && r11.alt && r11.bw === 52 && r11.bh === 52 && r11.faltan.length === 0 && r11.tabs.length === 7 && r11.primera && !r11.viejoSvg && r11.noPrint
-    && ['piso', 'census', 'print', 'noOlvidar', 'pendientes', 'tablero'].every((v2, i) => (r11.tabs[i] || '').includes("'" + v2 + "'")) && /startRondas/.test(r11.tabs[6] || ''), JSON.stringify(r11));
+  check('R11 encabezado: logo del servicio (96 px, decorativo) en un círculo de 52 px, sin el ícono anterior; siguen todos los ids y las 7 pestañas en el mismo orden, y al final la Ronda de signos',
+    r11.img && r11.alt && r11.bw === 52 && r11.bh === 52 && r11.faltan.length === 0 && r11.tabs.length === 8 && r11.primera && !r11.viejoSvg && r11.noPrint
+    && ['piso', 'census', 'print', 'noOlvidar', 'pendientes', 'tablero'].every((v2, i) => (r11.tabs[i] || '').includes("'" + v2 + "'")) && /startRondas/.test(r11.tabs[6] || '') && /rsigAbrir/.test(r11.tabs[7] || ''), JSON.stringify(r11));
   // Movimiento: con «reducir movimiento» no hay animaciones; al imprimir no salen el logo ni los fondos.
   // 19 nov 2026: el ECG («se ve más de internista») se cambió por incisión con bisturí + surgete (.header-title::before /
   // ::after) y el halo por el anillo de anastomosis (badge ::before / ::after).

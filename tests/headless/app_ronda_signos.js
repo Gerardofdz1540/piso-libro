@@ -17,8 +17,8 @@ const MOCK = `(() => {
 const id = (n) => '7e000000-0000-4000-8000-0000000000' + String(n).padStart(2, '0');
 const dia = (d) => { const x = new Date(Date.now() - d * 864e5); return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Mexico_City' }).format(x); };
 const HOY = dia(0), AYER = dia(1), ANTIER = dia(2);
-const N = 5;
-const PTS = Array.from({ length: N }, (_, i) => ({ id: id(i + 1), cama: '3-40' + (i + 1), exp: '26-7300' + (i + 1), nombre: 'FICTICIO ' + 'ABCDEFGHI'[i] + ' PRUEBA', esp: 'CG', estado: 'ESTABLE', dx: 'DX', edad: '40', ingreso: '2026-12-01', seccion: 'PISO' }));
+const N = 6;
+const PTS = Array.from({ length: N }, (_, i) => ({ id: id(i + 1), cama: '3-40' + (i + 1), exp: '26-7300' + (i + 1), nombre: 'FICTICIO ' + 'ABCDEFGHI'[i] + ' PRUEBA', esp: i === 5 ? 'URO' : 'CG', estado: 'ESTABLE', dx: 'DX', edad: '40', ingreso: '2026-12-01', seccion: 'PISO' }));
 const clon = (x) => JSON.parse(JSON.stringify(x));
 const viejo = () => ({ pm_fecha: AYER, pm_fc: '111', pm_ta: '90/50', pm_temp: '38.5', pm_uresis: '400', pm_hist: [{ fecha: ANTIER, fc: '70', ta: '110/70' }],
   dispositivos: [{ id: 'd1', tipo: 'Saratoga', gasto: '200' }], cultivos: 'CULTIVO VIEJO', cirugias: [] });
@@ -69,7 +69,7 @@ const rutas = async (pg) => {
 
   // R1 · abre con el botón de arriba en la primera cama que falta; lo de ayer solo en gris, nunca como de hoy.
   await page.locator('[data-testid="tab-rsig"]').click();
-  const r1 = { f: await faltan(), c: await cama(), fc: await val('pm_fc').inputValue(), ant: await page.locator('#rsig-body [data-c="pm_fc"] .rsig-ant').textContent(), foco: await page.evaluate(() => document.activeElement.dataset.f + document.activeElement.dataset.ta) };
+  const r1 = { f: await faltan(), c: await cama(), fc: await val('pm_fc').inputValue(), ant: await page.locator('#rsig-body [data-c="pm_fc"] .rsig-ant').textContent(), foco: await page.evaluate(() => document.activeElement.closest('.rsig-c').dataset.c + document.activeElement.dataset.ta) };
   check('R1 abre en la primera cama que falta, casillas vacías y lo de ayer en gris', r1.f === 'Faltan 5 camas de 5' && /3-401/.test(r1.c) && r1.fc === '' && /: 111$/.test(r1.ant) && r1.foco === 'pm_ta0', r1);
   check('R1b abrir y ver no escribe nada', ck(1).pm_fecha === AYER && ck(1).pm_fc === '111', ck(1));
 
@@ -80,7 +80,7 @@ const rutas = async (pg) => {
   check('R2b el contador baja y la cama sale con ✓', /Faltan 4 camas/.test(await faltan()) && /✓ 3-401/.test(await page.locator('.rsig-cama').first().textContent()));
 
   // R3 · drenaje y peso con las funciones de la ficha; Enter en la última casilla pasa de cama.
-  await val('pm_peso').fill('70'); const dren = page.locator('#rsig-body input[data-d="d1"]'); await dren.fill('45'); await page.waitForTimeout(3000);
+  await val('pm_peso').fill('70'); const dren = page.locator('#rsig-body [data-d="d1"] input'); await dren.fill('45'); await page.waitForTimeout(3000);
   check('R3 drenaje y peso se guardan', ck(1).dispositivos[0].gasto === '45' && ck(1).dispositivos[0].tipo === 'Saratoga' && ck(1).pm_peso === '70', ck(1));
   await dren.press('Enter'); check('R3b Enter en la última casilla pasa a la siguiente cama con el cursor en la TA', /3-402/.test(await cama()) && await page.evaluate(() => document.activeElement.dataset.ta === '0'));
 
@@ -101,9 +101,15 @@ const rutas = async (pg) => {
   await page.locator('.rsig-cama').nth(2).click();
   check('R6 «90/50 (65)» se muestra completa en una casilla', await page.locator('#rsig-body [data-c="pm_ta"] input').count() === 1 && await val('pm_ta').inputValue() === '90/50 (65)');
 
-  // R7 · dan de alta a la cama abierta en otro equipo: pasa a otra sin error y no escribe en nadie más.
-  await page.locator('.rsig-cama').nth(3).click(); await page.evaluate((s) => { const p = patients.find(x => x._supa_id === s), k = pid(p); patients = patients.filter(x => x !== p); delete noteData[k]; }, id(4)); await page.waitForTimeout(2600);
-  check('R7 si dan de alta esa cama, la ronda sigue en otra', /3-405/.test(await cama()) && await page.locator('.rsig-cama').count() === 4, await cama());
+  // R7 · dan de alta a la persona abierta en otro equipo: se avisa, no se pone a otra en su lugar y nadie recibe lo tecleado.
+  await page.locator('.rsig-cama').nth(3).click(); await val('pm_fc').focus();
+  const antes7 = JSON.stringify([1, 2, 3, 5].map(n => ck(n)));
+  const baja = (n) => page.evaluate((s) => { const p = patients.find(x => x._supa_id === s), k = pid(p); patients = patients.filter(x => x !== p); delete noteData[k]; }, id(n));
+  await baja(4); await page.keyboard.type('99'); await page.waitForTimeout(3000);
+  const fuera = await page.locator('[data-testid="rsig-fuera"]').textContent();
+  check('R7 si dan de alta a la persona abierta, avisa que no se guardó y no escribe en nadie', /3-404/.test(fuera) && /no se guardó: 9/.test(fuera) && await page.locator('#rsig-body input').count() === 0 && antes7 === JSON.stringify([1, 2, 3, 5].map(n => ck(n))) && await page.evaluate((s) => !noteData['su-' + s], id(4)), fuera);
+  await page.locator('[data-testid="rsig-sig"]').click();
+  check('R7b «Siguiente» sigue con la cama de después, no con la primera', /3-405/.test(await cama()), await cama());
 
   // R8 · última cama: Terminar cierra, y la ficha enseña lo capturado.
   await val('pm_fc').fill('66'); const txt = await page.locator('[data-testid="rsig-sig"]').textContent(); await page.locator('[data-testid="rsig-sig"]').click(); await page.waitForTimeout(3000);
@@ -115,17 +121,65 @@ const rutas = async (pg) => {
   const r9 = await page.evaluate(() => { const b = document.getElementById('rsig-body'); return { ancho: b.scrollWidth <= b.clientWidth, sale: document.querySelector('[data-testid="rsig-salir"]').getBoundingClientRect().right <= 390, nav: document.getElementById('rsig-sig').getBoundingClientRect().bottom <= 844 }; });
   await page.keyboard.press('Escape'); check('R9 cabe en el teléfono y Escape cierra', r9.ancho && r9.sale && r9.nav && await page.evaluate(() => !document.getElementById('rsig').classList.contains('open')), r9);
 
-  // R10 · Papelera: la copia de rescate se pliega si está la del egreso; si es la única, se ve. Los botones siguen con su paciente.
+  // R10 · TA de corrido con «/», con Enter y con Tab; y pegada completa.
+  await page.setViewportSize({ width: 820, height: 1180 });
+  await page.locator('#hc-more-btn').click(); await page.locator('[data-testid="mas-rsig"]').click();
+  const ir = async (n) => { await page.locator('.rsig-cama').nth(n).click(); };
+  const ta = async () => [await val('pm_ta').inputValue(), await val('pm_ta', 1).inputValue(), await val('pm_fc').inputValue()].join();
+  const r10 = {}; await ir(0); await page.keyboard.type('121/81'); r10.barra = await ta();
+  await ir(0); await page.keyboard.type('122'); await page.keyboard.press('Enter'); await page.keyboard.type('82'); r10.enter = await ta();
+  await ir(0); await page.keyboard.type('123'); await page.keyboard.press('Tab'); await page.keyboard.type('83'); r10.tab = await ta();
+  await ir(0); await page.keyboard.type('95/55'); r10.dos = await ta();
+  await ir(0); await page.keyboard.insertText('118/76'); r10.pega = await ta();
+  check('R10 la TA entra igual con «/», Enter, Tab o pegada, y la diastólica nunca cae en la FC (abierta desde ⋯ Más en el iPad vertical)', r10.barra === '121,81,78' && r10.enter === '122,82,78' && r10.tab === '123,83,78' && r10.dos === '95,55,78' && r10.pega === '118,76,78', r10);
+
+  // R11 · con el cursor en la TA sin escribir, otro la cambia: se ve la nueva y corregir media TA no revive la vieja.
+  const nota = (n, o) => page.evaluate(([s, o]) => { Object.assign(noteData['su-' + s].checklist, o); }, [id(n), o]);
+  await ir(0); await nota(1, { pm_ta: '130/60' }); await page.keyboard.type('95'); await page.waitForTimeout(2500);
+  check('R11 media TA corregida usa la otra mitad vigente, no la que estaba pintada', ck(1).pm_ta === '95/60', ck(1).pm_ta);
+  await ir(1); await ir(0); await nota(1, { pm_ta: '140/70' }); await page.waitForTimeout(2300);
+  check('R11b la casilla con el cursor, sin escribir, enseña lo del compañero', /^140,70/.test(await ta()), await ta());
+  // R12 · pasa la medianoche con la ronda abierta: nada de ayer queda como de hoy.
+  await page.evaluate(() => { window.__hoy = todayStr; todayStr = () => '2099-01-01'; }); await page.keyboard.type('145'); await page.waitForTimeout(2600);
+  check('R12 a medianoche media TA no se completa con la diastólica de ayer', ck(1).pm_fecha === '2099-01-01' && ck(1).pm_ta === '145' && !ck(1).pm_fc && (await ta()) === '145,,', { c: ck(1), t: await ta() });
+  await page.evaluate(() => { todayStr = window.__hoy; });
+
+  // R13 · el cursor no puede ir a la ficha de atrás; los atajos no la cambian; Escape cierra aun sin cursor.
+  await ir(1); const fuga = []; for (let i = 0; i < 14; i++) { await page.keyboard.press('Shift+Tab'); fuga.push(await page.evaluate(() => { const a = document.activeElement; return a === document.body || !!a.closest('#rsig'); })); }
+  await page.evaluate(() => document.activeElement.blur()); await page.keyboard.press('3'); const vista = await page.evaluate(() => currentView);
+  const abiertaV = await page.evaluate(() => _plVerVentanaAbierta()); await page.keyboard.press('Escape');
+  const r13 = await page.evaluate(() => ({ cerrada: !document.getElementById('rsig').classList.contains('open'), libre: !document.getElementById('main').inert && !document.getElementById('header').inert }));
+  check('R13 el cursor no sale de la ronda, los atajos no cambian la vista, no se recarga sola y Escape cierra', fuga.every(Boolean) && vista === 'piso' && abiertaV && r13.cerrada && r13.libre, { fuga, vista, abiertaV, r13 });
+
+  // R14 · cambio de cama y de clave con la ronda abierta; drenaje cambiado o quitado por otro; tarjeta simple fuera.
+  await page.locator('[data-testid="tab-rsig"]').evaluate(b => b.click()); await ir(1); await val('pm_fc').focus();
+  await page.evaluate((s) => { patients.find(p => p._supa_id === s).cama = '3-499'; const d = noteData['su-' + s].checklist.dispositivos[0]; d.gasto = '77'; }, id(2)); await page.waitForTimeout(2300);
+  const r14 = { c: await cama(), g: await page.locator('#rsig-body [data-d] input').inputValue(), n: await page.locator('.rsig-cama').count(), px: await val('pm_fc').evaluate(e => getComputedStyle(e).fontSize) };
+  check('R14 sigue a la persona a su cama nueva, enseña el drenaje del compañero, letra grande y sin tarjetas simples', /3-499/.test(r14.c) && r14.g === '77' && r14.n === 4 && parseFloat(r14.px) >= 22, r14);
+  const dr = page.locator('#rsig-body [data-d] input'); await dr.focus(); await page.evaluate((s) => { noteData['su-' + s].checklist.dispositivos = [{ id: 'd9', tipo: 'Penrose', gasto: '5' }]; }, id(2)); await page.keyboard.type('6');
+  check('R14b si otro quitó ese drenaje, dice que no se guardó', /no se guardó/.test(await page.locator('#rsig-body [data-d] .rsig-av').textContent()));
+  const nid = '7e000000-0000-4000-8000-0000000000aa';
+  await page.evaluate(() => { const p = { cama: '3-498', exp: '26-73998', nombre: 'FICTICIO NUEVO PRUEBA', esp: 'CG', estado: 'ESTABLE' }; patients.push(p); noteData[pid(p)] = defaultData(); rsigIr(pid(p)); }); await val('pm_fc').focus(); await page.keyboard.type('9');
+  await page.evaluate((n) => _relinkPatientId(patients.find(p => p.exp === '26-73998'), n), nid); await page.keyboard.type('5');
+  const r14c = await page.evaluate((n) => ({ fc: (noteData['su-' + n].checklist || {}).pm_fc, viejas: Object.keys(noteData).filter(k => k.startsWith('pt-')).length }), nid);
+  check('R14c persona recién agregada que sube a media captura: no pierde cifras ni deja nota huérfana', r14c.fc === '95' && r14c.viejas === 0 && /FICTICIO NUEVO/.test(await cama()), r14c);
+  await page.evaluate(() => rsigCerrar());
+
+  // R15 · Papelera: rescates plegados con aviso en la tarjeta del egreso; únicos y de otra persona, a la vista; Eliminar quita el suyo.
   await page.setViewportSize({ width: 1180, height: 820 });
   const pap = await page.evaluate(() => {
-    const t = new Date().toISOString(), r = 'CAMBIOS DE ESTE iPad SIN SUBIR (egresado desde otro dispositivo)';
-    archivados = [{ nombre: 'FICTICIO RESCATE', cama: '3-501', _supa_id: 'x1', _archivedAt: t, _archiveKey: 'a', _note: { _egreso: r } }, { nombre: 'FICTICIO COMPLETO', cama: '3-501', _supa_id: 'x1', _archivedAt: t, _archiveKey: 'b', _note: { _egreso: 'RETIRADO DEL CENSO (hoja)' } }, { nombre: 'FICTICIO UNICO', cama: '3-502', _supa_id: 'x2', _archivedAt: t, _archiveKey: 'c', _note: { _egreso: r } }];
-    setView('papelera'); const el = document.getElementById('view-papelera'), v = () => ['RESCATE', 'COMPLETO', 'UNICO'].filter(n => el.textContent.includes('FICTICIO ' + n)).join();
-    const a = v(), idx = Array.from(el.querySelectorAll('button')).filter(b => /restorePatient/.test(b.getAttribute('onclick'))).map(b => b.getAttribute('onclick')).join(); el.querySelector('[data-testid="papelera-rescates"]').click(); return { a, idx, b: v(), n: archivados.length };
+    const t = new Date().toISOString(), r = 'CAMBIOS DE ESTE iPad SIN SUBIR (egresado desde otro dispositivo)', e = 'RETIRADO DEL CENSO (hoja)', m = (nombre, x, eg) => Object.assign({ nombre: 'FICTICIO ' + nombre, cama: '3-501', _archivedAt: t, _note: { _egreso: eg } }, x);
+    archivados = [m('RESCATE', { _supa_id: 'x1', _archiveKey: 'su-x1' }, r), m('COMPLETO', { _supa_id: 'x1', _archiveKey: 'su-x1' }, e), m('UNICO', { _supa_id: 'x2', _archiveKey: 'su-x2' }, r), m('GEMELO', { _supa_id: 'x2', _archiveKey: 'su-x2' }, r),
+      m('COLA', { _archiveKey: 'su-x1' }, r), m('PERSONA AAA', { _archiveKey: 'pt--EXT' }, r), m('SUJETO BBB', { _archiveKey: 'pt--EXT' }, e)];
+    setView('papelera'); const el = document.getElementById('view-papelera'), v = () => archivados.map(a => a.nombre.slice(9)).filter(n => el.textContent.includes('FICTICIO ' + n)).join(), q = (s) => el.querySelectorAll(`[data-testid="${s}"]`).length;
+    const o = { a: v(), avisos: q('papelera-hay-rescate'), marcas: q('papelera-rescate') };
+    Array.from(el.querySelectorAll('button')).filter(b => /deleteArchivedPermanently/.test(b.getAttribute('onclick')))[3].click(); o.sin = archivados.map(a => a.nombre.slice(9)).join();
+    let txt = ''; const c = window.confirm; window.confirm = (x) => { txt = x; return false; }; restorePatient(1); window.confirm = c; o.txt = /copia de rescate/.test(txt);
+    el.querySelector('[data-testid="papelera-hay-rescate"]').click(); o.b = v(); return o;
   });
-  check('R10 Papelera: rescate plegado, se puede ver y no se borra', pap.a === 'COMPLETO,UNICO' && pap.idx === 'restorePatient(1),restorePatient(2)' && pap.b === 'RESCATE,COMPLETO,UNICO' && pap.n === 3, pap);
+  check('R15 Papelera: pliega, avisa, no confunde personas y Eliminar quita la correcta', pap.a === 'COMPLETO,UNICO,GEMELO,PERSONA AAA,SUJETO BBB' && pap.avisos === 1 && pap.marcas === 3 && pap.sin === 'RESCATE,COMPLETO,UNICO,GEMELO,COLA,SUJETO BBB' && pap.txt && pap.b === pap.sin, pap);
 
-  check('R11 sin errores de página', errors.length === 0, errors);
+  check('R16 sin errores de página', errors.length === 0, errors);
   console.log(`\nRESULT APP-RONDA-SIGNOS: ${pass} passed, ${fail} failed`);
   await browser.close(); process.exit(fail ? 1 : 0);
 })().catch(e => { console.error('CRASH', e); process.exit(2); });
