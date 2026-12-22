@@ -13184,7 +13184,9 @@ function plExportBackup() {
         Object.keys(newItem.ckB).forEach(function (c) { if (c === "pm_fecha" || PM_DIA.indexOf(c) !== -1) return; if (c !== "dispositivos" && c !== "cirugias") newItem.ckB[c] = ""; else if (newItem.ckB[c].length > 40000) newItem.ckB[c] = "x"; });
       }
       if (newItem.type === "note" && Array.isArray(newItem.dirty) && newItem.hB === undefined && newItem.dirty.some(function (f) { return f === "labHistory" || f === "imagenHistory"; })) {
-        const _hb = _histBaseK(newItem.key); if (_hb) newItem.hB = _hb;   // ver _labsUnir / _imgUnir
+        const _hb = _histBaseK(newItem.key), _fd = _labFirmas(newItem.data && newItem.data.labHistory);   // ver _labsUnir / _imgUnir
+        if (_hb) Object.keys(_hb.lab).forEach(function (f) { if (_fd[f] === _hb.lab[f].s[0]) delete _hb.lab[f].v; });   // sin cambios aquí: basta la firma (la cola no crece)
+        if (_hb) newItem.hB = _hb;
       }
       // Deduplicar: reemplazar entrada existente del mismo tipo/clave
       const idx = q.findIndex(x => {
@@ -17296,21 +17298,24 @@ function plExportBackup() {
     }
     const _LAB_OMITE = ["synced_at", "scraped_at", "client_updated_at", "source_file", "source_file_stripped", "wl_reps", "wl_toma", "wl_ts", "wl_id"];
     function _labFirmas(l) { const o = {}; (Array.isArray(l) ? l : []).forEach(function (s) { if (s && s.fecha) o[s.fecha] = _firma(s, _LAB_OMITE); }); return o; }
+    // Lo que hace falta de cada control para saber después qué analito cambió cada quien.
+    function _labValores(l) { const o = {}; (Array.isArray(l) ? l : []).forEach(function (s) { if (s && s.fecha) o[s.fecha] = { labs: sanitizeLabsMap(s.labs), incidencia: !!s.incidencia, extra: _firma(s.extra) }; }); return o; }
     function _imgCuenta(h) { const o = {}; (Array.isArray(h) ? h : []).forEach(function (e) { ((e && e.estudios) || []).forEach(function (s) { const f = e.fecha + "|" + _firma(s); o[f] = (o[f] || 0) + 1; }); }); return o; }
     function _histFijar(id) { const b = _noteBaseline[id]; if (b) _histBase[id] = { lab: b.lab_history, img: b.imagen_history }; }
     function _histMande(id, row) {
       if (!row.lab_history && !row.imagen_history) return 0;
       const n = ++_histN;
-      (_histDuda[id] = _histDuda[id] || []).push({ n: n, lab: row.lab_history ? _labFirmas(row.lab_history) : {}, img: row.imagen_history ? _imgCuenta(row.imagen_history) : {} });
+      (_histDuda[id] = _histDuda[id] || []).push({ n: n, lab: row.lab_history ? _labFirmas(row.lab_history) : {}, val: row.lab_history ? _labValores(row.lab_history) : {}, img: row.imagen_history ? _imgCuenta(row.imagen_history) : {} });
       return n;
     }
     function _histLlego(id, n) { if (n && _histDuda[id]) _histDuda[id] = _histDuda[id].filter(function (x) { return x.n > n; }); }
-    // {lab: fecha → [firma en la base ("" = no estaba), firmas mandadas…], img: {b: base, s: mandadas}}. Sin base conocida, null.
+    // {lab: fecha → {s: [firma en la base ("" = no estaba), firmas mandadas…], v: valores en la base, d: [valores mandados]},
+    //  img: {b: base, s: mandadas}}. Sin base conocida, null.
     function _histBaseDe(id) {
       const h = id && _histBase[id]; if (!h) return null;
-      const lab = {}, m = {}, b = _labFirmas(h.lab); Object.keys(b).forEach(function (f) { lab[f] = [b[f]]; });
+      const lab = {}, m = {}, b = _labFirmas(h.lab), v = _labValores(h.lab); Object.keys(b).forEach(function (f) { lab[f] = { s: [b[f]], v: v[f], d: [] }; });
       (_histDuda[id] || []).forEach(function (d) {
-        Object.keys(d.lab).forEach(function (f) { (lab[f] = lab[f] || [""]); if (lab[f].indexOf(d.lab[f]) < 0) lab[f].push(d.lab[f]); });
+        Object.keys(d.lab).forEach(function (f) { const x = lab[f] = lab[f] || { s: [""], d: [] }; if (x.s.indexOf(d.lab[f]) < 0) { x.s.push(d.lab[f]); x.d.push(d.val[f]); } });
         Object.keys(d.img).forEach(function (f) { m[f] = Math.max(m[f] || 0, d.img[f]); });
       });
       return { lab: lab, img: { b: _imgCuenta(h.img), s: m } };
@@ -17319,6 +17324,44 @@ function plExportBackup() {
       const p = _findPatientByKey(k), b = p && _histBaseDe(p._supa_id); if (b) return b;
       let it = null; try { it = outboxLoad().find(function (x) { return x && x.type === "note" && x.key === k; }); } catch (_) {}
       return (it && it.hB) || null;   // app abierta sin red: la base con que se encoló
+    }
+    // El mismo control cambió aquí (m) y en la nube (c): se decide analito por analito contra la base. Si los dos cambiaron el
+    // mismo, lo tecleado a mano gana al robot; si los dos lo teclearon, el más reciente.
+    function _labControlUnir(m, b, c) {
+      const T = function (o, k) { return toSafeString(o && o[k]).trim(); }, L = function (x, y) { return Array.isArray(x[y]) ? x[y] : []; };
+      const t = function (x) { return x.client_updated_at || 0; }, rob = function (x) { return toSafeString(x.scraped_at || x.synced_at); };
+      const lm = sanitizeLabsMap(m.labs), lc = sanitizeLabsMap(c.labs), lb = (b.v && b.v.labs) || {}, env = b.d || [];
+      const by = function (x, k) { return toSafeString(((isPlainObject(x.manual_by) && x.manual_by[k]) || {}).t); };
+      const mio = function (k) {
+        const vm = T(lm, k), vc = T(lc, k), vb = T(lb, k), am = L(m, "manual_keys").indexOf(k) !== -1, ac = L(c, "manual_keys").indexOf(k) !== -1;
+        if (vm === vc) return am || !ac;
+        if (vc === vb || env.some(function (e) { return T(e.labs, k) === vc; })) return true;
+        if (vm === vb) return false;
+        if (am !== ac) return am;
+        if (am) return by(m, k) !== by(c, k) ? by(m, k) > by(c, k) : t(m) > t(c);
+        return rob(m) !== rob(c) ? rob(m) > rob(c) : t(m) > t(c);
+      };
+      const g = rob(m) !== rob(c) ? (rob(m) > rob(c) ? m : c) : (t(m) > t(c) ? m : c), o = g === m ? c : m;   // lo demás, del que tiene al robot más nuevo
+      const r = Object.assign({}, g, { labs: {}, client_updated_at: Math.max(t(m), t(c)) }), mk = [], ia = [], mb = {}, wk = {}, ts = {};
+      Object.keys(Object.assign({}, lm, lc)).concat(L(m, "manual_keys"), L(c, "manual_keys"), Object.keys(m.manual_by || {}), Object.keys(c.manual_by || {})).forEach(function (k, i, q) {
+        if (q.indexOf(k) !== i) return;
+        const x = mio(k) ? m : c, l = x === m ? lm : lc;
+        if (l[k] !== undefined) r.labs[k] = l[k];
+        if (L(x, "manual_keys").indexOf(k) !== -1) mk.push(k);
+        if (L(x, "ia_keys").indexOf(k) !== -1) ia.push(k);
+        if (isPlainObject(x.manual_by) && x.manual_by[k]) mb[k] = x.manual_by[k];
+        if (isPlainObject(x.wl_keys) && x.wl_keys[k] !== undefined) wk[k] = x.wl_keys[k];
+        if (T(l, k)) ts[k] = _wlTomaDe(x, k);
+      });
+      const pon = function (c2, v) { if (v) r[c2] = v; else delete r[c2]; };
+      pon("manual_keys", mk.length && mk); pon("ia_keys", ia.length && ia); pon("manual_by", Object.keys(mb).length && mb); pon("wl_keys", Object.keys(wk).length && wk);
+      if (g.wl_reps || g.wl_toma) pon("wl_ts", _wlTsCorto(ts, g.wl_toma));
+      const it = {}; ia.forEach(function (k) { const x = mio(k) ? m : c; if (isPlainObject(x.ia_ts) && x.ia_ts[k] !== undefined) it[k] = x.ia_ts[k]; }); pon("ia_ts", Object.keys(it).length && it);
+      r.incidencia = !!c.incidencia === !!(b.v && b.v.incidencia) ? !!m.incidencia : !!c.incidencia;
+      r.extra = _firma(c.extra) === ((b.v && b.v.extra) || _firma([])) ? L(m, "extra") : _firma(m.extra) === ((b.v && b.v.extra) || _firma([])) || t(c) > t(m) ? L(c, "extra") : L(m, "extra");
+      const arch = ["source_file", "source_file_type", "source_file_name", "source_storage_bucket", "source_storage_path", "source_file_stripped"], hay = function (x) { return !!(x.source_file || x.source_storage_path || x.source_file_stripped); };
+      if (hay(o) && !hay(g)) arch.forEach(function (c2) { r[c2] = o[c2]; });
+      return r;
     }
     // `mia` y `nube`: notas con labHistory y checklist (para __lab_deleted). B: _histBaseDe().lab o null.
     function _labsUnir(mia, B, nube) {
@@ -17330,21 +17373,15 @@ function plExportBackup() {
         if (!m) { if (!(mM.has(f) && (!B || B[f]))) out.push(c); return; }   // borrada aquí; si no estaba en la base, la volvió a llenar otro
         const fm = _firma(m, _LAB_OMITE), fc = _firma(c, _LAB_OMITE), tm = m.client_updated_at || 0, tc = c.client_updated_at || 0;
         if (!B || fm === fc) { out.push(tm >= tc ? m : c); return; }
-        if (B[f] && fm === B[f][0]) { out.push(c); return; }            // aquí no cambió
-        if (B[f] && B[f].indexOf(fc) !== -1) { out.push(m); return; }   // solo cambió aquí
-        // Cambió en los dos: gana el más nuevo, con lo tecleado a mano en el otro que a este le falte.
-        const g = tm > tc ? m : c, o = g === m ? c : m, r = Object.assign({}, g, { labs: Object.assign({}, g.labs) }), mk = Array.isArray(g.manual_keys) ? g.manual_keys.slice() : [];
-        (Array.isArray(o.manual_keys) ? o.manual_keys : []).forEach(function (c2) {
-          if (toSafeString((o.labs || {})[c2]).trim() === "" || toSafeString(r.labs[c2]).trim() !== "") return;
-          r.labs[c2] = o.labs[c2]; if (mk.indexOf(c2) < 0) mk.push(c2);
-          if (isPlainObject(o.manual_by) && o.manual_by[c2]) r.manual_by = Object.assign({}, r.manual_by, { [c2]: o.manual_by[c2] });
-        });
-        if (mk.length) r.manual_keys = mk;
-        out.push(r);
+        const s = (B[f] && B[f].s) || [""], i = s.indexOf(fc);
+        if (i > 0) { out.push(m); return; }          // la nube tiene lo que mandó este equipo sin saber que llegó: manda lo de aquí
+        if (fm === s[0]) { out.push(c); return; }    // aquí no cambió
+        if (i === 0) { out.push(m); return; }        // solo cambió aquí
+        out.push(_labControlUnir(m, B[f] || {}, c));
       });
       mios.forEach(function (m) {
         const f = m.fecha; if (suyos.some(function (x) { return x.fecha === f; })) return;
-        if (mN.has(f) && (!mM.has(f) || (B && B[f] && B[f][0] === _firma(m, _LAB_OMITE)))) return;   // la borró otro
+        if (mN.has(f) && (!mM.has(f) || (B && B[f] && B[f].s[0] === _firma(m, _LAB_OMITE)))) return;   // la borró otro
         out.push(m);
       });
       return out.sort(function (a, b) { return toSafeString(b.fecha).localeCompare(toSafeString(a.fecha)); });
@@ -26644,7 +26681,7 @@ Esquema exacto a devolver (deja "" si el campo no está en el documento, false p
       if (!snap) { snap = { fecha, labs: {}, extra: [], source_file: "", source_file_type: "", source_file_name: "", source_storage_bucket: "", source_storage_path: "" }; nd.labHistory.push(snap); }
       if (!snap.labs) snap.labs = {};
       snap.labs[labKey] = value;
-      _markManualLabKey(snap, labKey);
+      _markManualLabKey(snap, labKey); snap.client_updated_at = Date.now();
       // keep nd.labs in sync with latest snapshot for export
       const dates = nd.labHistory.map(s => s.fecha).sort((a, b) => b.localeCompare(a));
       if (fecha === dates[0]) nd.labs = { ...snap.labs };

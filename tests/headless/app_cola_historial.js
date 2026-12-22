@@ -17,7 +17,7 @@ const MOCK = `(() => {
 const id = (n) => '7e100000-0000-4000-8000-0000000000' + String(n).padStart(2, '0');
 const dia = (d) => { const x = new Date(Date.now() - d * 864e5); return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Mexico_City' }).format(x); };
 const HOY = dia(0), AYER = dia(1), ANTIER = dia(2);
-const NUM = ['UNO', 'DOS', 'TRES', 'CUATRO', 'CINCO', 'SEIS', 'SIETE', 'OCHO', 'NUEVE', 'DIEZ', 'ONCE', 'DOCE', 'TRECE', 'CATORCE', 'QUINCE', 'DIECISEIS', 'DIECISIETE', 'DIECIOCHO', 'DIECINUEVE', 'VEINTE', 'VEINTIUNO', 'VEINTIDOS', 'VEINTITRES', 'VEINTICUATRO', 'VEINTICINCO', 'VEINTISEIS', 'VEINTISIETE', 'VEINTIOCHO', 'VEINTINUEVE', 'TREINTA'];
+const NUM = ['UNO', 'DOS', 'TRES', 'CUATRO', 'CINCO', 'SEIS', 'SIETE', 'OCHO', 'NUEVE', 'DIEZ', 'ONCE', 'DOCE', 'TRECE', 'CATORCE', 'QUINCE', 'DIECISEIS', 'DIECISIETE', 'DIECIOCHO', 'DIECINUEVE', 'VEINTE', 'VEINTIUNO', 'VEINTIDOS', 'VEINTITRES', 'VEINTICUATRO', 'VEINTICINCO', 'VEINTISEIS', 'VEINTISIETE', 'VEINTIOCHO', 'VEINTINUEVE', 'TREINTA', 'TREINTA Y UNO', 'TREINTA Y DOS', 'TREINTA Y TRES', 'TREINTA Y CUATRO', 'TREINTA Y CINCO', 'TREINTA Y SEIS', 'TREINTA Y SIETE'];
 const N = NUM.length;
 const PTS = NUM.map((x, i) => ({ id: id(i + 1), cama: '3-4' + String(i + 1).padStart(2, '0'), exp: '26-9' + String(7100 + i + 1), nombre: 'FICTICIO ' + x, esp: 'CG', estado: 'ESTABLE', dx: 'DX', edad: '40', ingreso: '2026-12-01', seccion: 'PISO' }));
 const clon = (x) => JSON.parse(JSON.stringify(x));
@@ -182,8 +182,32 @@ const rutas = async (pg) => {
   { const x = await son(25, 'DOS + UNA', ''); check('F11 dos estudios sin red: suben los dos', x[0], x[1]); }
   { const x = await son(26, 'IGUAL', ''); check('F12 de dos estudios iguales se quita uno', x[0], x[1]); }
   check('F13 «Incidencia» marcada sin red se guarda', cloud[id(27)].lab_history.find(x => x.fecha === HOY).incidencia === true, cloud[id(27)].lab_history);
-  { const x = await son(28, '', L([HOY + ' {"hb":"10","na":"128","k":"5.9"}', AYER + ' {"hb":"11"}', an])); check('F14 dos personas en el mismo control: quedan el K de aquí y el Na del compañero', x[0], x[1]); }
+  { const x = await son(28, '', L([HOY + ' {"hb":"10","k":"5.9","na":"128"}', AYER + ' {"hb":"11"}', an])); check('F14 dos personas en el mismo control: quedan el K de aquí y el Na del compañero', x[0], x[1]); }
   { const x = await son(29, '', L([HOY + ' {"hb":"10"}', AYER + ' {"hb":"11"}'])); check('F15 lab borrado sin red: no regresa', x[0], x[1]); }
+
+  // ── H · Dos equipos cambian el MISMO control: se decide analito por analito. 31-36 sin reabrir la app; 37 reabriendo ──
+  const rob = (l, x) => [Object.assign(lab(HOY, l), { client_updated_at: 0, scraped_at: '2026-01-01T10:00:00Z' }, x || {})], K1 = { manual_keys: ['k'], manual_by: { k: { u: 'X', t: '2026-01-01T09:00:00.000Z', antes: '4' } } };
+  const celda = (n, c, v) => enNota(n, `updateLabHistory(k, '${HOY}', '${c}', '${v}')`), solo = (n) => cloud[id(n)].lab_history;
+  await page.close();
+  cloud[id(31)].lab_history = rob({ hb: '10', k: '6.9' }, K1); for (const n of [32, 33, 34, 35, 36, 37]) cloud[id(n)].lab_history = rob({ hb: '10', k: n === 35 ? '6.9' : '4.0' });
+  page = await abrir();
+  const editor = (n, c, v) => enNota(n, `(() => { openLabEditor(k, '${HOY}'); document.querySelector('#labedit-overlay .le-in[data-labkey="${c}"]').value = '${v}'; labEditorSave(); })()`);
+  pierde = true; await editor(32, 'k', '6.9'); const h0 = await encolado(32); await page.waitForTimeout(500); pierde = false; sinRed = true;
+  const llegoK = solo(32)[0].labs.k, dijo = await regresar(32); await celda(31, 'k', ''); for (const n of [33, 34, 37]) await celda(n, 'hb', '8.2');
+  await enNota(35, `(() => { const nd = getNote(k), e = nd.labHistory[0]; delete e.labs.k; e.scraped_at = '2026-01-01T12:00:00Z'; _saveNoteNow(k, nd, 'labHistory'); })()`);   // el robot anuló el K
+  await enNota(36, `(() => { const nd = getNote(k), e = nd.labHistory[0]; Object.assign(e.labs, { ph: '7.31', lac: '3.4' }); e.ia_keys = ['ph', 'lac']; e.source_storage_path = 'x/hoja.pdf'; e.source_storage_bucket = 'labs'; e.client_updated_at = Date.now(); _saveNoteNow(k, nd, 'labHistory'); })()`);   // foto
+  const h1 = await encolado(31, 32, 33, 34, 35, 36, 37); await page.waitForTimeout(1200);
+  const NA = (n, l) => { solo(n)[0] = Object.assign({}, solo(n)[0], { labs: Object.assign({}, solo(n)[0].labs, l), manual_keys: (solo(n)[0].manual_keys || []).concat('na'), client_updated_at: Date.now() + 3000 }); };
+  for (const n of [31, 33, 35, 36, 37]) NA(n, { na: '128' });
+  solo(34)[0] = Object.assign({}, solo(34)[0], { labs: { hb: '10', k: '6.8' }, scraped_at: '2026-01-01T13:00:00Z' });
+  for (const n of [31, 33, 34, 35, 36, 37]) cloud[id(n)].updated_at = ts();
+  sinRed = false; puerta[id(37)] = 'nunca'; await page.evaluate(() => window.dispatchEvent(new Event('online'))); await vacia(31, 32, 33, 34, 35, 36); await page.waitForTimeout(3000);
+  await page.close(); delete puerta[id(37)]; page = await abrir(); await vacia(37); await page.waitForTimeout(3000);
+  const queda = async (n, l) => { const o = (x) => JSON.stringify(Object.entries(x || {}).filter(e => e[1] !== '').sort()), b = await page.evaluate((s) => noteData[pid(patients.find(p => p._supa_id === s))].labHistory.map(x => x.labs), id(n)); return [solo(n).length === 1 && o(solo(n)[0].labs) === o(l) && b.length === 1 && o(b[0]) === o(l), { nube: solo(n), aqui: b }]; };
+  for (const [n, t, l] of [[31, 'H1 el K que se vació a propósito no regresa, y queda el Na del compañero', { hb: '10', na: '128' }], [32, 'H2 Regresar tras una subida sin respuesta sí deshace', { hb: '10', k: '4.0' }],
+    [33, 'H3 mi Hb corregida y el Na del compañero', { hb: '8.2', k: '4.0', na: '128' }], [37, 'H3b igual al reabrir la app', { hb: '8.2', k: '4.0', na: '128' }], [34, 'H4 mi Hb corregida y el K nuevo del robot', { hb: '8.2', k: '6.8' }],
+    [35, 'H5 el K que el robot anuló no regresa por el Na del compañero', { hb: '10', na: '128' }], [36, 'H6 lo leído de la foto y el Na del compañero', { hb: '10', k: '4.0', ph: '7.31', lac: '3.4', na: '128' }]]) { const x = await queda(n, l); check(t, h0 && h1 && x[0] && (n !== 32 || (llegoK === '6.9' && !!dijo)), [x[1], llegoK, dijo]); }
+  check('H6b y el archivo de la foto', solo(36)[0].source_storage_path === 'x/hoja.pdf' && (solo(36)[0].ia_keys || []).length === 2 && solo(36)[0].manual_keys.join() === 'na', solo(36)[0]);
 
   // ── D · Egreso con la baja colgada: lo ya archivado no se vuelve a archivar al reabrir ──
   sinRed = true; cuelga.add(id(15));
