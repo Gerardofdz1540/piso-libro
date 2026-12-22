@@ -127,7 +127,7 @@ begin
 
   -- Vaciar tres cajas o más de un golpe no es de una persona: es una copia vacía
   if (select count(*) from unnest(dudosas) d, lateral (select case when left(d, 2) = 'c:' then oj->substr(d, 3) else o->substr(d, 3) end a, case when left(d, 2) = 'c:' then nj->substr(d, 3) else n->substr(d, 3) end b) w
-       where jsonb_typeof(w.a) in ('string', 'array', 'object') and w.a not in ('""', '[]', '{}') and (w.b is null or w.b in ('""', '[]', '{}', 'null'))) >= 3 then fuerte := true; end if;
+       where left(d, 5) <> 'k:pm_' and jsonb_typeof(w.a) in ('string', 'array', 'object') and w.a not in ('""', '[]', '{}') and (w.b is null or w.b in ('""', '[]', '{}', 'null'))) >= 3 then fuerte := true; end if;
 
   -- 2) Cirugías
   bo := case when jsonb_typeof(o->'__cx_borradas') = 'object' then o->'__cx_borradas' else '{}'::jsonb end;
@@ -165,7 +165,14 @@ begin
       if q = eq and not fuerte and not debil then
         bm := bm || jsonb_build_object(e.id, to_char(clock_timestamp() at time zone 'utc', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')); continue;
       end if;
-      fuerte := true; cx := cx || jsonb_build_array(e.v);
+      -- Un renglón vacío (➕ cirugía sin llenar) lo quita cualquiera
+      if not fuerte and not debil and not exists (select 1 from jsonb_each(e.v) y where y.key not in ('id', 'fecha') and y.value not in ('""', 'null', 'false', '[]', '{}')) then
+        bm := bm || jsonb_build_object(e.id, to_char(clock_timestamp() at time zone 'utc', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')); continue;
+      end if;
+      cx := cx || jsonb_build_array(e.v);
+      -- Prueba de copia vieja, salvo que la acaben de registrar (dos guardados que se cruzan)
+      continue when exists (select 1 from public.pl_visto p where p.patient_id = pid and p.caja = 'cx:' || e.id and p.h = '+' and p.ts > now() - interval '2 minutes');
+      fuerte := true;
     end loop;
     if cx is distinct from cn then
       if (select count(*) from jsonb_array_elements(cx) y where not co @> jsonb_build_array(y)) = 0 and jsonb_array_length(cx) = jsonb_array_length(co) then cx := co;
@@ -217,7 +224,7 @@ begin
       continue;
     end if;
     -- El mismo envío otra vez (la app reintenta si se perdió la respuesta): se queda lo que ya se había resuelto
-    repite := exists (select 1 from public.copias_frenadas f where f.patient_id = pid and f.equipo = eq and f.dudosa and f.llego->k = nv and f.quedo->k = ov and f.ts > now() - interval '2 days');
+    repite := exists (select 1 from public.copias_frenadas f where f.patient_id = pid and f.equipo = eq and f.dudosa and f.llego->k = nv and f.quedo->k = ov and f.ts > now() - interval '10 minutes');
     -- Lo último lo puso este mismo equipo hace poco (p. ej. ↩ Regresar): pasa, salvo que a esta caja ya se le haya frenado una copia vieja.
     continue when q = eq and not repite and qts > now() - case when fuerte then interval '15 minutes' when debil then interval '2 hours' else interval '100 years' end
       and not exists (select 1 from public.copias_frenadas f where f.patient_id = pid and not f.dudosa and k = any (f.cajas) and f.equipo = eq and f.ts > now() - interval '2 days');
@@ -251,8 +258,8 @@ begin
         x := case when res = ol then ov else to_jsonb(array_to_string(res, E'\n')) end; dud := false;
       elsif repite then x := ov;
       elsif q is not null and qts < now() - interval '15 minutes'
-        and exists (select 1 from unnest(ol) l where public.pl_limpio(l) ~ '[[:alnum:]]' and not (public.pl_limpio(l) = any (nl)))
-        and exists (select 1 from unnest(nl) l where length(l) > 3 and not (l = any (olc))
+        and exists (select 1 from unnest(olc) l where l ~ '[[:alnum:]]' and not (ltrim(l, '✓✔☑ ') = any (select ltrim(m, '✓✔☑ ') from unnest(nl) m)))
+        and exists (select 1 from unnest(nl) l where length(l) > 3 and not (ltrim(l, '✓✔☑ ') = any (select ltrim(m, '✓✔☑ ') from unnest(olc) m))
                      and exists (select 1 from public.pl_visto p where p.patient_id = pid and p.caja = c and p.h = 'l' || md5(l))) then
         -- Sin pruebas, pero revive renglones quitados y le faltan vigentes: se unen los dos, sin perder nada
         select ov #>> '{}' into s; s := rtrim(s, E' \n');

@@ -170,6 +170,15 @@ const PTS = [
   u = await page.evaluate(() => { const k = pid(patients[0]); const v = JSON.parse(JSON.stringify(noteData[k])); v.checklist.cirugias.push({ id: 'cx1', fecha: '2026-12-20', procedimiento: 'LAPE' }); delete v.checklist.__cx_borradas;
     localStorage.setItem('pl_snap_' + k, JSON.stringify([{ ts: 1, data: v }])); restoreNoteSnapshot(k, 0); return { m: noteData[k].checklist.__cx_borradas, n: noteData[k].checklist.cirugias.length }; });
   check('CB8 «Restaurar esta versión» regresa la cirugía con su marca', u.n === 2 && /R$/.test(u.m.cx1), JSON.stringify(u));
+  u = await page.evaluate(() => { const p0 = patients[0], k = pid(p0), H = 3600e3, viejo = new Date(Date.now() - H).toISOString(), futuro = new Date(Date.now() + 2 * H).toISOString(), out = {};
+    const pon = (txt, t) => { const nd = JSON.parse(JSON.stringify(noteData[k])); nd.pendientes = txt; nd.checklist[NOTE_SYNC_META_KEY] = Object.assign({}, nd.checklist[NOTE_SYNC_META_KEY], { by: { pendientes: { t } } });
+      noteData[k] = nd; lsSaveNote(k, nd); _noteBaseline[p0._supa_id] = JSON.parse(JSON.stringify(nd)); };
+    const t = () => Date.parse(noteData[k].checklist[NOTE_SYNC_META_KEY].by.pendientes.t);
+    pon('✓ TAC', viejo); noteData[k].pendientes = 'TAC'; saveNote(k, noteData[k]); out.sella = t() > Date.now() - 5000;
+    pon('✓ TAC', futuro); noteData[k].pendientes = 'TAC'; saveNote(k, noteData[k]); out.futuro = t() > Date.parse(futuro);
+    pon('a', viejo); _noteBaseline[p0._supa_id].pendientes = 'a\nTAC urgente'; saveNote(k, noteData[k]); out.noTocado = t() === Date.parse(viejo);
+    pon('a', viejo); saveNote(k, noteData[k]); out.igual = t() === Date.parse(viejo); return out; });
+  check('CB9 una caja cambiada aquí sale con sello nuevo (también si el otro reloj va adelantado); un texto viejo sin tocar no se sella', u.sella && u.futuro && u.noTocado && u.igual, JSON.stringify(u));
 
   check('X11 sin errores de página', errors.length === 0, errors.join(' | '));
   console.log('RESULT CXDET: ' + pass + ' passed, ' + fail + ' failed');

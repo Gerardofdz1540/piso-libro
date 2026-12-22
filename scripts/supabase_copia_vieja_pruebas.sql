@@ -32,6 +32,7 @@ begin
   update notes set checklist = v1 where patient_id = 1 returning checklist into c;
   assert c = v1 and not exists (select 1 from copias_frenadas), 'P1 un guardado normal pasa tal cual ' || c::text;
 
+  update pl_visto set ts = ts - interval '1 day' where patient_id = '1';
   perform soy('leo');
   update notes set checklist = v0 where patient_id = 1 returning checklist into c;
   assert c->'cirugias' = v1->'cirugias' and c->>'qx_fecha' = '2026-12-10', 'P2 copia vieja: la cirugía se queda ' || c::text;
@@ -293,6 +294,22 @@ begin
   insert into audit_log (ts, user_id, dispositivo, ua, tabla, op, record_id, diff) values (n - interval '2 days', md5('ana')::uuid, 'Mac ana', 'UA', 'notes', 'UPDATE', '43', jsonb_build_object('checklist', jsonb_build_object('cirugias', jsonb_build_object('de', jsonb_build_array(c1, c2)::text, 'a', jsonb_build_array(c1)::text), 'dispositivos', '{"de":"[{\"id\":\"d1\"},{\"id\":\"d2\"}]","a":"[{\"id\":\"d1\"}]"}'::jsonb)));
   perform pl_visto_sembrar(); perform soy('leo'); update notes set checklist = jsonb_build_object('pm_fecha', ayer, 'cirugias', jsonb_build_array(c1, c2), 'dispositivos', '[{"id":"d1"},{"id":"d2"}]'::jsonb) where patient_id = 43 returning checklist into c;
   assert jsonb_array_length(c->'cirugias') = 1 and jsonb_array_length(c->'dispositivos') = 1, 'Y15 ' || c::text;
+  -- Z: cambios legítimos que el freno no debe estorbar
+  perform soy('ana'); insert into notes (patient_id, checklist) values (50, jsonb_build_object('pm_fecha', hoy, 'pm_fc', '88', 'pm_ta', '120/80', 'pm_temp', '37', 'pm_sao2', '95'));
+  perform soy('leo'); update notes set checklist = jsonb_build_object('pm_fecha', hoy, 'pm_fc', '', 'pm_ta', '', 'pm_temp', '', 'pm_sao2', '') where patient_id = 50 returning checklist into c; assert c->>'pm_fc' = '' and c->>'pm_ta' = '', 'Z1 borrar varios signos ' || c::text;
+  perform soy('ana'); insert into notes (patient_id, checklist) values (51, jsonb_build_object('dieta', 'AYUNO', 'cirugias', jsonb_build_array(c1), 'qx_fecha', '2026-12-01')); update notes set checklist = checklist || jsonb_build_object('dieta', 'BLANDA', 'qx_fecha', '2026-12-20', 'cirugias', jsonb_build_array(c1, '{"id":"cV","fecha":"2026-12-20","procedimiento":"","hallazgos":""}'::jsonb)) where patient_id = 51;
+  perform soy('leo'); update notes set checklist = jsonb_build_object('dieta', 'AYUNO', 'qx_fecha', '2026-12-01', 'cirugias', jsonb_build_array(c1)) where patient_id = 51 returning checklist into c;
+  assert jsonb_array_length(c->'cirugias') = 1 and c->>'dieta' = 'AYUNO' and c->>'qx_fecha' = '2026-12-01' and c->'__cx_borradas' ? 'cV', 'Z2 quitar un renglón vacío ' || c::text;
+  perform soy('ana'); insert into notes (patient_id, checklist) values (52, jsonb_build_object('dieta', 'AYUNO', 'npo', true, 'cirugias', jsonb_build_array(c1))); update notes set checklist = checklist || '{"dieta":"BLANDA","npo":false}' where patient_id = 52;
+  update pl_visto set ts = ts - interval '3 hours' where patient_id = '52'; perform soy('eva'); update notes set checklist = checklist || jsonb_build_object('cirugias', jsonb_build_array(c1, c2)) where patient_id = 52;
+  perform soy('leo'); update notes set checklist = jsonb_build_object('dieta', 'AYUNO', 'npo', true, 'cirugias', jsonb_build_array(c1)) where patient_id = 52 returning checklist into c;
+  assert jsonb_array_length(c->'cirugias') = 2 and c->>'dieta' = 'AYUNO' and c->>'npo' = 'true', 'Z3 guardados que se cruzan ' || c::text;
+  update pl_visto set ts = ts - interval '3 hours' where patient_id = '52'; perform soy('ana'); update notes set checklist = checklist || '{"dieta":"BLANDA","npo":false}' where patient_id = 52;
+  perform soy('leo'); update notes set checklist = c || jsonb_build_object('cirugias', jsonb_build_array(c1)) where patient_id = 52 returning checklist into c;
+  assert jsonb_array_length(c->'cirugias') = 2 and c->>'dieta' = 'BLANDA' and c->>'npo' = 'false', 'Z4 copia vieja de verdad ' || c::text;
+  perform soy('ana'); insert into notes (patient_id, pendientes, checklist) values (53, E'Pedir TAC\nBH', '{}'); update notes set pendientes = E'✓ Pedir TAC\nBH' where patient_id = 53; update pl_visto set ts = ts - interval '1 hour' where patient_id = '53';
+  perform soy('leo'); update notes set pendientes = E'Pedir TAC\nBH' where patient_id = 53; assert (select pendientes = E'Pedir TAC\nBH' from notes where patient_id = 53), 'Z5 quitar la palomita ' || (select pendientes from notes where patient_id = 53);
+
   -- Y16 permisos
   assert not has_table_privilege('authenticated', 'pl_visto', 'select') and not has_table_privilege('anon', 'copias_frenadas', 'select') and not has_function_privilege('anon', 'pl_num(text)', 'execute'), 'Y16';
 
@@ -306,5 +323,5 @@ begin
   update notes set checklist = '{"cirugias":[null,5,"x",{"id":"z"},{"fecha":7}],"__cx_borradas":[1],"__pl_note_meta":{"by":{"a":5,"b":{"t":"no"}}},"a":1,"b":[2]}' where patient_id = 1;
   perform soy('leo'); update notes set checklist = '{"cirugias":"x","__cx_borradas":"y","__pl_note_meta":7,"a":{},"b":null}' where patient_id = 1;
   update notes set checklist = null where patient_id = 1; update notes set checklist = '[]' where patient_id = 1; update notes set checklist = '{}' where patient_id = 1;
-  raise notice 'RESULT COPIA-VIEJA: 89 passed, 0 failed';
+  raise notice 'RESULT COPIA-VIEJA: 94 passed, 0 failed';
 end $$;

@@ -13893,8 +13893,32 @@ function plExportBackup() {
         const meta = isPlainObject(nd.checklist[NOTE_SYNC_META_KEY]) ? nd.checklist[NOTE_SYNC_META_KEY] : (nd.checklist[NOTE_SYNC_META_KEY] = {});
         if (!isPlainObject(meta.by)) meta.by = {};
         let name = ""; try { name = (localStorage.getItem("pl_user_name") || "").trim(); } catch (_) {}
-        meta.by[field] = { u: name.slice(0, 40), i: userInitials(), t: new Date().toISOString() };
+        meta.by[field] = { u: name.slice(0, 40), i: userInitials(), t: new Date(Math.max(Date.now(), (Date.parse(toSafeString((meta.by[field] || {}).t)) || 0) + 1)).toISOString() };   // nunca retrocede: otro equipo puede traer el reloj adelantado
       } catch (_) {}
+    }
+    // 🧱 Toda caja de texto cambiada en este equipo sale con sello nuevo, venga de donde venga el cambio (✓ de un pendiente, ventana de
+    // editar, 🕘 Restaurar, ↩ Regresar, teclear con pausa): sin él, el freno de la base la toma por copia vieja y junta los dos textos.
+    // «Cambiada aquí» = distinta de la copia guardada en este equipo Y de la nube; un texto viejo que nadie tocó no se sella.
+    const _SELLO_CK = ["pendientes_r1", "pendientes_mips", "pendientes_m", "interconsultas", "cultivos"];
+    function _sellarTextos(key, nd) {
+      try {
+        const p = _findPatientByKey(key), b = p && p._supa_id ? _noteBaseline[p._supa_id] : null; if (!b || !nd) return;
+        let ls = null; try { ls = JSON.parse(localStorage.getItem(NOTES_PREFIX + key) || "null"); } catch (_) {}
+        if (!ls) return;
+        const T = toSafeString, ck = function (n) { return (n && isPlainObject(n.checklist)) ? n.checklist : {}; };
+        const t = function (n, f) { return Date.parse(T((((ck(n)[NOTE_SYNC_META_KEY] || {}).by || {})[f] || {}).t)) || 0; };
+        const ver = function (f, a, l, q) {
+          if (T(a).trim() === T(q).trim()) return;
+          const m = Math.max(t(b, f), t(ls, f));
+          if (T(a).trim() !== T(l).trim() && t(nd, f) <= m) {
+            _touchBy(nd, f);
+            const y = ((nd.checklist[NOTE_SYNC_META_KEY] || {}).by || {})[f]; if (y && (Date.parse(y.t) || 0) <= m) y.t = new Date(m + 1).toISOString();
+          }
+          if (t(nd, f) > t(b, f) && _pendingDirty[key] && _pendingDirty[key].size) _pendingDirty[key].add("checklist");   // el sello viaja con el texto
+        };
+        _NOTA_TXT_COLS.forEach(function (f) { ver(f, nd[f], ls[f], b[f]); });
+        _SELLO_CK.forEach(function (f) { ver(f, ck(nd)[f], ck(ls)[f], ck(b)[f]); });
+      } catch (e) { safeLog("_sellarTextos:", e); }
     }
     function _byChip(nd, field) {
       try {
@@ -16149,6 +16173,7 @@ function plExportBackup() {
         _touchLocalFields(key, _dirtyFields[key]);
       }
       _pendingPush.add(key);
+      _sellarTextos(key, data);
       const safeData = migrateNote(data);
       try { _undoCerrar(key, safeData); } catch (e) { safeLog("_undoCerrar:", e); }
       try { _ckAnotar(key, safeData); } catch (e) { safeLog("_ckAnotar:", e); }   // antes de escribir la copia local
@@ -19071,6 +19096,7 @@ function plExportBackup() {
       // Marcar dirty para que handleNoteChange no sobreescriba mientras el modal está abierto
       if (!_dirtyFields[_modalCurrentEditKey]) _dirtyFields[_modalCurrentEditKey] = new Set();
       _dirtyFields[_modalCurrentEditKey].add(field);
+      _sellarTextos(_modalCurrentEditKey, noteData[_modalCurrentEditKey]);   // antes de escribir la copia local
       try { lsSaveNote(_modalCurrentEditKey, noteData[_modalCurrentEditKey]); } catch (_) {}
     }
 

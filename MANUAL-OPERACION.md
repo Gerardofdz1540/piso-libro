@@ -2251,16 +2251,18 @@ Un equipo sin actualizar podía borrar cirugías, interconsultas o pendientes de
 impide la base (`pl_a_copia_vieja`, archivo `scripts/supabase_copia_vieja.sql`), tenga la versión que tenga el equipo.
 Para saber si está activo: `select tgname from pg_trigger where tgname in ('pl_a_copia_vieja', 'pl_visto_notes');` (deben salir los dos).
 
-
 - Una cirugía solo se quita con su botón de quitar en 2026.12.22-2 o posterior. En una versión anterior, la cirugía regresa
   sola (salvo que la quite el mismo equipo en los 15 minutos después de registrarla): hay que actualizar ese equipo.
 - Lo escrito sin internet y subido tarde vale, pero no tapa los renglones que otros agregaron en las 12 horas previas.
 - En las cajas de texto, una copia vieja no tapa lo vigente. Los renglones nuevos que traiga se agregan al final.
-- Corregir, vaciar o usar ↩ Regresar a propósito funciona igual que siempre.
+- En la versión nueva, corregir, vaciar, quitar una ✓, 🕘 Restaurar o ↩ Regresar a propósito funciona igual que siempre: cada
+  caja cambiada lleva su hora.
+- En versiones anteriores hay dos cosas que la base puede deshacer hasta que el equipo se actualice: regresar una cirugía al
+  contenido que tenía antes de que otro equipo la cambiara, y corregir un renglón con el reloj atrasado más de 10 minutos.
 - La base recuerda en `pl_visto` lo que ha tenido cada caja y qué equipo lo puso (solo huellas, sin texto). Al instalarla se
   llena una vez con `select pl_visto_sembrar();`. Se borra sola con la nota.
 - **Apagarlo:** `drop trigger pl_a_copia_vieja on notes;` Se prende otra vez corriendo el archivo completo.
 - **Lo frenado no se tira:** queda en la tabla `copias_frenadas` (quién, equipo, cajas, qué llegó y qué quedó). Para verlo:
   `select ts, usuario, dispositivo, cajas, llego, quedo from copias_frenadas order by id desc limit 20;`
 - Límite: si alguien escribe a mano en una caja con el texto atrasado en pantalla, su guardado cuenta como un cambio suyo.
-- Pruebas: `scripts/supabase_copia_vieja_pruebas.sql` (se corren en un Postgres local, nunca en producción) y `app_cxdet` (CB1–CB8).
+- Pruebas: `scripts/supabase_copia_vieja_pruebas.sql` (se corren en un Postgres local, nunca en producción) y `app_cxdet` (CB1–CB9).
