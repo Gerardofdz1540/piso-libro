@@ -2,6 +2,7 @@
 // que cambió ESTE equipo; lo que el compañero (o uno mismo) borró o corrigió después no regresa.
 //   node tests/headless/app_cola_historial.js   (ver run_all.sh). Pacientes ficticios.
 const { launch } = require('./_browser');
+const PARTE = process.env.PL_PARTE || '1';   // 2 = la sección K (app_cola_historial_2.js), para que corran a la vez
 const BASE_URL = process.env.PL_BASE_URL || 'http://127.0.0.1:8771';
 const MOCK = `(() => {
   try{ navigator.serviceWorker.register=function(){ return Promise.resolve({}); }; }catch(_){}
@@ -17,7 +18,7 @@ const MOCK = `(() => {
 const id = (n) => '7e100000-0000-4000-8000-0000000000' + String(n).padStart(2, '0');
 const dia = (d) => { const x = new Date(Date.now() - d * 864e5); return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Mexico_City' }).format(x); };
 const HOY = dia(0), AYER = dia(1), ANTIER = dia(2);
-const NUM = ['UNO', 'DOS', 'TRES', 'CUATRO', 'CINCO', 'SEIS', 'SIETE', 'OCHO', 'NUEVE', 'DIEZ', 'ONCE', 'DOCE', 'TRECE', 'CATORCE', 'QUINCE', 'DIECISEIS', 'DIECISIETE', 'DIECIOCHO', 'DIECINUEVE', 'VEINTE', 'VEINTIUNO', 'VEINTIDOS', 'VEINTITRES', 'VEINTICUATRO', 'VEINTICINCO', 'VEINTISEIS', 'VEINTISIETE', 'VEINTIOCHO', 'VEINTINUEVE', 'TREINTA', 'TREINTA Y UNO', 'TREINTA Y DOS', 'TREINTA Y TRES', 'TREINTA Y CUATRO', 'TREINTA Y CINCO', 'TREINTA Y SEIS', 'TREINTA Y SIETE', 'TREINTA Y OCHO', 'TREINTA Y NUEVE', 'CUARENTA', 'CUARENTA Y UNO', 'CUARENTA Y DOS', 'CUARENTA Y TRES', 'CUARENTA Y CUATRO', 'CUARENTA Y CINCO', 'CUARENTA Y SEIS', 'CUARENTA Y SIETE', 'CUARENTA Y OCHO', 'CUARENTA Y NUEVE', 'CINCUENTA', 'CINCUENTA Y UNO', 'CINCUENTA Y DOS', 'CINCUENTA Y TRES', 'CINCUENTA Y CUATRO', 'CINCUENTA Y CINCO', 'CINCUENTA Y SEIS', 'CINCUENTA Y SIETE', 'CINCUENTA Y OCHO', 'CINCUENTA Y NUEVE', 'SESENTA', 'SESENTA Y UNO', 'SESENTA Y DOS', 'SESENTA Y TRES', 'SESENTA Y CUATRO', 'SESENTA Y CINCO', 'SESENTA Y SEIS', 'SESENTA Y SIETE', 'SESENTA Y OCHO', 'SESENTA Y NUEVE'];
+const NUM = ['UNO', 'DOS', 'TRES', 'CUATRO', 'CINCO', 'SEIS', 'SIETE', 'OCHO', 'NUEVE', 'DIEZ', 'ONCE', 'DOCE', 'TRECE', 'CATORCE', 'QUINCE', 'DIECISEIS', 'DIECISIETE', 'DIECIOCHO', 'DIECINUEVE', 'VEINTE', 'VEINTIUNO', 'VEINTIDOS', 'VEINTITRES', 'VEINTICUATRO', 'VEINTICINCO', 'VEINTISEIS', 'VEINTISIETE', 'VEINTIOCHO', 'VEINTINUEVE', 'TREINTA', 'TREINTA Y UNO', 'TREINTA Y DOS', 'TREINTA Y TRES', 'TREINTA Y CUATRO', 'TREINTA Y CINCO', 'TREINTA Y SEIS', 'TREINTA Y SIETE', 'TREINTA Y OCHO', 'TREINTA Y NUEVE', 'CUARENTA', 'CUARENTA Y UNO', 'CUARENTA Y DOS', 'CUARENTA Y TRES', 'CUARENTA Y CUATRO', 'CUARENTA Y CINCO', 'CUARENTA Y SEIS', 'CUARENTA Y SIETE', 'CUARENTA Y OCHO', 'CUARENTA Y NUEVE', 'CINCUENTA', 'CINCUENTA Y UNO', 'CINCUENTA Y DOS', 'CINCUENTA Y TRES', 'CINCUENTA Y CUATRO', 'CINCUENTA Y CINCO', 'CINCUENTA Y SEIS', 'CINCUENTA Y SIETE', 'CINCUENTA Y OCHO', 'CINCUENTA Y NUEVE', 'SESENTA', 'SESENTA Y UNO', 'SESENTA Y DOS', 'SESENTA Y TRES', 'SESENTA Y CUATRO', 'SESENTA Y CINCO', 'SESENTA Y SEIS', 'SESENTA Y SIETE', 'SESENTA Y OCHO', 'SESENTA Y NUEVE', 'SETENTA', 'SETENTA Y UNO', 'SETENTA Y DOS', 'SETENTA Y TRES', 'SETENTA Y CUATRO', 'SETENTA Y CINCO', 'SETENTA Y SEIS'];
 const N = NUM.length;
 const PTS = NUM.map((x, i) => ({ id: id(i + 1), cama: '3-4' + String(i + 1).padStart(2, '0'), exp: '26-9' + String(7100 + i + 1), nombre: 'FICTICIO ' + x, esp: 'CG', estado: 'ESTABLE', dx: 'DX', edad: '40', ingreso: '2026-12-01', seccion: 'PISO' }));
 const clon = (x) => JSON.parse(JSON.stringify(x));
@@ -92,8 +93,10 @@ const rutas = async (pg) => {
   const masImg = (n, d) => enNota(n, `(() => { const nd = getNote(k); let e = nd.imagenHistory.find(x => x.fecha === '${HOY}'); if (!e) nd.imagenHistory.push(e = { fecha: '${HOY}', estudios: [] }); e.estudios.push({ tipo: 'RX', descripcion: '${d}', file: '', file_type: '', file_name: '', link: '' }); saveNote(k, nd); })()`);
   const masLab = (n, f, l) => enNota(n, `(() => { const nd = getNote(k); let e = nd.labHistory.find(x => x.fecha === '${f}'); if (!e) nd.labHistory.push(e = { fecha: '${f}', source: 'manual', labs: {}, manual_keys: [] }); Object.assign(e.labs, ${JSON.stringify(l)}); e.client_updated_at = Date.now(); _saveNoteNow(k, nd, 'labHistory'); })()`);
   const son = async (n, img, lab) => { const a = nube(n), b = await aqui(n); return [a[0] === img && b[0] === img && a[1] === lab && b[1] === lab, { nube: a, aqui: b }]; };
-  const HB = HOY + ' {"hb":"7.1"}';
+  const HB = HOY + ' {"hb":"7.1"}', solo = (n) => cloud[id(n)].lab_history, online = () => page.evaluate(() => window.dispatchEvent(new Event('online')));
+  const queda = async (n, l) => { const o = (x) => JSON.stringify(Object.entries(x || {}).filter(e => e[1] !== '').sort()), b = await page.evaluate((s) => noteData[pid(patients.find(p => p._supa_id === s))].labHistory.map(x => x.labs), id(n)); return [solo(n).length === 1 && o(solo(n)[0].labs) === o(l) && b.length === 1 && o(b[0]) === o(l), { nube: solo(n), aqui: b }]; };
 
+  if (PARTE === '1') {
   // ── A · Un solo equipo: borra o corrige algo que estaba en la cola y toca otra casilla mientras esa subida viaja ──
   sinRed = true; await masImg(1, 'TORAX MAL'); await masImg(2, 'TORAX MAL'); await masLab(3, HOY, { hb: '7.1' }); const a0 = await encolado(1, 2, 3); await page.waitForTimeout(1500); sinRed = false; tarda = 2500;
   await enNota(1, `removeEstudio(k, '${HOY}', 0)`); await enNota(2, `updateEstudioDesc(k, '${HOY}', 0, 'TORAX CORREGIDO')`); await enNota(3, `deleteLabDate(k, '${HOY}')`);
@@ -187,7 +190,7 @@ const rutas = async (pg) => {
 
   // ── H · Dos equipos cambian el MISMO control: se decide analito por analito. 31-36 sin reabrir la app; 37 reabriendo ──
   const rob = (l, x) => [Object.assign(lab(HOY, l), { client_updated_at: 0, scraped_at: '2026-01-01T10:00:00Z' }, x || {})], K1 = { manual_keys: ['k'], manual_by: { k: { u: 'X', t: '2026-01-01T09:00:00.000Z', antes: '4' } } };
-  const celda = (n, c, v) => enNota(n, `updateLabHistory(k, '${HOY}', '${c}', '${v}')`), solo = (n) => cloud[id(n)].lab_history;
+  const celda = (n, c, v) => enNota(n, `updateLabHistory(k, '${HOY}', '${c}', '${v}')`);
   await page.close();
   cloud[id(31)].lab_history = rob({ hb: '10', k: '6.9' }, K1); for (const n of [32, 33, 34, 35, 36, 37]) cloud[id(n)].lab_history = rob({ hb: '10', k: n === 35 ? '6.9' : '4.0' });
   page = await abrir();
@@ -203,14 +206,13 @@ const rutas = async (pg) => {
   for (const n of [31, 33, 34, 35, 36, 37]) cloud[id(n)].updated_at = ts();
   sinRed = false; puerta[id(37)] = 'nunca'; await page.evaluate(() => window.dispatchEvent(new Event('online'))); await vacia(31, 32, 33, 34, 35, 36); await page.waitForTimeout(3000);
   await page.close(); delete puerta[id(37)]; page = await abrir(); await vacia(37); await page.waitForTimeout(3000);
-  const queda = async (n, l) => { const o = (x) => JSON.stringify(Object.entries(x || {}).filter(e => e[1] !== '').sort()), b = await page.evaluate((s) => noteData[pid(patients.find(p => p._supa_id === s))].labHistory.map(x => x.labs), id(n)); return [solo(n).length === 1 && o(solo(n)[0].labs) === o(l) && b.length === 1 && o(b[0]) === o(l), { nube: solo(n), aqui: b }]; };
   for (const [n, t, l] of [[31, 'H1 el K que se vació a propósito no regresa, y queda el Na del compañero', { hb: '10', na: '128' }], [32, 'H2 Regresar tras una subida sin respuesta sí deshace', { hb: '10', k: '4.0' }],
     [33, 'H3 mi Hb corregida y el Na del compañero', { hb: '8.2', k: '4.0', na: '128' }], [37, 'H3b igual al reabrir la app', { hb: '8.2', k: '4.0', na: '128' }], [34, 'H4 mi Hb corregida y el K nuevo del robot', { hb: '8.2', k: '6.8' }],
     [35, 'H5 el K que el robot anuló no regresa por el Na del compañero', { hb: '10', na: '128' }], [36, 'H6 lo leído de la foto y el Na del compañero', { hb: '10', k: '4.0', ph: '7.31', lac: '3.4', na: '128' }]]) { const x = await queda(n, l); check(t, h0 && h1 && x[0] && (n !== 32 || (llegoK === '6.9' && !!dijo)), [x[1], llegoK, dijo]); }
   check('H6b y el archivo de la foto', solo(36)[0].source_storage_path === 'x/hoja.pdf' && (solo(36)[0].ia_keys || []).length === 2 && solo(36)[0].manual_keys.join() === 'na', solo(36)[0]);
 
   // ── J · Red lenta, respuesta perdida o app abierta sin red: lo que se hace y se deshace mientras tanto ──
-  const online = () => page.evaluate(() => window.dispatchEvent(new Event('online'))), tresL = () => [lt(HOY, { hb: '10' }), lt(AYER, { hb: '9' })];
+  const tresL = () => [lt(HOY, { hb: '10' }), lt(AYER, { hb: '9' })];
   await page.close(); for (const n of [38, 39, 42, 43, 44, 45, 46, 47, 48, 50, 51]) cloud[id(n)].imagen_history = [{ fecha: HOY, estudios: [est('VIEJO')] }]; for (const n of [40, 41, 49]) cloud[id(n)].lab_history = tresL();
   page = await abrir();
   // La nube guardó, la respuesta se perdió y luego, sin red, se deja como estaba
@@ -246,6 +248,7 @@ const rutas = async (pg) => {
   sinRed = true; await masImg(50, 'M1'); await encolado(50); await page.waitForTimeout(1500); sinRed = false; tarda = 4000; await enNota(50, `removeEstudio(k, '${HOY}', 1)`); await page.waitForTimeout(1500); await page.close(); tarda = 0; page = await abrir(); await vacia(50); await page.waitForTimeout(4000);
   { const x = await son(50, 'VIEJO', ''); check('J13 cerrada a media subida: la copia vieja de la cola no regresa lo quitado', x[0], x[1]); }
 
+  } else {
   // ── K · Lo tecleado en la casilla, la foto, «es de otra persona» y los labs con nombre contra lo que cambió en la nube ──
   const TP = (h) => Date.parse(HOY + 'T' + h + ':00-06:00'), rk = (l, x) => [Object.assign({ fecha: HOY, labs: l, extra: [], source: 'winlab', scraped_at: '2026-01-01T12:00:00Z', wl_toma: TP('06:00'), wl_reps: ['r1'], client_updated_at: 0 }, x || {})];
   const manual = (l, x) => [Object.assign({ fecha: HOY, labs: l, extra: [], source: 'manual', client_updated_at: Date.now() - 36e5 }, x || {})];
@@ -301,6 +304,39 @@ const rutas = async (pg) => {
   await encolado(68); await page.waitForTimeout(1000); sinRed = false; await page.close(); page = await abrir(); await vacia(68); await page.waitForTimeout(3000);
   { const m = (cloud[id(68)].checklist.__pl_note_meta || {}).body_diagram_ant, a = await enNota(68, 'noteData[k].body_diagram_ant'); check('K18 el diagrama de la versión restaurada llega a la nube', m === DR && a === DR && cloud[id(68)].app === 'VERSION', [(m || '').slice(22, 25), (a || '').slice(22, 25), cloud[id(68)].app]); }
 
+  // Una versión anterior quitó wl_id al subir: no es «otra persona»; los labs del robot siguen, en todas las fechas
+  await page.close(); const conId = (l, f) => Object.assign(rk(l, { wl_id: 'viejo' })[0], { fecha: f }), sinId = (x) => { const y = clon(x); delete y.wl_id; return y; };
+  cloud[id(70)].lab_history = [conId({ hb: '6.90', k: '6.8', na: '140' }, HOY), conId({ hb: '11.2', cr: '0.9' }, ANTIER)]; cloud[id(71)].lab_history = [];
+  cloud[id(72)].lab_history = rk({ hb: '6.90', k: '6.8', lac: '3.3' }, { manual_keys: ['lac'], wl_id: 'viejo' });
+  for (const n of [73, 74, 75]) cloud[id(n)].imagen_history = [{ fecha: HOY, estudios: [est('NEUMONIA')] }];
+  cloud[id(76)].checklist.__pl_note_meta = { entrega: 'G', body_diagram_ant: DV };
+  page = await abrir(); sinRed = true; await teclea(70, 'lac', '4.4'); await foto(71, { k: '9.1', ph: '7.3' }, '14:00'); await teclea(71, 'k', '4.1'); const k4 = await encolado(70, 71); await page.waitForTimeout(1200);
+  cloud[id(70)].lab_history = cloud[id(70)].lab_history.map(sinId); Object.assign(cloud[id(70)].lab_history[0].labs, { glu: '99' }); cloud[id(70)].lab_history[0].client_updated_at = Date.now();
+  cloud[id(71)].lab_history = rk({ hb: '10', k: '6.9' }); for (const n of [70, 71]) cloud[id(n)].updated_at = ts();
+  sinRed = false; await online(); await vacia(70, 71); await page.waitForTimeout(3000);
+  { const x = await enNota(70, `noteData[k].labHistory.map(s => s.fecha + JSON.stringify(Object.entries(s.labs).filter(e => e[1] !== '').sort()))`), bien = (l) => JSON.stringify(l) === JSON.stringify([HOY + '[["glu","99"],["hb","6.90"],["k","6.8"],["lac","4.4"],["na","140"]]', ANTIER + '[["cr","0.9"],["hb","11.2"]]']);
+    const y = cloud[id(70)].lab_history.map(s => s.fecha + JSON.stringify(Object.entries(s.labs).filter(e => e[1] !== '').sort())); check('K19 un equipo sin actualizar quitó wl_id: no se borran los labs del robot de ninguna fecha', k4 && bien(x) && bien(y), [x, y]); }
+  { const x = await queda(71, { hb: '10', k: '4.1', ph: '7.3' }); check('K20 el valor de una foto corregido en la casilla ya es a mano', x[0] && (solo(71)[0].manual_keys || []).includes('k'), x[1]); }
+  // «Son de otra persona» y enseguida Regresar, con la respuesta de la subida perdida
+  pierde = true; await enNota(72, `(() => { const nd = getNote(k); _undoPush(k, 'nombre WinLab'); nd.labHistory = nd.labHistory.map(_labSinRobot).map(x => Object.assign(x, { client_updated_at: Date.now() })); _saveNoteNow(k, nd, 'labHistory'); })()`);
+  await espera(() => !(cloud[id(72)].lab_history[0].labs || {}).hb); const k5 = !cloud[id(72)].lab_history[0].labs.hb; await regresar(72); await page.waitForTimeout(1500); pierde = false; await online(); await vacia(72); await page.waitForTimeout(3000);
+  { const x = await queda(72, { hb: '6.90', k: '6.8', lac: '3.3' }); check('K21 Regresar devuelve los labs aunque la respuesta de la subida se perdiera', k5 && x[0], x[1]); }
+  // Dos estudios en blanco, uno tras otro: el botón viejo del segundo no toca el primero, que se escribió aquí
+  for (const [n, t, i] of [[73, 'K22 el compañero llenó el blanco donde se escribía', 'DERRAME + NEUMONIA + TAC SUYO'], [74, 'K23 el compañero quitó el blanco donde se escribía', 'DERRAME + NEUMONIA'], [75, 'K24 la X del blanco que el compañero acaba de llenar no quita otro', 'NEUMONIA + TAC SUYO']]) {
+    cloud[id(n)].imagen_history = [{ fecha: HOY, estudios: [est('')] }]; await vivo(n); await enfoca(n); await enNota(n, `updateEstudioDesc(k, '${HOY}', 0, 'NEUMONIA', _firma(getNote(k).imagenHistory[0].estudios[0]) + (typeof _estN === 'undefined' ? '' : '~' + _estN))`);
+    await enNota(n, `addEstudio(k, '${HOY}')`); await espera(() => cloud[id(n)].imagen_history[0].estudios.length === 2); await page.waitForTimeout(1500);
+    const h = await page.evaluateHandle(() => [...document.querySelectorAll('.estudio-card')].find(c => c.offsetParent !== null && !c.querySelector('.estudio-desc').value)), caja = await h.$('.estudio-desc'), equis = await h.$('.estudio-del');
+    if (n !== 75) { await caja.focus(); await page.keyboard.type('DERR'); }
+    const eh = cloud[id(n)].imagen_history[0].estudios, bl = eh.findIndex(e => !e.descripcion); if (n === 74) eh.splice(bl, 1); else eh[bl].descripcion = 'TAC SUYO';
+    await vivo(n); if (n === 75) await equis.evaluate(b => b.click()); else { await page.keyboard.type('AME'); await page.evaluate(() => document.activeElement.blur()); }
+    await page.waitForTimeout(3500); const x = await son(n, i, ''); check(t, x[0], x[1]); }
+  // El compañero limpia el diagrama y dibuja otro; aquí, sin red, solo se agregó un estudio
+  const diag = (v) => { cloud[id(76)].checklist = Object.assign({}, cloud[id(76)].checklist, { __pl_note_meta: { entrega: 'G', body_diagram_ant: v } }); };
+  diag(''); await vivo(76); sinRed = true; await masImg(76, 'MIO'); const k6 = await encolado(76); await page.waitForTimeout(1200); diag(DR); cloud[id(76)].updated_at = ts(); sinRed = false; await online(); await vacia(76); await page.waitForTimeout(3000);
+  { const m = (cloud[id(76)].checklist.__pl_note_meta || {}).body_diagram_ant; check('K25 un estudio agregado sin red no sube el diagrama viejo', k6 && m === DR, (m || '').slice(22, 25)); }
+
+  }
+  if (PARTE === '1') {
   // ── D · Egreso con la baja colgada: lo ya archivado no se vuelve a archivar al reabrir ──
   sinRed = true; cuelga.add(id(15));
   await page.evaluate((s) => { const p = patients.find(x => x._supa_id === s); patients.splice(patients.indexOf(p), 1); outboxEnqueue({ type: 'archive', key: 'arc1', patient: p, note: {}, by: 'T' }); outboxEnqueue({ type: 'delete_patient', key: s, supa_id: s, exp: p.exp, cama: p.cama, nombre: p.nombre }); }, id(15));
@@ -308,7 +344,8 @@ const rutas = async (pg) => {
   const d1 = await page.evaluate(() => outboxLoad().map(x => x.type).join());
   check('D1 el archivo sale de la cola sin esperar a la baja', archivos.length === 1 && d1 === 'delete_patient', [archivos.length, d1]);
 
+  }
   check('E1 sin errores de página', errors.length === 0, errors);
-  console.log(`\nRESULT APP-COLA-HISTORIAL: ${pass} passed, ${fail} failed`);
+  console.log(`\nRESULT APP-COLA-HISTORIAL-${PARTE}: ${pass} passed, ${fail} failed`);
   await browser.close(); process.exit(fail ? 1 : 0);
 })().catch(e => { console.error('CRASH', e); process.exit(2); });

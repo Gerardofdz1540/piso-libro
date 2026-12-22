@@ -15917,6 +15917,7 @@ function plExportBackup() {
         const _actual = getNote(k);
         const _marcarMeta = (_marcas && _marcas.size) ? NOTE_META_FIELDS.filter(function (f) { return !_marcas.has(f) && toSafeString(_actual[f]) !== toSafeString(restored && restored[f]); }) : [];
         _marcarMeta.forEach(function (f) { _marcas.add(f); });
+        if (!(_marcas && _marcas.size)) ["body_diagram_ant", "body_diagram_post"].forEach(function (f) { const v = toSafeString(restored && restored[f]).trim(); if (v && v !== toSafeString(_actual[f]).trim()) (_pendingDirty[k] = _pendingDirty[k] || new Set()).add(f); });
         noteData[k] = restored;
         saveNote(k, restored);
         _marcarMeta.forEach(function (f) { _marcas.delete(f); });
@@ -16111,8 +16112,7 @@ function plExportBackup() {
       if (Object.keys(Object.assign({}, bc, lc)).some(function (c) { return !same(lc[c], bc[c]); })) out.push("checklist");
       const bmeta = isPlainObject(bc[NOTE_SYNC_META_KEY]) ? bc[NOTE_SYNC_META_KEY] : {};
       if (!same(toSafeString(nd.entrega).trim(), bmeta.entrega)) out.push("entrega");
-      // Un diagrama vacío aquí no borra el de la nube (puede no haberse cargado); uno distinto sí sube (Restaurar versión).
-      ["body_diagram_ant", "body_diagram_post"].forEach(function (f) { const v = toSafeString(nd[f]).trim(); if (v && v !== toSafeString(bmeta[f]).trim()) out.push(f); });
+      // Los diagramas no se comparan: que aquí falte limpiar el que un compañero borró no es un cambio de aquí. Restaurar versión los marca.
       return out;
     }
     // Guardado inmediato de checklist (toggles, dieta, ATB, TVP, NPT, recordatorios, cruce…):
@@ -17505,9 +17505,11 @@ function plExportBackup() {
       const de = function (n) { return (Array.isArray(n.labHistory) ? n.labHistory : []).filter(function (s) { return s && s.fecha; }); };
       const mios = de(mia), suyos = de(nube), mM = marcas(mia), mN = marcas(nube), out = [];
       const una = function (m, c) {   // lo que queda de una fecha; m o c faltan si no está aquí o en la nube
-        const w = m && c && B && B[m.fecha] && B[m.fecha].w; if (!w) return una1(m, c);
+        const w = m && c && B && B[m.fecha] && B[m.fecha].w; if (!w || B[m.fecha].s.indexOf(_firma(c, _LAB_OMITE)) > 0) return una1(m, c);
+        const sinRob = function (x) { return !x.wl_id && _firma(_labSinRobot(x).labs) === _firma(x.labs); };
+        // Sin wl_id también quedan los controles que guardó una versión anterior: solo cuenta si de verdad ya no trae valores del robot.
         // «Es de otra persona»: un lado ya quitó los labs de ese nombre (sin wl_id) y el otro todavía los trae: no regresan.
-        if (m.source === "winlab" && c.source === "winlab" && !!m.wl_id !== !!c.wl_id && (m.wl_id || c.wl_id) === w) return _labControlUnir(m.wl_id ? _labSinRobot(m) : m, B[m.fecha], c.wl_id ? _labSinRobot(c) : c);
+        if (m.source === "winlab" && c.source === "winlab" && (m.wl_id === w && sinRob(c) || c.wl_id === w && sinRob(m))) return _labControlUnir(m.wl_id ? _labSinRobot(m) : m, B[m.fecha], c.wl_id ? _labSinRobot(c) : c);
         const r = una1(m, c), id = m.wl_id && m.wl_id !== w && c.wl_id === w ? m.wl_id : c.wl_id && c.wl_id !== w && m.wl_id === w ? c.wl_id : "";
         return r && id && r.wl_id !== id ? Object.assign({}, r, { wl_id: id }) : r;   // «es el mismo paciente»: queda a su nombre nuevo
       };
@@ -24051,7 +24053,7 @@ function plExportBackup() {
       // Estudio cards
       let estudiosHtml = "";
       estudios.forEach((est, i) => {
-        const eid = ek + "_" + i, f = _firma(est);   // los botones llevan la firma: la lista puede reordenarse con la tarjeta en pantalla
+        const eid = ek + "_" + i, f = _firma(est) + "~" + _estN;   // los botones llevan la firma: la lista puede reordenarse con la tarjeta en pantalla
         const isImg = est.file_type && est.file_type.startsWith('image/');
         const isPdf = est.file_type === 'application/pdf' || (!est.file_type && est.file);
         let attachHtml = "";
@@ -24143,20 +24145,22 @@ function plExportBackup() {
 
     // Dónde está ahora el estudio que se pintó con la firma `f`. La mezcla con la nube puede mover la lista mientras la tarjeta
     // sigue en pantalla: con solo el índice, la X quitaba otro estudio. -1 = ya no está. Sin firma, el índice tal cual.
-    const _estAhora = {};   // "k|fecha|firma" → firma después de editarlo aquí (adjuntar tarda y mientras se puede escribir)
+    let _estN = 0; const _estAhora = {};   // "k|fecha|firma" → cómo quedó al editarlo aquí (adjuntar tarda y mientras se puede escribir). `n` dice si fue después de pintar el botón: una edición de antes es de otro estudio.
     function _estIdx(k, fecha, entry, idx, f) {
       const l = (entry && entry.estudios) || [];
       if (f === undefined) return l[idx] ? idx : -1;
-      for (let n = 0; f && n < 30; n++) {
-        if (l[idx] && _firma(l[idx]) === f) return idx;
-        const i = l.findIndex(function (x) { return _firma(x) === f; }); if (i !== -1) return i;
-        const s = _estAhora[k + "|" + fecha + "|" + f]; if (s === f) break; f = s;
+      let q = String(f).split("~"), v = +q[1] || 0; f = q[0];
+      for (;;) {
+        const s = _estAhora[k + "|" + fecha + "|" + f], sig = s && s.n > v;
+        if (!(sig && s.i === idx) && l[idx] && _firma(l[idx]) === f) return idx;
+        if (!sig) break;
+        f = s.f; v = s.n;
       }
-      return -1;
+      return l.findIndex(function (x) { return _firma(x) === f; });
     }
-    function _estPon(k, fecha, est, cambios) {
+    function _estPon(k, fecha, est, cambios, i) {
       const a = _firma(est); Object.assign(est, cambios);
-      _estAhora[k + "|" + fecha + "|" + a] = _firma(est);
+      _estAhora[k + "|" + fecha + "|" + a] = { f: _firma(est), n: ++_estN, i: i };
     }
     function _estYaNo(k) { _refreshImgSec(k); _plToast("Ese estudio cambió en otro equipo. Revisa la lista y vuelve a intentarlo.", "#b45309", 7000); }
 
@@ -24181,7 +24185,7 @@ function plExportBackup() {
       const entry = nd.imagenHistory.find(e => e.fecha === fecha);
       idx = _estIdx(k, fecha, entry, idx, f);
       if (idx < 0) return _estYaNo(k);
-      _estPon(k, fecha, entry.estudios[idx], { tipo: val });
+      _estPon(k, fecha, entry.estudios[idx], { tipo: val }, idx);
       noteData[k] = nd; saveNote(k, nd);
       _refreshImgSec(k);
     }
@@ -24196,7 +24200,7 @@ function plExportBackup() {
         const sel = el && el.closest(".estudio-card") && el.closest(".estudio-card").querySelector(".estudio-tipo-select");
         entry.estudios.push({ tipo: (sel && sel.value) || "RX", descripcion: val, file: "", file_type: "", file_name: "", link: "" });
         _plToast("Ese estudio cambió en otro equipo: lo que escribiste quedó como estudio aparte.", "#b45309", 7000);
-      } else _estPon(k, fecha, entry.estudios[idx], { descripcion: val });
+      } else _estPon(k, fecha, entry.estudios[idx], { descripcion: val }, idx);
       noteData[k] = nd; saveNote(k, nd);
       _refreshImgSec(k);
     }
@@ -24225,7 +24229,7 @@ function plExportBackup() {
       const entry = nd.imagenHistory.find(e => e.fecha === fecha);
       idx = _estIdx(k, fecha, entry, idx, f);
       if (idx < 0) return _estYaNo(k);
-      _estPon(k, fecha, entry.estudios[idx], { file: base64, file_type: ftype, file_name: file.name });
+      _estPon(k, fecha, entry.estudios[idx], { file: base64, file_type: ftype, file_name: file.name }, idx);
       noteData[k] = nd; saveNote(k, nd);
       _refreshImgSec(k);
     }
@@ -24238,7 +24242,7 @@ function plExportBackup() {
       const entry = nd.imagenHistory.find(e => e.fecha === fecha);
       idx = _estIdx(k, fecha, entry, idx, f);
       if (idx < 0) return _estYaNo(k);
-      _estPon(k, fecha, entry.estudios[idx], { link: url });
+      _estPon(k, fecha, entry.estudios[idx], { link: url }, idx);
       noteData[k] = nd; saveNote(k, nd);
       _refreshImgSec(k);
     }
@@ -24249,7 +24253,7 @@ function plExportBackup() {
       idx = _estIdx(k, fecha, entry, idx, f);
       if (idx < 0) return _estYaNo(k);
       _undoPush(k, "quitar archivo de estudio " + fmtDateChip(fecha));
-      _estPon(k, fecha, entry.estudios[idx], { file: "", file_type: "", file_name: "" });
+      _estPon(k, fecha, entry.estudios[idx], { file: "", file_type: "", file_name: "" }, idx);
       noteData[k] = nd; saveNote(k, nd);
       _refreshImgSec(k);
     }
@@ -24260,7 +24264,7 @@ function plExportBackup() {
       idx = _estIdx(k, fecha, entry, idx, f);
       if (idx < 0) return _estYaNo(k);
       _undoPush(k, "quitar enlace de estudio " + fmtDateChip(fecha));
-      _estPon(k, fecha, entry.estudios[idx], { link: "" });
+      _estPon(k, fecha, entry.estudios[idx], { link: "" }, idx);
       noteData[k] = nd; saveNote(k, nd);
       _refreshImgSec(k);
     }
@@ -26846,6 +26850,7 @@ Esquema exacto a devolver (deja "" si el campo no está en el documento, false p
 
     // Valor tecleado sobre un snapshot de WinLab: anotarlo para que el reemplazo total del siguiente sync lo respete.
     function _markManualLabKey(snap, labKey) {
+      if (snap && labKey && Array.isArray(snap.ia_keys)) snap.ia_keys = snap.ia_keys.filter(function (c) { return c !== labKey; });
       if (!snap || snap.source !== "winlab" || !labKey) return;
       const mk = new Set(Array.isArray(snap.manual_keys) ? snap.manual_keys : []);
       mk.add(labKey);
