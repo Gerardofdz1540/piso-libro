@@ -17510,7 +17510,7 @@ function plExportBackup() {
         // Sin wl_id también quedan los controles que guardó una versión anterior: solo cuenta si ya no trae valores del robot y le falta alguno que estaba.
         const vb = B[m.fecha].v && B[m.fecha].v.labs, sinRob = function (x) { return x.wl_id === "x" || !x.wl_id && _firma(_labSinRobot(x).labs) === _firma(x.labs) && (!vb || Object.keys(vb).some(function (q) { return toSafeString(vb[q]).trim() && !toSafeString((x.labs || {})[q]).trim(); })); };
         // «Es de otra persona»: un lado ya quitó los labs de ese nombre (sin wl_id) y el otro todavía los trae: no regresan.
-        if (!mia1 && m.source === "winlab" && c.source === "winlab" && (m.wl_id === w && sinRob(c) || c.wl_id === w && sinRob(m))) {
+        if (!mia1 && w !== "x" && m.source === "winlab" && c.source === "winlab" && (m.wl_id === w && sinRob(c) || c.wl_id === w && sinRob(m))) {
           const vieja = m.wl_id === w ? m : c, otra = vieja === m ? c : m, z = _labSinRobot(vieja), ia = z.ia_keys || [];
           Object.keys(otra.labs || {}).forEach(function (q) { if (z.labs[q] === undefined && toSafeString((vieja.labs || {})[q]).trim()) { z.labs[q] = otra.labs[q]; ["manual_keys", "ia_keys"].forEach(function (y) { if ((otra[y] || []).indexOf(q) >= 0) z[y] = (z[y] || []).concat(q); }); ["ia_ts", "manual_by"].forEach(function (y) { if (otra[y] && otra[y][q] !== undefined) z[y] = Object.assign({}, z[y], { [q]: otra[y][q] }); }); } });
           const b = B[m.fecha].v ? B[m.fecha] : Object.assign({}, B[m.fecha], { v: _labValores([m])[m.fecha] });
@@ -17528,7 +17528,8 @@ function plExportBackup() {
         if (i > 0) return m || null;                                        // la nube está como la dejó una subida de este equipo sin respuesta
         if (i === 0) return m || (mM.has(f) ? null : c);                    // en la nube nadie cambió nada
         if (!c) return mN.has(f) && (!mM.has(f) || fm === s[0]) ? null : m; // la borró otro
-        if (!m) return s[0] && mM.has(f) && !mN.has(f) ? null : c;                        // borrada aquí; si no estaba en la base, la llenó otro
+        if (!m) { const q = mia.checklist && mia.checklist.__lab_deleted_labs, d = isPlainObject(q) && q[f], g = function (l) { const y = {}; Object.keys(sanitizeLabsMap(l)).sort().forEach(function (z) { if (toSafeString(l[z]).trim()) y[z] = toSafeString(l[z]).trim(); }); return JSON.stringify(y); };
+          return s[0] && mM.has(f) && (!mN.has(f) || (isPlainObject(d) && g(d) === g(c.labs))) ? null : c; }                        // borrada aquí; si no estaba en la base, la llenó otro
         if (fm === s[0] && s.length === 1) return c;                        // aquí no cambió
         return _labControlUnir(m, B[f] || {}, c);
       };
@@ -24120,7 +24121,9 @@ function plExportBackup() {
       if (el) el.outerHTML = renderImagenField(nd, k);
     }
 
+    let _estSelector = "";   // paciente con el selector de archivos abierto
     function _refreshImgSecLuego(k) {
+      if (_estSelector === k) return;
       const el = document.getElementById("img-sec-" + k), a = document.activeElement;
       if (el && a && el.contains(a) && a.matches(".estudio-desc")) { a.addEventListener("blur", function () { setTimeout(function () { _refreshImgSecLuego(k); }, 400); }, { once: true }); return; }
       _refreshImgSec(k);
@@ -24158,23 +24161,26 @@ function plExportBackup() {
     // Dónde está ahora el estudio que se pintó con la firma `f`. La mezcla con la nube puede mover la lista mientras la tarjeta
     // sigue en pantalla: con solo el índice, la X quitaba otro estudio. -1 = ya no está. Sin firma, el índice tal cual.
     let _estN = 0; const _estAhora = {};   // "k|fecha|firma" → cómo quedó al editarlo aquí (adjuntar tarda y mientras se puede escribir). `n` dice si fue después de pintar el botón: una edición de antes es de otro estudio.
+    let _estI = 0;   // renglón EN PANTALLA del último _estIdx: es el que se anota, no el lugar en la lista
     function _estIdx(k, fecha, entry, idx, f) {
-      const l = (entry && entry.estudios) || [];
+      const l = (entry && entry.estudios) || []; _estI = idx;
       if (f === undefined) return l[idx] ? idx : -1;
-      let q = String(f).split("~"), v = +q[1] || 0; f = q[0];
-      for (;;) {
-        const e = (_estAhora[k + "|" + fecha + "|" + f] || []).filter(function (x) { return x.n > v; }), mio = e.find(function (x) { return x.i === idx; }), o = e.filter(function (x) { return !x.q; });
-        if (!mio) {
-          if (l[idx] && _firma(l[idx]) === f) return idx;
-          const j = l.findIndex(function (x) { return _firma(x) === f; }); if (j !== -1 || o.length !== 1) return j;
-        }
-        const s = mio || o[0]; f = s.f; v = s.n;
-      }
+      const q = String(f).split("~"), v = +q[1] || 0; f = q[0]; let mio = false, otros = [];
+      (_estAhora[k + "|" + fecha] || []).forEach(function (x) {
+        if (x.n <= v || f === null) return;
+        if (x.i === _estI && x.a === f) { f = x.q ? null : x.f; mio = true; otros = []; }
+        else if (x.q) { if (x.i < _estI) _estI--; }
+        else if (x.a === f) otros.push(x);
+      });
+      if (f === null) return -1;
+      const en = function (y) { return l[_estI] && _firma(l[_estI]) === y ? _estI : l.findIndex(function (x) { return _firma(x) === y; }); };
+      const j = en(f); return j === -1 && otros.length === 1 ? en(otros[0].f) : j;
     }
-    function _estPon(k, fecha, est, cambios, i) {
-      const a = _firma(est); Object.assign(est, cambios);
-      (_estAhora[k + "|" + fecha + "|" + a] = _estAhora[k + "|" + fecha + "|" + a] || []).push({ f: _firma(est), n: ++_estN, i: i, q: !!cambios.quitado });
+    function _estPon(k, fecha, est, cambios) {
+      const a = _firma(est), c = k + "|" + fecha; Object.assign(est, cambios);
+      (_estAhora[c] = _estAhora[c] || []).push({ a: a, f: _firma(est), n: ++_estN, i: _estI, q: !!cambios.quitado });
     }
+    function _estOlvida(k) { Object.keys(_estAhora).forEach(function (c) { if (c.indexOf(k + "|") === 0) _estAhora[c] = _estAhora[c].filter(function (x) { return !x.q; }); }); }
     function _estYaNo(k) { _refreshImgSec(k); _plToast("Ese estudio cambió en otro equipo. Revisa la lista y vuelve a intentarlo.", "#b45309", 7000); }
 
     function removeEstudio(k, fecha, idx, f) {
@@ -24204,6 +24210,7 @@ function plExportBackup() {
       _refreshImgSec(k);
     }
     function updateEstudioDesc(k, fecha, idx, val, f, el) {
+      _estSelector = "";
       const nd = getNote(k);
       let entry = nd.imagenHistory.find(e => e.fecha === fecha);
       idx = _estIdx(k, fecha, entry, idx, f);
@@ -24213,6 +24220,7 @@ function plExportBackup() {
         if (!entry) nd.imagenHistory.push(entry = { fecha: fecha, estudios: [] });
         const sel = el && el.closest(".estudio-card") && el.closest(".estudio-card").querySelector(".estudio-tipo-select");
         entry.estudios.push({ tipo: (sel && sel.value) || "RX", descripcion: val, file: "", file_type: "", file_name: "", link: "" });
+        (_estAhora[k + "|" + fecha] = _estAhora[k + "|" + fecha] || []).push({ a: String(f).split("~")[0], f: _firma(entry.estudios[entry.estudios.length - 1]), n: ++_estN, i: _estI });
         _plToast("Ese estudio cambió en otro equipo: lo que escribiste quedó como estudio aparte.", "#b45309", 7000);
       } else _estPon(k, fecha, entry.estudios[idx], { descripcion: val }, idx);
       noteData[k] = nd; saveNote(k, nd);
@@ -24220,10 +24228,14 @@ function plExportBackup() {
     }
 
     function triggerEstudioFile(k, fecha, idx, eid) {
-      document.getElementById("ef-" + eid)?.click();
+      const i = document.getElementById("ef-" + eid); if (!i) return;
+      _estSelector = k;   // con el selector abierto no se repinta: Safari puede no entregar la foto a una casilla que ya no está en la página
+      i.addEventListener("cancel", function () { _estSelector = ""; _refreshImgSecLuego(k); }, { once: true });
+      i.click();
     }
 
     async function handleEstudioFile(k, fecha, idx, input, f) {
+      _estSelector = "";
       const file = input.files[0]; if (!file) return;
       input.value = "";
       // El archivo va INLINE en la nota (localStorage, versiones, Regresar, outbox y fila de la nube en cada guardado):
@@ -26648,7 +26660,7 @@ Esquema exacto a devolver (deja "" si el campo no está en el documento, false p
       while (rarr.length > UNDO_PER_PATIENT) rarr.shift();
       delete _undoAbierto[k];
       _undoSave(); _redoSave();
-      _undoRestore(k, entry.note, entry.fields, entry.post);
+      _undoRestore(k, entry.note, entry.fields, entry.post); _estOlvida(k);
       if (entry.post) { vuelta.post = _undoListas(noteData[k]); _redoSave(); }
       try { _showRTToast("↩ Regresado: " + entry.label); } catch (_) {}
       return entry.label;

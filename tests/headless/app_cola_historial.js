@@ -18,7 +18,7 @@ const MOCK = `(() => {
 const id = (n) => '7e100000-0000-4000-8000-0000000000' + String(n).padStart(2, '0');
 const dia = (d) => { const x = new Date(Date.now() - d * 864e5); return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Mexico_City' }).format(x); };
 const HOY = dia(0), AYER = dia(1), ANTIER = dia(2);
-const NUM = ['UNO', 'DOS', 'TRES', 'CUATRO', 'CINCO', 'SEIS', 'SIETE', 'OCHO', 'NUEVE', 'DIEZ', 'ONCE', 'DOCE', 'TRECE', 'CATORCE', 'QUINCE', 'DIECISEIS', 'DIECISIETE', 'DIECIOCHO', 'DIECINUEVE', 'VEINTE', 'VEINTIUNO', 'VEINTIDOS', 'VEINTITRES', 'VEINTICUATRO', 'VEINTICINCO', 'VEINTISEIS', 'VEINTISIETE', 'VEINTIOCHO', 'VEINTINUEVE', 'TREINTA', 'TREINTA Y UNO', 'TREINTA Y DOS', 'TREINTA Y TRES', 'TREINTA Y CUATRO', 'TREINTA Y CINCO', 'TREINTA Y SEIS', 'TREINTA Y SIETE', 'TREINTA Y OCHO', 'TREINTA Y NUEVE', 'CUARENTA', 'CUARENTA Y UNO', 'CUARENTA Y DOS', 'CUARENTA Y TRES', 'CUARENTA Y CUATRO', 'CUARENTA Y CINCO', 'CUARENTA Y SEIS', 'CUARENTA Y SIETE', 'CUARENTA Y OCHO', 'CUARENTA Y NUEVE', 'CINCUENTA', 'CINCUENTA Y UNO', 'CINCUENTA Y DOS', 'CINCUENTA Y TRES', 'CINCUENTA Y CUATRO', 'CINCUENTA Y CINCO', 'CINCUENTA Y SEIS', 'CINCUENTA Y SIETE', 'CINCUENTA Y OCHO', 'CINCUENTA Y NUEVE', 'SESENTA', 'SESENTA Y UNO', 'SESENTA Y DOS', 'SESENTA Y TRES', 'SESENTA Y CUATRO', 'SESENTA Y CINCO', 'SESENTA Y SEIS', 'SESENTA Y SIETE', 'SESENTA Y OCHO', 'SESENTA Y NUEVE', 'SETENTA', 'SETENTA Y UNO', 'SETENTA Y DOS', 'SETENTA Y TRES', 'SETENTA Y CUATRO', 'SETENTA Y CINCO', 'SETENTA Y SEIS', 'SETENTA Y SIETE', 'SETENTA Y OCHO'];
+const NUM = ['UNO', 'DOS', 'TRES', 'CUATRO', 'CINCO', 'SEIS', 'SIETE', 'OCHO', 'NUEVE', 'DIEZ', 'ONCE', 'DOCE', 'TRECE', 'CATORCE', 'QUINCE', 'DIECISEIS', 'DIECISIETE', 'DIECIOCHO', 'DIECINUEVE', 'VEINTE', 'VEINTIUNO', 'VEINTIDOS', 'VEINTITRES', 'VEINTICUATRO', 'VEINTICINCO', 'VEINTISEIS', 'VEINTISIETE', 'VEINTIOCHO', 'VEINTINUEVE', 'TREINTA', 'TREINTA Y UNO', 'TREINTA Y DOS', 'TREINTA Y TRES', 'TREINTA Y CUATRO', 'TREINTA Y CINCO', 'TREINTA Y SEIS', 'TREINTA Y SIETE', 'TREINTA Y OCHO', 'TREINTA Y NUEVE', 'CUARENTA', 'CUARENTA Y UNO', 'CUARENTA Y DOS', 'CUARENTA Y TRES', 'CUARENTA Y CUATRO', 'CUARENTA Y CINCO', 'CUARENTA Y SEIS', 'CUARENTA Y SIETE', 'CUARENTA Y OCHO', 'CUARENTA Y NUEVE', 'CINCUENTA', 'CINCUENTA Y UNO', 'CINCUENTA Y DOS', 'CINCUENTA Y TRES', 'CINCUENTA Y CUATRO', 'CINCUENTA Y CINCO', 'CINCUENTA Y SEIS', 'CINCUENTA Y SIETE', 'CINCUENTA Y OCHO', 'CINCUENTA Y NUEVE', 'SESENTA', 'SESENTA Y UNO', 'SESENTA Y DOS', 'SESENTA Y TRES', 'SESENTA Y CUATRO', 'SESENTA Y CINCO', 'SESENTA Y SEIS', 'SESENTA Y SIETE', 'SESENTA Y OCHO', 'SESENTA Y NUEVE', 'SETENTA', 'SETENTA Y UNO', 'SETENTA Y DOS', 'SETENTA Y TRES', 'SETENTA Y CUATRO', 'SETENTA Y CINCO', 'SETENTA Y SEIS', 'SETENTA Y SIETE', 'SETENTA Y OCHO', 'SETENTA Y NUEVE'];
 const N = NUM.length;
 const PTS = NUM.map((x, i) => ({ id: id(i + 1), cama: '3-4' + String(i + 1).padStart(2, '0'), exp: '26-9' + String(7100 + i + 1), nombre: 'FICTICIO ' + x, esp: 'CG', estado: 'ESTABLE', dx: 'DX', edad: '40', ingreso: '2026-12-01', seccion: 'PISO' }));
 const clon = (x) => JSON.parse(JSON.stringify(x));
@@ -296,7 +296,7 @@ const rutas = async (pg) => {
   { const h = await page.evaluateHandle(() => ([...document.querySelectorAll('.estudio-card')].find(c => c.querySelector('.estudio-desc').value === 'MIO') || document).querySelector('.estudio-del')); await h.asElement().click(); await page.waitForTimeout(4000);
     const x = await son(67, 'SUYO + VIEJO', ''); check('K16 la X quita el estudio que se ve, no otro', k3 && x[0], x[1]); }
   // Se escribe la descripción de un estudio que el compañero ya quitó: el texto no se pierde
-  await enNota(67, `updateEstudioDesc(k, '${HOY}', 0, 'LO QUE ESCRIBI', 'no-existe')`); await enNota(67, `removeEstudio(k, '${HOY}', 0, 'no-existe')`); await page.waitForTimeout(3000);
+  await enNota(67, `updateEstudioDesc(k, '${HOY}', 0, 'LO QUE ESCRIBI', 'no-existe')`); await enNota(67, `removeEstudio(k, '${HOY}', 1, 'otro-que-no-existe')`); await page.waitForTimeout(3000);
   { const x = await son(67, 'LO QUE ESCRIBI + SUYO + VIEJO', ''); check('K17 lo escrito sobre un estudio que ya no está queda aparte; la X no quita otro', x[0], x[1]); }
   // App abierta sin red: «Restaurar versión» con otro diagrama
   sinRed = true; await page.close(); page = await abrir();
@@ -349,6 +349,42 @@ const rutas = async (pg) => {
   { const x = await page.evaluate((HOY) => { const b = { fecha: HOY, labs: { lac: '3.3' }, extra: [], source: 'winlab', manual_keys: ['lac'], wl_id: 'w', scraped_at: '2026-01-01T12:00:00Z', client_updated_at: 1 };
       const B = { [HOY]: { s: [_labFirmas([b])[HOY]], w: 'w', d: [], v: _labValores([b])[HOY] } }, m = Object.assign({}, b, { labs: { lac: '3.3', hb: '6.9' }, scraped_at: '2026-01-01T15:00:00Z' }), c = Object.assign({}, b, { labs: { lac: '3.9' }, client_updated_at: 5 }); delete c.wl_id;
       const f = (x, y) => { const l = _labsUnir({ labHistory: [x], checklist: {} }, B, { labHistory: [y], checklist: {} })[0].labs; return l.hb + '/' + l.lac; }; return [f(m, c), f(c, m)].join(); }, HOY); check('K28 control solo con lo tecleado y sin wl_id: entra la Hb nueva del robot', x === '6.9/3.9,6.9/3.9', x); }
+  // Robot, Labs Masivo, borrado de fechas y «eran de otra persona»
+  await page.evaluate(([H, s]) => {
+    const p = patients.find(x => x._supa_id === s); window.__p = p; window.__k = pid(p); window.__snap = () => getNote(__k).labHistory.find(s => s.fecha === H);
+    const orig = buildWinlabLabSnapshots;
+    window.__robot = async (h, labs) => { const s = H + 'T' + h + ':00:00Z'; winlabByExp[p.exp] = { exp: p.exp, paciente: p.nombre, fecha: H, scraped_at: s, data: { reportes: [{}] } };
+      buildWinlabLabSnapshots = () => [{ fecha: H, labs: Object.assign({}, labs), extra: [], source: 'winlab', scraped_at: s, synced_at: s, wl_reps: ['r|' + h], _ts: {}, _tomaTs: Date.parse(s) }];
+      await applyWinlabSyncToPatients({ only: [p] }); buildWinlabLabSnapshots = orig; delete winlabByExp[p.exp]; };
+    window.__limpia = () => { const nd = getNote(__k); nd.labHistory = []; nd.checklist.__lab_deleted = []; };
+    const t = [...document.scripts].map(s => s.textContent).join('\n'), i = t.indexOf('async function applyBulkEntryToPatient('), j = t.indexOf('return { isCultivo', i);
+    window.__masivo = (0, eval)('(' + t.slice(i, t.indexOf('\n      }', j) + 8) + ')');
+    window.__une = (m, b, c, dm, dn, dl) => { _histBase.zz = { lab: migrateNote({ labHistory: b, checklist: {} }).labHistory, img: [] }; const B = _histBaseDe('zz').lab; delete _histBase.zz;
+      const n = (l, d) => ({ labHistory: migrateNote({ labHistory: l, checklist: {} }).labHistory, checklist: { __lab_deleted: d || [], __lab_deleted_labs: dl || {} } }); return JSON.parse(JSON.stringify(_labsUnir(n(m, dm), B, n(c, dn)))); };
+  }, [HOY, id(79)]);
+
+  { const x = await page.evaluate(async (H) => { __limpia(); await __robot('10', { k: '5.9', hb: '10' }); updateLabHistory(__k, H, 'k', ''); await __robot('12', { k: '4.1', hb: '9' }); await __robot('14', { k: '4.6', hb: '8' }); return __snap().labs; }, HOY);
+    check('K30 vaciar una casilla no congela el valor siguiente del robot', x.k === '4.6' && x.hb === '8', x); }
+
+  { const x = await page.evaluate(async (H) => { __limpia(); await __robot('10', { k: '5.9', hb: '10' }); await __masivo(__p, { paciente: 'FICTICIO', fecha_labs: H, k: '', hb: '', na: '139' }, null); await __robot('12', { k: '4.1', hb: '9' }); return __snap(); }, HOY);
+    check('K31 Labs Masivo: lo que la hoja no trae sigue siendo del robot; lo que sí, se queda', x.labs.k === '4.1' && x.labs.hb === '9' && x.labs.na === '139', x); }
+
+  { const x = await page.evaluate((H) => { const s = (l, t) => ({ fecha: H, labs: l, extra: [], source: 'manual', client_updated_at: t }), b = [s({ k: '5.9' }, 1)], c = [s({ k: '4.1', na: '138' }, 50)];
+      return [__une([], b, c, [H], [H], { [H]: { k: '5.9' } }).map(q => q.labs), __une([], b, c, [H], [], { [H]: { k: '5.9' } }).length, __une([], b, b, [H], [H], { [H]: { k: '5.9' } }).length]; }, HOY);
+    check('K32 reintentar un borrado que ya llegó no quita lo capturado después; el borrado nuevo sí vale', x[0].length === 1 && x[0][0].k === '4.1' && x[0][0].na === '138' && x[1] === 0 && x[2] === 0, x); }
+
+  { const x = await page.evaluate((H) => { const T = Date.parse(H + 'T08:00:00Z'), w = (l, q) => Object.assign({ fecha: H, labs: l, extra: [], source: 'winlab', wl_id: 'w', scraped_at: H + 'T10:00:00Z', client_updated_at: 0 }, q);
+      const foto = { ia_keys: ['k'], ia_ts: { k: T } }, b = [w({ k: '4.0', hb: '7.0' }, foto)], mia = w({ k: '4.0' }, Object.assign({ client_updated_at: 9 }, foto)); mia.wl_id = 'x';
+      const nube = [w({ k: '6.8', hb: '7.5', cr: '4.2' }, { scraped_at: H + 'T12:00:00Z' })];
+      return [__une([mia], b, nube)[0], __une(nube, b, [mia])[0]]; }, HOY);
+    check('K33 «eran de otra persona»: no regresan y la foto propia se queda con su hora', x.every(s => s.labs.k === '4.0' && !s.labs.hb && !s.labs.cr && (s.ia_keys || []).includes('k') && s.ia_ts && s.ia_ts.k), x); }
+
+  { const x = await page.evaluate((H) => { const w = (l, q) => Object.assign({ fecha: H, labs: l, extra: [], source: 'winlab', wl_id: 'x', manual_keys: ['lac'], client_updated_at: 1 }, q), b = [w({ lac: '2' })];
+      return __une([w({ lac: '2', micro_tipo_cultivo: 'Hemocultivo', micro_organismo: 'E. coli' }, { client_updated_at: 9 })], b, b)[0].labs; }, HOY);
+    check('K34 un cultivo de Labs Masivo en un control «de otra persona» se guarda', x.micro_organismo === 'E. coli', x); }
+  { const x = await page.evaluate((H) => { const s = (q) => Object.assign({ fecha: H, labs: { k: '5.9', hb: '8' }, extra: [], source: 'manual', client_updated_at: 1 }, q);
+      return __une([], [s({ ia_keys: ['hb'] })], [s()], [H], [H], { [H]: { k: '5.9', hb: '8' } }).length; }, HOY);
+    check('K35 fecha borrada otra vez: si sus labs son los que se borraron, no regresa', x === 0, x); }
   }
   if (PARTE === '1') {
   // ── D · Egreso con la baja colgada: lo ya archivado no se vuelve a archivar al reabrir ──
