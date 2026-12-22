@@ -17,7 +17,7 @@ const MOCK = `(() => {
 const id = (n) => '7e100000-0000-4000-8000-0000000000' + String(n).padStart(2, '0');
 const dia = (d) => { const x = new Date(Date.now() - d * 864e5); return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Mexico_City' }).format(x); };
 const HOY = dia(0), AYER = dia(1), ANTIER = dia(2);
-const NUM = ['UNO', 'DOS', 'TRES', 'CUATRO', 'CINCO', 'SEIS', 'SIETE', 'OCHO', 'NUEVE', 'DIEZ', 'ONCE', 'DOCE', 'TRECE', 'CATORCE', 'QUINCE', 'DIECISEIS', 'DIECISIETE', 'DIECIOCHO', 'DIECINUEVE', 'VEINTE', 'VEINTIUNO', 'VEINTIDOS', 'VEINTITRES', 'VEINTICUATRO', 'VEINTICINCO', 'VEINTISEIS', 'VEINTISIETE', 'VEINTIOCHO', 'VEINTINUEVE', 'TREINTA', 'TREINTA Y UNO', 'TREINTA Y DOS', 'TREINTA Y TRES', 'TREINTA Y CUATRO', 'TREINTA Y CINCO', 'TREINTA Y SEIS', 'TREINTA Y SIETE'];
+const NUM = ['UNO', 'DOS', 'TRES', 'CUATRO', 'CINCO', 'SEIS', 'SIETE', 'OCHO', 'NUEVE', 'DIEZ', 'ONCE', 'DOCE', 'TRECE', 'CATORCE', 'QUINCE', 'DIECISEIS', 'DIECISIETE', 'DIECIOCHO', 'DIECINUEVE', 'VEINTE', 'VEINTIUNO', 'VEINTIDOS', 'VEINTITRES', 'VEINTICUATRO', 'VEINTICINCO', 'VEINTISEIS', 'VEINTISIETE', 'VEINTIOCHO', 'VEINTINUEVE', 'TREINTA', 'TREINTA Y UNO', 'TREINTA Y DOS', 'TREINTA Y TRES', 'TREINTA Y CUATRO', 'TREINTA Y CINCO', 'TREINTA Y SEIS', 'TREINTA Y SIETE', 'TREINTA Y OCHO', 'TREINTA Y NUEVE', 'CUARENTA', 'CUARENTA Y UNO', 'CUARENTA Y DOS', 'CUARENTA Y TRES', 'CUARENTA Y CUATRO', 'CUARENTA Y CINCO', 'CUARENTA Y SEIS', 'CUARENTA Y SIETE', 'CUARENTA Y OCHO', 'CUARENTA Y NUEVE', 'CINCUENTA', 'CINCUENTA Y UNO'];
 const N = NUM.length;
 const PTS = NUM.map((x, i) => ({ id: id(i + 1), cama: '3-4' + String(i + 1).padStart(2, '0'), exp: '26-9' + String(7100 + i + 1), nombre: 'FICTICIO ' + x, esp: 'CG', estado: 'ESTABLE', dx: 'DX', edad: '40', ingreso: '2026-12-01', seccion: 'PISO' }));
 const clon = (x) => JSON.parse(JSON.stringify(x));
@@ -208,6 +208,43 @@ const rutas = async (pg) => {
     [33, 'H3 mi Hb corregida y el Na del compañero', { hb: '8.2', k: '4.0', na: '128' }], [37, 'H3b igual al reabrir la app', { hb: '8.2', k: '4.0', na: '128' }], [34, 'H4 mi Hb corregida y el K nuevo del robot', { hb: '8.2', k: '6.8' }],
     [35, 'H5 el K que el robot anuló no regresa por el Na del compañero', { hb: '10', na: '128' }], [36, 'H6 lo leído de la foto y el Na del compañero', { hb: '10', k: '4.0', ph: '7.31', lac: '3.4', na: '128' }]]) { const x = await queda(n, l); check(t, h0 && h1 && x[0] && (n !== 32 || (llegoK === '6.9' && !!dijo)), [x[1], llegoK, dijo]); }
   check('H6b y el archivo de la foto', solo(36)[0].source_storage_path === 'x/hoja.pdf' && (solo(36)[0].ia_keys || []).length === 2 && solo(36)[0].manual_keys.join() === 'na', solo(36)[0]);
+
+  // ── J · Red lenta, respuesta perdida o app abierta sin red: lo que se hace y se deshace mientras tanto ──
+  const online = () => page.evaluate(() => window.dispatchEvent(new Event('online'))), tresL = () => [lt(HOY, { hb: '10' }), lt(AYER, { hb: '9' })];
+  await page.close(); for (const n of [38, 39, 42, 43, 44, 45, 46, 47, 48, 50, 51]) cloud[id(n)].imagen_history = [{ fecha: HOY, estudios: [est('VIEJO')] }]; for (const n of [40, 41, 49]) cloud[id(n)].lab_history = tresL();
+  page = await abrir();
+  // La nube guardó, la respuesta se perdió y luego, sin red, se deja como estaba
+  pierde = true; await enNota(38, `updateEstudioDesc(k, '${HOY}', 0, 'OTRO')`); await enNota(39, `removeEstudio(k, '${HOY}', 0)`); await enNota(40, `deleteLabDate(k, '${HOY}')`); await masLab(41, HOY, { hb: '11' });
+  const j0 = await encolado(38, 39, 40, 41); await page.waitForTimeout(500); sinRed = true; pierde = false; await page.waitForTimeout(5500);
+  await enNota(38, `updateEstudioDesc(k, '${HOY}', 0, 'VIEJO')`); await regresar(39); await regresar(40); await masLab(41, HOY, { hb: '10' }); await page.waitForTimeout(2000);
+  sinRed = false; await online(); await vacia(38, 39, 40, 41); await page.waitForTimeout(3000); const LJ = L([HOY + ' {"hb":"10"}', AYER + ' {"hb":"9"}']);
+  for (const [n, t, i, l] of [[38, 'J1 corregir un estudio y dejarlo como estaba', 'VIEJO', ''], [39, 'J2 quitar un estudio y Regresar', 'VIEJO', ''], [40, 'J3 borrar un lab y Regresar', '', LJ], [41, 'J4 cambiar la Hb y volver a la de antes', '', LJ]]) { const x = await son(n, i, l); check(t + ' (respuesta perdida)', j0 && x[0], x[1]); }
+  // Red lenta: se agrega o quita algo mientras viaja lo anterior
+  tarda = 2500; await masImg(42, 'A'); await page.waitForTimeout(1300); await masImg(42, 'B'); sinRed = true; await encolado(42); await page.waitForTimeout(2500); tarda = 0; sinRed = false; await online(); await vacia(42); await page.waitForTimeout(3000);
+  { const x = await son(42, 'A + B + VIEJO', ''); check('J5 estudio agregado mientras viajaba otro: no se pierde', x[0], x[1]); }
+  sinRed = true; await masImg(43, 'ERROR'); await encolado(43); await page.waitForTimeout(1500); sinRed = false; tarda = 2500; page.evaluate(() => { flushOutbox(); }); await espera(() => /ERROR/.test(nube(43)[0])); await page.waitForTimeout(2050);
+  await enNota(43, `removeEstudio(k, '${HOY}', 1)`); await page.waitForTimeout(1000); tarda = 0; await page.waitForTimeout(6000);
+  { const x = await son(43, 'VIEJO', ''); check('J6 estudio quitado mientras la cola lo subía: no regresa', x[0], x[1]); }
+  tarda = 2500; await masImg(44, 'ERROR'); await espera(() => /ERROR/.test(nube(44)[0])); await enNota(44, `removeEstudio(k, '${HOY}', 1)`); tarda = 0; await page.waitForTimeout(7000);
+  { const x = await son(44, 'VIEJO', ''); check('J7 agregado y quitado enseguida: no regresa', x[0], x[1]); }
+  // Se perdió el evento del compañero y la red vuelve sin que el equipo avise: la siguiente subida no tapa lo suyo
+  cloud[id(45)].imagen_history[0].estudios.push(est('SUYO')); await masImg(45, 'MIO'); await page.waitForTimeout(4000);
+  { const x = await son(45, 'MIO + SUYO + VIEJO', ''); check('J8 sin haber recibido el cambio del compañero: no se tapa', x[0], x[1]); }
+  await enNota(49, `deleteLabDate(k, '${HOY}')`); await espera(() => !nube(49)[1].includes(HOY)); await page.waitForTimeout(6000);
+  // App abierta SIN red
+  sinRed = true; await masImg(46, 'MIO'); await encolado(46); await page.waitForTimeout(1500); await page.close(); cloud[id(46)].imagen_history[0].estudios.push(est('SUYO')); cloud[id(47)].imagen_history[0].estudios.push(est('SUYO')); cloud[id(47)].pendientes = 'TAC DEL COMPAÑERO'; cloud[id(47)].updated_at = ts();
+  page = await abrir(); await masImg(47, 'MIO'); await regresar(49); await masImg(48, 'ERROR'); await page.waitForTimeout(1200); await enNota(48, `removeEstudio(k, '${HOY}', 1)`); const j1 = await encolado(46, 47, 48, 49); await page.waitForTimeout(1500);
+  puerta[id(46)] = 'nunca'; sinRed = false; await online(); await vacia(47, 48, 49); await page.waitForTimeout(3000);
+  { const x = await son(47, 'MIO + SUYO + VIEJO', ''), t = await enNota(47, 'noteData[k].pendientes'); check('J9 abierta sin red: quedan el estudio y el texto del compañero', j1 && x[0] && t === 'TAC DEL COMPAÑERO' && cloud[id(47)].pendientes === t, [x[1], t, cloud[id(47)].pendientes]); }
+  { const x = await son(48, 'VIEJO', ''); check('J10 abierta sin red: agregado y quitado, no regresa', x[0], x[1]); }
+  { const x = await son(49, '', LJ); check('J11 abierta sin red: Regresar un lab ya borrado en la nube lo devuelve', x[0], x[1]); }
+  // Reabierta con algo en cola, se escribe en otra caja y se oculta; después el compañero quita lo suyo
+  await enNota(46, `(() => { const nd = getNote(k); nd.app = 'X'; (_dirtyFields[k] = _dirtyFields[k] || new Set()).add('app'); noteData[k] = nd; persistBeforeExit(); })()`); sinRed = true; await page.close();
+  cloud[id(46)].imagen_history = [{ fecha: HOY, estudios: [est('VIEJO')] }]; cloud[id(46)].updated_at = ts(); delete puerta[id(46)]; sinRed = false; page = await abrir(); await vacia(46); await page.waitForTimeout(3000);
+  { const x = await son(46, 'MIO + VIEJO', ''); check('J12 ocultar la app con algo en cola: lo que el compañero quitó no regresa', x[0], x[1]); }
+  // La app se cierra a media subida con una copia más vieja en la cola
+  sinRed = true; await masImg(50, 'M1'); await encolado(50); await page.waitForTimeout(1500); sinRed = false; tarda = 4000; await enNota(50, `removeEstudio(k, '${HOY}', 1)`); await page.waitForTimeout(1500); await page.close(); tarda = 0; page = await abrir(); await vacia(50); await page.waitForTimeout(4000);
+  { const x = await son(50, 'VIEJO', ''); check('J13 cerrada a media subida: la copia vieja de la cola no regresa lo quitado', x[0], x[1]); }
 
   // ── D · Egreso con la baja colgada: lo ya archivado no se vuelve a archivar al reabrir ──
   sinRed = true; cuelga.add(id(15));
