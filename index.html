@@ -21572,6 +21572,7 @@ function plExportBackup() {
     // La dieron de alta o cambió de servicio en otro equipo: se dice y NO se pone a otra persona en su lugar; sin clave abierta no se escribe nada.
     function _rsigSeFue(perdido) {
       const q = _rsigPac || {}, ae = document.activeElement; if (ae && ae.blur && document.getElementById("rsig-body").contains(ae)) ae.blur();
+      if (_rsigPac) _rsigPos = orderPisoPatients(_rsigLista().concat([_rsigPac])).indexOf(_rsigPac);   // pudieron irse también otras de antes
       _rsigK = null;
       document.getElementById("rsig-body").innerHTML = `<div class="rsig-fuera" data-testid="rsig-fuera" role="alert">${esc((q.cama || "S/C") + " · " + (q.nombre || "Sin nombre"))} ya no está en la lista: lo dieron de alta o lo cambiaron en otro equipo.${perdido ? "<br>Lo último que escribiste no se guardó: " + esc(perdido) : ""}<button type="button" class="rsig-btn" onclick="rsigMover(1)">Seguir con la siguiente cama</button></div>`;
       _rsigBarra();
@@ -21689,7 +21690,11 @@ function plExportBackup() {
         if (con) ae.select();   // que lo siguiente que se teclee reemplace, no se agregue
         if (!esD) _rsigAviso(d, _rsigRaro(d.dataset.c, v));
       });
-      if (otra && !(dentro && _rsigTocado(ae.closest(".rsig-c")))) { _rsigPintar(dentro); return; }
+      if (otra && !(dentro && _rsigTocado(ae.closest(".rsig-c")))) {   // la TA cambió de formato: se repinta y el cursor vuelve a SU casilla, no a la TA
+        const q = dentro ? ae.closest(".rsig-c").dataset : null; _rsigPintar(false);
+        const n = q && Array.from(body.querySelectorAll(".rsig-c")).find(function (x) { return x.dataset.c === q.c && x.dataset.d === q.d; });
+        if (n) n.querySelector("input").focus({ preventScroll: true }); return;
+      }
       _rsigAntesPintar(); _rsigBarra();
     }
 
@@ -31076,10 +31081,28 @@ Esquema exacto a devolver (deja "" si el campo no está en el documento, false p
     let _papeleraRescates = false;
     function _esRescate(arc) { return /CAMBIOS DE ESTE iPad/i.test(String((arc && arc._note && arc._note._egreso) || "")); }
     function _mismaCopia(a, b) {
+      // El rescate que sale de la cola sin red no trae _supa_id: al bajarlo de la nube solo quedan expediente y nombre.
+      if (!a._supa_id !== !b._supa_id && _plExpNorm(a.exp) && _plExpNorm(a.exp) === _plExpNorm(b.exp) && _plSamePerson(a, b) === true) return true;
       const id = function (x) { return String(x._supa_id || x._archiveKey || "").replace(/^su-/, ""); }, i = id(a);
       return !!i && i === id(b) && (i.indexOf("pt-") !== 0 || _plSamePerson(a, b) === true);   // pt-exp-cama lo pueden compartir dos personas
     }
     function _esRescateRepetido(arc) { return _esRescate(arc) && archivados.some(function (a) { return a && a !== arc && !_egresoTecnico(a) && _mismaCopia(a, arc); }); }
+    // 👁 Ver contenido: solo lectura. En un rescate, únicamente lo que difiere de la copia del egreso.
+    function _papeleraVer(det, idx) {
+      const arc = archivados[idx]; if (!arc || !det.open || det.querySelector("div")) return;
+      const plano = function (nd) {
+        const o = {}; nd = nd || {}; const ck = isPlainObject(nd.checklist) ? nd.checklist : {};
+        [[nd, ""], [ck, ""]].forEach(function (x) { Object.keys(x[0]).forEach(function (f) { const v = x[0][f]; if (f.charAt(0) !== "_" && !/_ts$|^(id|patient_id|created_at|updated_at|imagen_url|diagrama|ink)/.test(f) && typeof v === "string" && v.trim() && !/^data:/.test(v)) o[f.replace(/^pm_/, "")] = v.trim(); }); });
+        (Array.isArray(ck.cirugias) ? ck.cirugias : []).forEach(function (c, i) { if (c) { const t = [c.fecha, c.procedimiento, c.texto].map(toSafeString).filter(Boolean).join(" "); if (t) o["cirugía " + (i + 1)] = t; } });
+        (Array.isArray(ck.dispositivos) ? ck.dispositivos : []).forEach(function (d, i) { if (d) o["drenaje " + (i + 1)] = [d.tipo, d.lado, d.sitio, d.gasto && d.gasto + " mL"].map(toSafeString).filter(Boolean).join(" "); });
+        return o;
+      };
+      const mio = plano(arc._note), otra = _esRescate(arc) ? archivados.find(function (a) { return a && a !== arc && !_egresoTecnico(a) && _mismaCopia(a, arc); }) : null, suyo = otra ? plano(otra._note) : {};
+      const ks = Object.keys(mio).filter(function (f) { return mio[f] !== suyo[f]; }), div = document.createElement("div");
+      div.style.cssText = "white-space:pre-wrap;overflow-wrap:anywhere;max-height:320px;overflow:auto;font-size:13px;color:#0f172a;padding:6px 0";
+      div.textContent = ks.length ? (otra ? "Lo que esta copia trae distinto de la del egreso:\n\n" : "") + ks.map(function (f) { return f.replace(/_/g, " ").toUpperCase() + ": " + mio[f]; }).join("\n") : otra ? "No trae texto distinto del de la copia del egreso." : "Sin texto en esta copia.";
+      det.appendChild(div);
+    }
     function renderPapelera() {
       const el = document.getElementById("view-papelera");
       if (!el) return;
@@ -31140,6 +31163,7 @@ Esquema exacto a devolver (deja "" si el campo no está en el documento, false p
               <button onclick="restorePatient(${idx})" style="background:#059669;color:#fff;border:none;border-radius:6px;padding:5px 14px;font-size:12px;font-weight:700;cursor:pointer;font-family:var(--font)">↩ Restaurar</button>
               <button onclick="deleteArchivedPermanently(${idx})" style="background:#dc2626;color:#fff;border:none;border-radius:6px;padding:5px 12px;font-size:12px;font-weight:700;cursor:pointer;font-family:var(--font)">🗑 Eliminar</button>
             </div>
+            <details data-testid="papelera-ver" ontoggle="_papeleraVer(this,${idx})" style="flex-basis:100%"><summary style="cursor:pointer;font-size:12px;font-weight:700;color:#334155;padding:6px 0">👁 Ver contenido</summary></details>
           </div>
         </div>`;
       });
@@ -31150,7 +31174,7 @@ Esquema exacto a devolver (deja "" si el campo no está en el documento, false p
     async function restorePatient(archiveIdx) {
       const arc = archivados[archiveIdx]; if (!arc) return;
       const _resc = !_esRescate(arc) && archivados.some(function (r) { return r && r !== arc && _esRescate(r) && _mismaCopia(arc, r); });
-      if (!confirm(`¿Restaurar a ${arc.nombre} al censo activo?` + (_resc ? "\n\nHay además una copia de rescate con cambios de un iPad que no subieron. Esta copia no los trae: revísala en la Papelera." : ""))) return;
+      if (!confirm(`¿Restaurar a ${arc.nombre} al censo activo?` + (_resc ? "\n\nHay además una copia de rescate con cambios de un iPad que no subieron. Esta copia no los trae: cancela y mírala con «👁 Ver contenido». Solo se puede restaurar una de las dos." : "") + (_esRescateRepetido(arc) ? "\n\nEs una copia de rescate, con lo que un iPad tenía sin subir; puede estar atrasada. También está la del egreso y solo se puede restaurar una de las dos." : ""))) return;
       const { _archivedAt, _archiveKey, _note, _supa_id, _supaArchiveId, _deletedRemotely, ...p } = arc;
       delete p._supa_id; // Force new Supabase row on save
       delete p._supaArchiveId;
@@ -31177,7 +31201,7 @@ Esquema exacto a devolver (deja "" si el campo no está en el documento, false p
           return (rows || []).find(function (q) { return q && !deBaja.has(q.id) && _plSamePerson(q, p) === true; }) || null; }
         catch (_) { return null; }
       };
-      const _avisaYaEsta = function (q) { alert((arc.nombre || "Este paciente") + " ya está en el censo, en la cama " + (q.cama || "S/C") + ". No se restauró para no duplicarlo.\n\nSu copia sigue en la Papelera: ábrela con 👁 si necesitas algo de ahí."); };
+      const _avisaYaEsta = function (q) { alert((arc.nombre || "Este paciente") + " ya está en el censo, en la cama " + (q.cama || "S/C") + ". No se restauró para no duplicarlo.\n\nSu copia sigue en la Papelera: ábrela con «👁 Ver contenido» si necesitas algo de ahí."); };
       const _ya = await _yaEsta(); if (_ya) { _avisaYaEsta(_ya); return; }
       // Mismo nombre con otro expediente (o sin él): puede ser un homónimo u otro DESCONOCIDO. Lo decide la persona.
       const _tocayo = patients.find(function (q) { return q && _plSamePerson(q, p) === true; });

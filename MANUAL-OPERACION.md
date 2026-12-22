@@ -2285,4 +2285,5 @@ en **⋯ Más**; en el iPad vertical, en **⋯ Más** del encabezado).
 - Pruebas: `app_ronda_signos`.
 
 **Papelera:** las «copias de rescate» (lo que un iPad tenía sin subir cuando otro equipo dio el alta) ya no se mezclan con los
-egresos: se ven con el botón «Ver copias de rescate». La tarjeta del egreso avisa «Hay cambios de un iPad sin subir» si tiene una. Si es la única copia del paciente en la lista, sigue a la vista.
+egresos: se ven con el botón «Ver copias de rescate». La tarjeta del egreso avisa «Hay cambios de un iPad sin subir» si tiene una.
+**👁 Ver contenido** enseña el texto de cualquier copia; en una de rescate, solo lo distinto de la del egreso. Si es la única copia del paciente en la lista, sigue a la vista.

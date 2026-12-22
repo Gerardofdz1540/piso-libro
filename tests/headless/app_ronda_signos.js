@@ -101,6 +101,11 @@ const rutas = async (pg) => {
   await page.locator('.rsig-cama').nth(2).click();
   check('R6 «90/50 (65)» se muestra completa en una casilla', await page.locator('#rsig-body [data-c="pm_ta"] input').count() === 1 && await val('pm_ta').inputValue() === '90/50 (65)');
 
+  await page.evaluate((s) => { Object.assign(noteData['su-' + s].checklist, { pm_ta: '95/55', pm_peso: '71' }); }, id(3)); await page.locator('.rsig-cama').nth(2).click(); await val('pm_fr').focus();
+  await page.evaluate((s) => { window.__b = document.querySelector('.rsig-cama'); noteData['su-' + s].checklist.pm_ta = '90/50 (65)'; }, id(3)); await page.waitForTimeout(2300); await page.keyboard.type('18'); await page.waitForTimeout(2600);
+  const r6 = await page.evaluate((s) => { const c = noteData['su-' + s].checklist; return { ta: c.pm_ta, fr: c.pm_fr, tira: window.__b === document.querySelector('.rsig-cama'), peso: document.querySelector('#rsig-body [data-c="pm_peso"] .rsig-ant').textContent }; }, id(3));
+  check('R6b si la TA cambia de formato, el cursor se queda en su casilla; la tira no se repinta de más; el peso dice que es el último', r6.ta === '90/50 (65)' && r6.fr === '18' && r6.tira && r6.peso === 'último guardado', r6);
+
   // R7 · dan de alta a la persona abierta en otro equipo: se avisa, no se pone a otra en su lugar y nadie recibe lo tecleado.
   await page.locator('.rsig-cama').nth(3).click(); await val('pm_fc').focus();
   const antes7 = JSON.stringify([1, 2, 3, 5].map(n => ck(n)));
@@ -163,21 +168,33 @@ const rutas = async (pg) => {
   await page.evaluate((n) => _relinkPatientId(patients.find(p => p.exp === '26-73998'), n), nid); await page.keyboard.type('5');
   const r14c = await page.evaluate((n) => ({ fc: (noteData['su-' + n].checklist || {}).pm_fc, viejas: Object.keys(noteData).filter(k => k.startsWith('pt-')).length }), nid);
   check('R14c persona recién agregada que sube a media captura: no pierde cifras ni deja nota huérfana', r14c.fc === '95' && r14c.viejas === 0 && /FICTICIO NUEVO/.test(await cama()), r14c);
+  // R14d · se van a la vez la abierta y una de antes: «Siguiente» no se salta ninguna, aunque se pulse antes de que la ronda se entere.
+  const r14d = await page.evaluate(() => { const b = patients; const mk = (n) => ({ cama: '3-60' + n, exp: '26-7360' + n, nombre: 'FICTICIO ' + 'QRSTU'[n] + ' LOTE', esp: 'CG', _supa_id: 'lote' + n }); const l = [0, 1, 2, 3, 4].map(mk); patients = l; rsigIr(pid(l[2])); patients = [l[0], l[3], l[4]]; rsigMover(1); const aviso = !!document.querySelector('[data-testid="rsig-fuera"]'); rsigMover(1); const c = document.querySelector('.rsig-pac').textContent; patients = b; return { aviso, c }; });
+  check('R14d avisa aunque se pulse «Siguiente» enseguida y no se salta camas', r14d.aviso && /3-603/.test(r14d.c), r14d);
+  const f0 = await page.evaluate(() => { rsigIr(pid(_rsigLista()[0])); document.activeElement.blur(); return window.__focusPid; }); await page.keyboard.press('ArrowRight');
+  check('R14e las flechas no mueven la ficha de atrás', f0 === await page.evaluate(() => window.__focusPid));
   await page.evaluate(() => rsigCerrar());
 
   // R15 · Papelera: rescates plegados con aviso en la tarjeta del egreso; únicos y de otra persona, a la vista; Eliminar quita el suyo.
   await page.setViewportSize({ width: 1180, height: 820 });
   const pap = await page.evaluate(() => {
     const t = new Date().toISOString(), r = 'CAMBIOS DE ESTE iPad SIN SUBIR (egresado desde otro dispositivo)', e = 'RETIRADO DEL CENSO (hoja)', m = (nombre, x, eg) => Object.assign({ nombre: 'FICTICIO ' + nombre, cama: '3-501', _archivedAt: t, _note: { _egreso: eg } }, x);
-    archivados = [m('RESCATE', { _supa_id: 'x1', _archiveKey: 'su-x1' }, r), m('COMPLETO', { _supa_id: 'x1', _archiveKey: 'su-x1' }, e), m('UNICO', { _supa_id: 'x2', _archiveKey: 'su-x2' }, r), m('GEMELO', { _supa_id: 'x2', _archiveKey: 'su-x2' }, r),
-      m('COLA', { _archiveKey: 'su-x1' }, r), m('PERSONA AAA', { _archiveKey: 'pt--EXT' }, r), m('SUJETO BBB', { _archiveKey: 'pt--EXT' }, e)];
+    archivados = [m('RESCATE', { _supa_id: 'x1', _archiveKey: 'su-x1' }, r), m('COMPLETO', { _supa_id: 'x1', _archiveKey: 'su-x1' }, e), m('NUBE', { _supa_id: 'x9', _archiveKey: 'su-x9', exp: '26-1' }, e), m('UNICO', { _supa_id: 'x2', _archiveKey: 'su-x2' }, r), m('GEMELO', { _supa_id: 'x2', _archiveKey: 'su-x2' }, r),
+      m('COLA', { _archiveKey: 'su-x1' }, r), m('NUBE', { _archiveKey: 'pt-26-1-3-501', exp: '26-1' }, r), m('PERSONA AAA', { _archiveKey: 'pt--EXT' }, r), m('SUJETO BBB', { _archiveKey: 'pt--EXT' }, e)];
+    archivados[0]._note.pendientes = 'SOLO DEL IPAD'; archivados[0]._note.app = 'IGUAL'; archivados[1]._note.app = 'IGUAL';
     setView('papelera'); const el = document.getElementById('view-papelera'), v = () => archivados.map(a => a.nombre.slice(9)).filter(n => el.textContent.includes('FICTICIO ' + n)).join(), q = (s) => el.querySelectorAll(`[data-testid="${s}"]`).length;
     const o = { a: v(), avisos: q('papelera-hay-rescate'), marcas: q('papelera-rescate') };
-    Array.from(el.querySelectorAll('button')).filter(b => /deleteArchivedPermanently/.test(b.getAttribute('onclick')))[3].click(); o.sin = archivados.map(a => a.nombre.slice(9)).join();
-    let txt = ''; const c = window.confirm; window.confirm = (x) => { txt = x; return false; }; restorePatient(1); window.confirm = c; o.txt = /copia de rescate/.test(txt);
-    el.querySelector('[data-testid="papelera-hay-rescate"]').click(); o.b = v(); return o;
+    const c = window.confirm; let txt = ''; const tarjeta = (n) => Array.from(el.querySelectorAll('details')).map(d => d.parentNode.parentNode).filter(x => x.textContent.includes('FICTICIO ' + n)).pop(), boton = (n, re) => Array.from(tarjeta(n).querySelectorAll('button')).find(b => re.test(b.textContent));
+    const pide = (n) => { txt = ''; window.confirm = (x) => { txt = x; return false; }; boton(n, /Restaurar/).click(); window.confirm = c; return txt; };
+    const t1 = pide('COMPLETO'), t2 = pide('SUJETO BBB'), t3 = pide('NUBE'); o.restaurar = /FICTICIO COMPLETO/.test(t1) && /copia de rescate/.test(t1) && /SUJETO BBB/.test(t2) && !/rescate/.test(t2) && /FICTICIO NUBE/.test(t3) && /copia de rescate/.test(t3);
+    o.motivo = Array.from(el.querySelectorAll('select[data-testid^="egreso-tipo-"]')).every(x => { const n = +x.dataset.testid.slice(12); return x.getAttribute('onchange') === 'setEgresoTipo(' + n + ', this)' && x.closest('div').parentNode.textContent.includes(archivados[n].nombre); });
+    const tog = () => el.querySelector('[data-testid="papelera-rescates"]').click(); tog(); o.ab = el.textContent.includes('FICTICIO RESCATE'); o.t4 = /puede estar atrasada/.test(pide('RESCATE')); tog(); o.ce = !el.textContent.includes('FICTICIO RESCATE');
+    boton('GEMELO', /Eliminar/).click(); o.sin = archivados.map(a => a.nombre.slice(9)).join();
+    el.querySelector('[data-testid="papelera-hay-rescate"]').click(); o.b = v(); const d = tarjeta('RESCATE').querySelector('details'); d.open = true; _papeleraVer(d, 0); o.ver = d.textContent; return o;
   });
-  check('R15 Papelera: pliega, avisa, no confunde personas y Eliminar quita la correcta', pap.a === 'COMPLETO,UNICO,GEMELO,PERSONA AAA,SUJETO BBB' && pap.avisos === 1 && pap.marcas === 3 && pap.sin === 'RESCATE,COMPLETO,UNICO,GEMELO,COLA,SUJETO BBB' && pap.txt && pap.b === pap.sin, pap);
+  check('R15 Papelera: pliega y avisa, también lo bajado de la nube, sin confundir personas', pap.a === 'COMPLETO,NUBE,UNICO,GEMELO,NUBE,PERSONA AAA,SUJETO BBB' && pap.avisos === 2 && pap.marcas === 3 && pap.ab && pap.ce && pap.b === pap.sin, pap);
+  check('R15b Restaurar, Motivo y Eliminar actúan sobre su tarjeta; el aviso de rescate sale solo donde toca', pap.restaurar && pap.motivo && pap.t4 && pap.sin === 'RESCATE,COMPLETO,NUBE,UNICO,COLA,NUBE,PERSONA AAA,SUJETO BBB', pap);
+  check('R15c 👁 Ver contenido del rescate enseña solo lo distinto', /SOLO DEL IPAD/.test(pap.ver) && !/IGUAL/.test(pap.ver), pap.ver);
 
   check('R16 sin errores de página', errors.length === 0, errors);
   console.log(`\nRESULT APP-RONDA-SIGNOS: ${pass} passed, ${fail} failed`);
