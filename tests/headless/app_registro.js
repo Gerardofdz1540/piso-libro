@@ -179,7 +179,7 @@ const DISP = [
   // ── P: por completar ──
   await pon(1);
   c = await card(1);
-  check('P1 «📋 Falta para el registro» enlista APP, peso, talla y sexo; el dx principal ya salió solo del DX (oclusión)', /APP · peso · talla · sexo$/.test(c.falta) && c.sel === 'oclusion', c.falta);
+  check('P1 «📋 Falta para el registro» enlista APP, peso y sexo (la talla ya no se pide); el dx principal ya salió solo del DX (oclusión)', /APP · peso · sexo$/.test(c.falta) && c.sel === 'oclusion', c.falta);
   await pon(1, { nd: { app: 'DM2 EN TRATAMIENTO' }, ck: { pm_peso: '70', pm_talla: '165', sexo: 'M', dx_cat: 'oclusion', cirugias: [{ id: 'q1', fecha: '2026-10-20', procedimiento: 'LAPE + ADHERENCIOLISIS', hallazgos: '', sangrado: '', cirujano: '' }] } });
   c = await card(1);
   check('P2 con todo lleno solo queda la cirugía sin urgencia/abordaje/Clavien', c.falta === '📋 Falta para el registro: 1 cirugía sin urgencia/abordaje/Clavien', c.falta);

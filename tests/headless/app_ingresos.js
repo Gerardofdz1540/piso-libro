@@ -208,12 +208,14 @@ const TEMPORIZADORES = `(() => {
   check('N7 repintado completo: las mismas camas marcadas en la tira y en el riel', igual(n7.tira, ESPERADAS) && igual(n7.riel, ESPERADAS), JSON.stringify(n7));
 
   // ── N8: egresar desde la app y restaurar de la Papelera: la marca de la hoja no revive (la fila nueva nace sin ella) ──
+  await page.exposeFunction('__baja', (c) => { const i = PTS.findIndex(x => x.cama === c); if (i >= 0) PTS.splice(i, 1); });
   const n8 = await page.evaluate(async () => {
     const r = {};
     try {
       const p = patients.find(x => x.cama === '3-310'); const k = pid(p);
       r.antes = p.hoja_azul === true;
       _archivePatientRecord(p, getNote(k), k, 'ALTA');
+      await window.__baja('3-310');   // la baja ya se aplicó en la nube
       r.papelera = archivados[0] && archivados[0].cama === '3-310' && !('hoja_azul' in archivados[0]);
       patients = patients.filter(x => x !== p);
       // Copia vieja de la Papelera (archivada antes de este arreglo, o desde otro equipo) que sí trae la llave:

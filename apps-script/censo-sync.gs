@@ -35,7 +35,7 @@
 // Versión de este archivo (27 oct 2026): se reporta a Supabase una vez al día (config «versiones», función
 // pl_reportar_version) y el vigilante la compara con la del repositorio: si no coinciden, falta pegar esta versión.
 // Cambiarla en cada cambio del archivo.
-var CENSO_SYNC_VERSION = '2026.11.25.3';
+var CENSO_SYNC_VERSION = '2026.12.22.1';
 var SUPABASE_URL   = 'https://vkxplmrzyqlamxpbtmes.supabase.co';
 var CENSO_SHEET_ID = '1ChvdR-DZ8K5Bhl0MYmwW7mLbWioNlc-T';
 var CENSO_GID      = 14179734;
@@ -248,6 +248,7 @@ function parseCenso_(rows) {
   if (headerRow < 0) throw new Error('No se encontro la fila de encabezados (CAMA/NOMBRE/EXPEDIENTE).');
 
   var out = [], section = 'PISO';   // primer bloque es PISO (implicito)
+  var etiqueta = 'PISO';            // última sección de pacientes RECONOCIDA (ver seccionReconocida_)
   var egresos = [];                 // filas de ALTAS / DEFUNCIONES (ver egresoTipoSeccion_)
   Object.defineProperty(out, '_egresos', { value: egresos });   // no enumerable: la lista de pacientes no cambia
   // Sección PROCEDIMIENTOS (25 nov 2026, v2): las cirugías y procedimientos del día, para el seguimiento de los operados
@@ -302,7 +303,7 @@ function parseCenso_(rows) {
         _invalidIngreso: String(row[col.ingreso] == null ? '' : row[col.ingreso]).trim() !== '' && !toISODate_(row[col.ingreso]),
         dias:      toInt_(cell_(row, col.dias)),
         estado:    cell_(row, col.estado),
-        seccion:   section,
+        seccion:   etiqueta,
         azul:      filaAzul_(bg && bg[i], col)
       });
     } else if (!exp) {
@@ -312,7 +313,12 @@ function parseCenso_(rows) {
       // leerse como encabezado: corrompia "seccion" con un numero de cama Y -peor- podia
       // DES-excluir una seccion ya excluida (si cae tras ALTAS/DEFUNCIONES) -> fuga de un egreso
       // al censo activo. La identidad de seccion la dan los nombres reales (ALTAS, UCIA, ...).
-      if (nonEmpty.length >= 1 && nonEmpty.length <= 2 && !looksLikeCama_(nonEmpty[0])) section = norm_(nonEmpty[0]);
+      if (nonEmpty.length >= 1 && nonEmpty.length <= 2 && !looksLikeCama_(nonEmpty[0])) {
+        section = norm_(nonEmpty[0]);
+        // 21 dic 2026: una celda suelta (un nombre, un diagnóstico, «ESTABLE», «#REF!») quedaba como la sección de todos los
+        // de abajo. Quién entra y quién no se decide igual que antes; solo cambia el nombre de sección que se guarda.
+        if (seccionReconocida_(section)) etiqueta = section;
+      }
       // 25 nov 2026 (revisión): un encabezado administrativo con contador o fecha al lado («INGRESOS | 5 | 25/11/2026»,
       // 3+ celdas) cierra la sección PROCEDIMIENTOS; antes sus pacientes entraban como operados. Solo al salir de
       // PROCEDIMIENTOS y solo hacia otra sección administrativa: los pacientes sincronizados no cambian.
@@ -327,6 +333,21 @@ function parseCenso_(rows) {
     Logger.log('Censo: ' + nAzul + ' de ' + out.length + ' filas pintadas de azul: se toma como diseño de la hoja y no se marca ningún ingreso por color.');
   }
   return out;
+}
+
+// ¿El texto es el nombre de una sección de pacientes? Todas sus palabras son de sala o servicio (misma idea que
+// REG_SECCIONES en registro-pacientes.gs). Si el hospital abre una sección con otro nombre, agregar aquí su palabra.
+var SECCION_PALABRAS = ['PISO', 'RECUPERACION', 'PEDIATRIA', 'MEDICINA', 'INTERNA', 'ONCOLOGIA', 'GINECOLOGIA', 'HEMATOLOGIA', 'OBSTETRICIA', 'CIRUGIA', 'GENERAL', 'URGENCIAS', 'TERAPIA',
+  'INTENSIVA', 'INTERMEDIA', 'INTERMEDIOS', 'CUIDADOS', 'INTENSIVOS', 'OTRAS', 'OTROS', 'CAMAS', 'INHABILITADAS', 'AREA', 'MANTENIMIENTO', 'SALA', 'UCIA', 'UCI', 'UTI', 'UCIN', 'UCIP', 'UCIPE', 'ADULTOS',
+  'QUIROFANO', 'TRAUMATOLOGIA', 'ORTOPEDIA', 'TRAUMA', 'CHOQUE', 'CORTA', 'ESTANCIA', 'HOSPITALIZACION', 'AISLADOS', 'AISLAMIENTO', 'QUEMADOS', 'NEONATOS', 'CARDIOLOGIA', 'NEUROCIRUGIA', 'UROLOGIA',
+  'TRASPLANTES', 'UNIDAD', 'PEDIATRICA', 'PEDIATRICO', 'PEDIATRICOS', 'PRIMER', 'PRIMERO', 'SEGUNDO', 'TERCER', 'TERCERO', 'CUARTO', 'QUINTO', 'CENSABLES', 'OBSERVACION', 'CORONARIA', 'CORONARIOS',
+  'NEONATAL', 'NEONATALES', 'NEFROLOGIA', 'HEMODIALISIS', 'GASTROENTEROLOGIA', 'NEUROLOGIA', 'INFECTOLOGIA', 'DE', 'DEL', 'LA', 'EN', 'Y'];
+function seccionReconocida_(texto) {
+  var s = norm_(texto);
+  if (!s || s.length > 60 || sectionExcludedAlways_(s)) return false;
+  var pal = s.split(/[\s\/,.\-:()]+/).filter(Boolean);
+  return pal.some(function (w) { return w.length > 2 && SECCION_PALABRAS.indexOf(w) !== -1; })
+    && pal.every(function (w) { return SECCION_PALABRAS.indexOf(w) !== -1 || /^\d{1,3}(ER|DO|TO|RO|O|°|º)?$/.test(w); });
 }
 
 // ¿La fila parece un ENCABEZADO de columnas (otra tabla)? True si >=2 celdas son keywords

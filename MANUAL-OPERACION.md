@@ -639,7 +639,7 @@ Cada caja tiene un color propio para ubicarla de un vistazo. Columna principal, 
     **intubado** (🫁 VM marcada en el Pase, o IOT/intubado en el DX, y no extubado), sale «🧪 Labs diarios» en el
     encabezado de la tarjeta y «Pedir labs todos los días (motivo)» arriba de la caja Labs. Se pone ✓ cuando ya hay labs
     con la fecha de hoy. Es solo un recordatorio: no escribe nada en ninguna caja.
-  - **📋 Falta para el registro**: una línea gris con lo que le falta a la tarjeta (APP, peso, talla, sexo, dx principal
+  - **📋 Falta para el registro**: una línea gris con lo que le falta a la tarjeta (APP, peso, sexo, dx principal
     solo si el DX no coincide con ninguno, cirugías sin urgencia/abordaje/Clavien). No bloquea nada y desaparece cuando está completo. No sale al imprimir.
 - **🧪 Laboratorios**.
 - **🔪 Cirugías / Procedimientos** (morado). Una fila por intervención con su **fecha** (calendario),
@@ -997,7 +997,7 @@ una copia: además trae pestañas listas para estadística.
   - **Horas de uresis** e **índice urinario** por día (Análisis · Signos vitales) e «Índice urinario mínimo» y «Días
     con oliguria (IU < 0.5)» por episodio.
   - **Labs corregidos a mano** (✏️ Corregir): la pestaña «Labs» dice quién corrigió, cuándo y qué decía antes.
-  - **Para que el registro sea completo, en la app:** llenen **APP**, **peso y talla** (fila Clínico del Pase), las
+  - **Para que el registro sea completo, en la app:** llenen **APP**, **peso** (fila Clínico del Pase; la talla es opcional), las
     **horas de la uresis**, el **motivo del egreso** (🚪) y pasen las cirugías a la caja (🔎 ➕ Registrar).
 - **Pestañas nuevas del registro** (registro 2026.10.28-2):
   - **«Por completar»**: la lista de trabajo del equipo, **con nombres** (no se comparte). Trae a los hospitalizados y a
@@ -2205,3 +2205,36 @@ y cita a la consulta externa con el adscrito con el que está censado. Todo se p
   de Drive. Si una alta se queda con error definitivo, se vuelve a pedir así (SQL Editor):
   `update altas_docs set intentos = 0, ultimo_intento = null, error = null where id = '<id>';`
 - Pruebas: `app_alta` (63), `censo-sync.test.js` T31a–q.
+
+## 🔧 Revisión general de errores (22 de diciembre de 2026, 2026.12.22-1)
+
+Se revisó toda la app buscando datos que se perdieran o salieran mal. Lo que cambia para el equipo:
+
+- **Signos del pase:**
+  - Un iPad con datos viejos ya no regresa el pase a un día anterior ni borra los signos de hoy. La base también lo
+    impide (`pl_pase_monotono`, archivo `scripts/supabase_pase_monotono.sql`), incluso con equipos sin actualizar.
+  - **↩ Regresar** el cambio de día no borra lo que otro compañero ya capturó hoy; en ese caso el pase se queda en hoy.
+  - En la ventana 📝 de la nota, un aviso dice de qué día son los signos si no son de hoy. Al escribir los de hoy, los
+    anteriores pasan al historial.
+- **Sin internet:** lo que se escribió sin red (casillas, textos, labs) sube junto con el siguiente cambio de esa tarjeta.
+- **Laboratorios:**
+  - Si un reporte sale de la primera página de WinLab, sus valores se quedan en la tarjeta y en la base.
+  - Cada analito conserva la toma más reciente del día. Lo leído de una foto o PDF rellena lo que WinLab no trae, pero ya
+    no tapa un resultado posterior de WinLab.
+  - Un crítico de los últimos 3 días sigue avisando hasta que se reconozca o se repita ese estudio.
+  - **Al corregir un «Nombre en WinLab» ya fijado**, la app pregunta si los labs recientes eran de otra persona.
+    «Aceptar» los quita; «Cancelar» los deja. ↩ Regresar los devuelve.
+  - 🤖 «lista incompleta»: WinLab no terminó de mostrar la lista; el robot reintenta en la siguiente corrida.
+- **Ficha:**
+  - «Curación realizada» vale solo el día en que se marca. Las marcas anteriores a esta versión salen como pendientes.
+  - Ayuno, antibiótico o NPT encendidos otro día empiezan la cuenta en cero (↩ Regresar si fue sin querer).
+  - En la nota de alta por **DEFUNCIÓN** se vacían medicamentos, pendientes y recomendaciones que puso la app; lo escrito a
+    mano se queda. Si se corrige el motivo, regresan.
+- **Camas y Papelera:**
+  - No se puede mover ni agregar a alguien a una cama ocupada (tampoco UCI o UTI sin número).
+  - Restaurar de la Papelera no duplica a quien ya está en el censo. Si hay alguien con el mismo nombre y otro expediente,
+    pregunta si es otra persona.
+- **Pantalla:** en el teléfono, «⋯ Más» abre No olvidar, Tablero y Pase de visita. Si hay filtros puestos, un aviso lo dice y
+  trae «Quitar filtros».
+- **Hoja del censo:** el programa `apps-script/censo-sync.gs` (2026.12.22.1) ya no toma como sección un nombre o un
+  diagnóstico escrito en la hoja. Hay que pegarlo a mano (ver «Paso a paso: actualizar el programa de la hoja»).
