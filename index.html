@@ -10679,7 +10679,7 @@ function plExportBackup() {
           Object.keys(s.labs).forEach(function (c) { if ((mios.has(c) || !delRobot(c)) && toSafeString(s.labs[c]).trim()) quedan[c] = s.labs[c]; });
           const esEse = function (x) { return !!x && x.fecha === s.fecha && x.source === s.source; };   // por fecha: _undoPush rehace los objetos
           if (Object.keys(quedan).length || s.source_file || s.source_storage_path) {
-            nd.labHistory = nd.labHistory.map(function (x) { if (!esEse(x)) return x; const y = Object.assign({}, x, { labs: quedan, client_updated_at: Date.now() }); ["wl_reps", "wl_toma", "wl_ts", "wl_id", "wl_keys"].forEach(function (f) { delete y[f]; }); return y; });
+            nd.labHistory = nd.labHistory.map(function (x) { if (!esEse(x)) return x; const y = Object.assign({}, x, { labs: quedan, client_updated_at: Date.now() }); ["wl_reps", "wl_toma", "wl_ts", "wl_id", "wl_keys"].forEach(function (f) { delete y[f]; }); if (y.source === "winlab") y.wl_id = "x"; return y; });
           } else {   // igual que 🗑 Eliminar labs: el robot no repone los mismos valores, sí los del paciente
             nd.labHistory = nd.labHistory.filter(function (x) { return !esEse(x); });
             _labBorradoLocalTs[k + "|" + s.fecha] = Date.now();
@@ -11298,7 +11298,7 @@ function plExportBackup() {
                 // viejo. El reemplazo total resuelve esto).
                 // EXCEPTO los analitos capturados/corregidos a mano (manual_keys): un Lac de
                 // gasometría tecleado sobre el snapshot de WinLab desaparecía en el siguiente sync.
-                const manualKeys = Array.isArray(ex.manual_keys) ? ex.manual_keys : [];
+                const manualKeys = (Array.isArray(ex.manual_keys) ? ex.manual_keys : []).filter(function (c) { return toSafeString(exLabs[c]).trim() !== "" || (isPlainObject(ex.manual_by) && ex.manual_by[c]); });
                 // 21 dic 2026: …y salvo que WinLab ya no liste uno de los reportes con que se armó (solo se lee la página 1):
                 // lo que traía ese reporte se queda (ver _wlUnirControl).
                 const _uc = _wlUnirControl(ex, snap, _enLista);
@@ -17505,11 +17505,17 @@ function plExportBackup() {
       const de = function (n) { return (Array.isArray(n.labHistory) ? n.labHistory : []).filter(function (s) { return s && s.fecha; }); };
       const mios = de(mia), suyos = de(nube), mM = marcas(mia), mN = marcas(nube), out = [];
       const una = function (m, c) {   // lo que queda de una fecha; m o c faltan si no está aquí o en la nube
-        const w = m && c && B && B[m.fecha] && B[m.fecha].w; if (!w || B[m.fecha].s.indexOf(_firma(c, _LAB_OMITE)) > 0) return una1(m, c);
-        const sinRob = function (x) { return !x.wl_id && _firma(_labSinRobot(x).labs) === _firma(x.labs); };
-        // Sin wl_id también quedan los controles que guardó una versión anterior: solo cuenta si de verdad ya no trae valores del robot.
+        const w = m && c && B && B[m.fecha] && B[m.fecha].w; if (!w) return una1(m, c);
+        const mia1 = B[m.fecha].s.indexOf(_firma(c, _LAB_OMITE)) > 0;
+        // Sin wl_id también quedan los controles que guardó una versión anterior: solo cuenta si ya no trae valores del robot y le falta alguno que estaba.
+        const vb = B[m.fecha].v && B[m.fecha].v.labs, sinRob = function (x) { return x.wl_id === "x" || !x.wl_id && _firma(_labSinRobot(x).labs) === _firma(x.labs) && (!vb || Object.keys(vb).some(function (q) { return toSafeString(vb[q]).trim() && !toSafeString((x.labs || {})[q]).trim(); })); };
         // «Es de otra persona»: un lado ya quitó los labs de ese nombre (sin wl_id) y el otro todavía los trae: no regresan.
-        if (m.source === "winlab" && c.source === "winlab" && (m.wl_id === w && sinRob(c) || c.wl_id === w && sinRob(m))) return _labControlUnir(m.wl_id ? _labSinRobot(m) : m, B[m.fecha], c.wl_id ? _labSinRobot(c) : c);
+        if (!mia1 && m.source === "winlab" && c.source === "winlab" && (m.wl_id === w && sinRob(c) || c.wl_id === w && sinRob(m))) {
+          const vieja = m.wl_id === w ? m : c, otra = vieja === m ? c : m, z = _labSinRobot(vieja), ia = z.ia_keys || [];
+          Object.keys(otra.labs || {}).forEach(function (q) { if (z.labs[q] === undefined && toSafeString((vieja.labs || {})[q]).trim()) { z.labs[q] = otra.labs[q]; ["manual_keys", "ia_keys"].forEach(function (y) { if ((otra[y] || []).indexOf(q) >= 0) z[y] = (z[y] || []).concat(q); }); ["ia_ts", "manual_by"].forEach(function (y) { if (otra[y] && otra[y][q] !== undefined) z[y] = Object.assign({}, z[y], { [q]: otra[y][q] }); }); } });
+          const b = B[m.fecha].v ? B[m.fecha] : Object.assign({}, B[m.fecha], { v: _labValores([m])[m.fecha] });
+          return Object.assign(_labControlUnir(vieja === m ? z : m, b, vieja === c ? z : c), { wl_id: otra.wl_id || "x" });
+        }
         const r = una1(m, c), id = m.wl_id && m.wl_id !== w && c.wl_id === w ? m.wl_id : c.wl_id && c.wl_id !== w && m.wl_id === w ? c.wl_id : "";
         return r && id && r.wl_id !== id ? Object.assign({}, r, { wl_id: id }) : r;   // «es el mismo paciente»: queda a su nombre nuevo
       };
@@ -17522,7 +17528,7 @@ function plExportBackup() {
         if (i > 0) return m || null;                                        // la nube está como la dejó una subida de este equipo sin respuesta
         if (i === 0) return m || (mM.has(f) ? null : c);                    // en la nube nadie cambió nada
         if (!c) return mN.has(f) && (!mM.has(f) || fm === s[0]) ? null : m; // la borró otro
-        if (!m) return s[0] && mM.has(f) ? null : c;                        // borrada aquí; si no estaba en la base, la llenó otro
+        if (!m) return s[0] && mM.has(f) && !mN.has(f) ? null : c;                        // borrada aquí; si no estaba en la base, la llenó otro
         if (fm === s[0] && s.length === 1) return c;                        // aquí no cambió
         return _labControlUnir(m, B[f] || {}, c);
       };
@@ -17539,6 +17545,7 @@ function plExportBackup() {
         const q = Math.max(Math.min(n, m), n - Math.max(0, b - m));          // menos los que se quitaron aquí (mezclar dos veces da lo mismo)
         return m > b ? Math.max(q, m) : q;                                   // más los agregados aquí
       };
+      if (Array.isArray(mia) && Object.keys(Object.assign({}, cM, cN)).every(function (f) { return quedan(f) === (cM[f] || 0); }) && (Array.isArray(nube) ? nube : []).every(function (e) { return ((e && e.estudios) || []).length || mia.some(function (y) { return y.fecha === e.fecha; }); })) return mia;
       const toma = function (e) { return ((e && e.estudios) || []).filter(function (x) { const f = e.fecha + "|" + _firma(x); if ((van[f] || 0) >= quedan(f)) return false; van[f] = (van[f] || 0) + 1; return true; }); };
       (Array.isArray(nube) ? nube : []).forEach(function (e) { const q = toma(e); if (q.length || !((e && e.estudios) || []).length) out.push(Object.assign({}, e, { estudios: q })); });
       (Array.isArray(mia) ? mia : []).forEach(function (e) {
@@ -24113,6 +24120,11 @@ function plExportBackup() {
       if (el) el.outerHTML = renderImagenField(nd, k);
     }
 
+    function _refreshImgSecLuego(k) {
+      const el = document.getElementById("img-sec-" + k), a = document.activeElement;
+      if (el && a && el.contains(a) && a.matches(".estudio-desc")) { a.addEventListener("blur", function () { setTimeout(function () { _refreshImgSecLuego(k); }, 400); }, { once: true }); return; }
+      _refreshImgSec(k);
+    }
     function setActiveImagenDate(k, fecha) {
       activeImagenDate[k] = fecha;
       _refreshImgSec(k);
@@ -24151,16 +24163,17 @@ function plExportBackup() {
       if (f === undefined) return l[idx] ? idx : -1;
       let q = String(f).split("~"), v = +q[1] || 0; f = q[0];
       for (;;) {
-        const s = _estAhora[k + "|" + fecha + "|" + f], sig = s && s.n > v;
-        if (!(sig && s.i === idx) && l[idx] && _firma(l[idx]) === f) return idx;
-        if (!sig) break;
-        f = s.f; v = s.n;
+        const e = (_estAhora[k + "|" + fecha + "|" + f] || []).filter(function (x) { return x.n > v; }), mio = e.find(function (x) { return x.i === idx; }), o = e.filter(function (x) { return !x.q; });
+        if (!mio) {
+          if (l[idx] && _firma(l[idx]) === f) return idx;
+          const j = l.findIndex(function (x) { return _firma(x) === f; }); if (j !== -1 || o.length !== 1) return j;
+        }
+        const s = mio || o[0]; f = s.f; v = s.n;
       }
-      return l.findIndex(function (x) { return _firma(x) === f; });
     }
     function _estPon(k, fecha, est, cambios, i) {
       const a = _firma(est); Object.assign(est, cambios);
-      _estAhora[k + "|" + fecha + "|" + a] = { f: _firma(est), n: ++_estN, i: i };
+      (_estAhora[k + "|" + fecha + "|" + a] = _estAhora[k + "|" + fecha + "|" + a] || []).push({ f: _firma(est), n: ++_estN, i: i, q: !!cambios.quitado });
     }
     function _estYaNo(k) { _refreshImgSec(k); _plToast("Ese estudio cambió en otro equipo. Revisa la lista y vuelve a intentarlo.", "#b45309", 7000); }
 
@@ -24170,6 +24183,7 @@ function plExportBackup() {
       idx = _estIdx(k, fecha, entry, idx, f);
       if (idx < 0) return _estYaNo(k);
       _undoPush(k, "quitar estudio de imagen " + fmtDateChip(fecha));
+      _estPon(k, fecha, entry.estudios[idx], { quitado: 1 }, idx);
       entry.estudios.splice(idx, 1);
       if (entry.estudios.length === 0) {
         nd.imagenHistory = nd.imagenHistory.filter(e => e.fecha !== fecha);
@@ -24202,7 +24216,7 @@ function plExportBackup() {
         _plToast("Ese estudio cambió en otro equipo: lo que escribiste quedó como estudio aparte.", "#b45309", 7000);
       } else _estPon(k, fecha, entry.estudios[idx], { descripcion: val }, idx);
       noteData[k] = nd; saveNote(k, nd);
-      _refreshImgSec(k);
+      setTimeout(function () { _refreshImgSecLuego(k); }, 400);
     }
 
     function triggerEstudioFile(k, fecha, idx, eid) {
@@ -24231,7 +24245,7 @@ function plExportBackup() {
       if (idx < 0) return _estYaNo(k);
       _estPon(k, fecha, entry.estudios[idx], { file: base64, file_type: ftype, file_name: file.name }, idx);
       noteData[k] = nd; saveNote(k, nd);
-      _refreshImgSec(k);
+      _refreshImgSecLuego(k);
     }
 
     function promptEstudioLink(k, fecha, idx, f) {
@@ -32961,7 +32975,7 @@ Esquema exacto a devolver (deja "" si el campo no está en el documento, false p
         // Analitos subidos a mano sobre un snapshot de WinLab: protegerlos del reemplazo del siguiente sync
         if (snap.source === "winlab" && !isCultivo) {
           const mk = new Set(Array.isArray(snap.manual_keys) ? snap.manual_keys : []);
-          Object.keys(ex).forEach(function (ek) { if (!CULTIVO_ONLY_KEYS.has(ek) && ek !== "paciente" && ek !== "nombre" && ek !== "fecha_labs" && ek !== "fecha") mk.add(ek); });
+          Object.keys(ex).forEach(function (ek) { if (!CULTIVO_ONLY_KEYS.has(ek) && ek !== "paciente" && ek !== "nombre" && !LAB_META_KEYS.has(ek) && ek !== "fecha" && toSafeString(ex[ek]).trim()) mk.add(ek); });
           snap.manual_keys = Array.from(mk);
         }
         // Solo lab_history viaja (parcial): antes iba la nota COMPLETA desde la copia local y pisaba texto ajeno
