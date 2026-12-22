@@ -145,6 +145,32 @@ const PTS = [
   const print = await page.evaluate(() => { const s = Array.from(document.styleSheets).flatMap(ss => { try { return Array.from(ss.cssRules); } catch (_) { return []; } }); return s.some(x => x.media && /print/.test(x.media.mediaText) && /cx-det-box/.test(x.cssText)); });
   check('X10 cuatro cirugías marcadas en otras cajas: se muestran 3 como máximo; en papel no salen', r.n === 3 && print, JSON.stringify({ n: r.n, print }));
 
+  // 🧱 Quitar una cirugía a propósito lleva su marca (la base no deja que una copia vieja la quite sin ella; ver
+  // scripts/supabase_copia_vieja.sql). Regresar la cambia a «hora|R», Rehacer la pone otra vez.
+  await pon({ cx: [[5, 'APENDICECTOMIA'], [2, 'LAPE']] });
+  const marca = () => page.evaluate(() => { const c = noteData[pid(patients[0])].checklist; return { ids: c.cirugias.map(x => x.id).sort().join(), m: Object.assign({}, c.__cx_borradas), by: (((c.__pl_note_meta || {}).by || {}).cirugias || {}).t || '' }; });
+  const mandado = async () => { await page.waitForTimeout(3500); for (let i = posts.length - 1; i >= 0; i--) { try { let b = JSON.parse(posts[i]); b = Array.isArray(b) ? b[0] : b; if (b.checklist) return b.checklist; } catch (_) {} } return {}; };
+  posts.length = 0;
+  await page.evaluate(() => removeCirugia(pid(patients[0]), 'cx1'));
+  let mk = await marca(), env = await mandado();
+  check('CB1 quitar deja la marca con hora y sello', mk.ids === 'cx0' && /^\d{4}-.*Z$/.test(mk.m.cx1) && mk.by, JSON.stringify(mk));
+  check('CB2 la marca viaja a la base', env.__cx_borradas && env.__cx_borradas.cx1 === mk.m.cx1 && env.cirugias.length === 1, JSON.stringify(env.__cx_borradas));
+  posts.length = 0; await page.evaluate(() => undoLast(pid(patients[0])));
+  mk = await marca(); env = await mandado();
+  check('CB3 ↩ Regresar: vuelve y la marca dice «regresada»', mk.ids === 'cx0,cx1' && /Z\|R$/.test(mk.m.cx1), JSON.stringify(mk));
+  check('CB4 la marca de regresada viaja a la base', env.__cx_borradas && /\|R$/.test(env.__cx_borradas.cx1) && env.cirugias.length === 2, JSON.stringify(env.__cx_borradas));
+  await page.evaluate(() => redoLast(pid(patients[0]))); mk = await marca();
+  check('CB5 ↪ Rehacer: se quita y vuelve la marca', mk.ids === 'cx0' && /Z$/.test(mk.m.cx1), JSON.stringify(mk));
+  let u = await page.evaluate(() => { const k = pid(patients[0]), nd = noteData[k]; _undoPush(k, 'x'); nd.checklist.cirugias.push({ id: 'cNueva', fecha: '2026-12-20', procedimiento: 'LAPE' }); _saveCirugias(k, nd); undoLast(k);
+    return Object.assign({}, noteData[k].checklist.__cx_borradas); });
+  check('CB6 ↩ Regresar una recién registrada la marca como quitada; las demás marcas siguen', /Z$/.test(u.cNueva) && /Z$/.test(u.cx1), JSON.stringify(u));
+  u = await page.evaluate(() => ({ a: _cxMarcasUnir({ x: '2026-12-22T10:00:00.000Z' }, { x: '2026-12-22T10:05:00.000Z|R', y: '1' }), b: _cxMarcasUnir(null, 5),
+    c: _ckAplicar({ __cx_borradas: { q: '2' } }, { __cx_borradas: { z: '1' } }, {}).__cx_borradas }));
+  check('CB7 las marcas de dos equipos se unen y gana la más nueva', /R$/.test(u.a.x) && u.a.y === '1' && !Object.keys(u.b).length && u.c.q === '2' && u.c.z === '1', JSON.stringify(u));
+  u = await page.evaluate(() => { const k = pid(patients[0]); const v = JSON.parse(JSON.stringify(noteData[k])); v.checklist.cirugias.push({ id: 'cx1', fecha: '2026-12-20', procedimiento: 'LAPE' }); delete v.checklist.__cx_borradas;
+    localStorage.setItem('pl_snap_' + k, JSON.stringify([{ ts: 1, data: v }])); restoreNoteSnapshot(k, 0); return { m: noteData[k].checklist.__cx_borradas, n: noteData[k].checklist.cirugias.length }; });
+  check('CB8 «Restaurar esta versión» regresa la cirugía con su marca', u.n === 2 && /R$/.test(u.m.cx1), JSON.stringify(u));
+
   check('X11 sin errores de página', errors.length === 0, errors.join(' | '));
   console.log('RESULT CXDET: ' + pass + ' passed, ' + fail + ' failed');
   await browser.close();
