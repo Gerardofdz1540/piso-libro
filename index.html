@@ -10497,6 +10497,8 @@ function plExportBackup() {
       const hCaidos = new Set((caidos || []).map(function (x) { const t = extractReportTomaTs({ __cells: ["", "", "", String(x).split("|")[1] || ""] }); return isFinite(t) ? t : 0; }));
       // Reporte caído sin hora de toma (0): se queda lo que no sea de la hora de un reporte que sigue listado.
       const hSiguen = new Set((viejos || []).filter(function (x) { return caidos.indexOf(x) < 0; }).map(function (x) { const t = extractReportTomaTs({ __cells: ["", "", "", String(x).split("|")[1] || ""] }); return isFinite(t) ? t : 0; }));
+      // Las horas de lo que sigue listado también vienen en el control nuevo (sin hora de toma, la del resultado).
+      Object.keys(snap.labs || {}).forEach(function (c) { if (txt(snap.labs[c]) !== "") hSiguen.add(_wlTomaDe(snap, c)); });
       Object.keys(ex.labs || {}).forEach(function (c) {
         if (txt(ex.labs[c]) === "") return;
         const h = _wlTomaDe(ex, c);
@@ -13028,6 +13030,8 @@ function plExportBackup() {
         const v = toSafeString(cur[f]);
         out[f] = v.trim() ? v : bm[f];
       });
+      if (dirty.indexOf("labHistory") !== -1) out.labHistory = _labsDeCola(item.data, cur);
+      if (dirty.indexOf("imagenHistory") !== -1) out.imagenHistory = _imgDeCola(item, cur.imagenHistory) || out.imagenHistory;
       // 21 oct 2026: un ítem sin 'checklist' ni ck_* en su lista (solo Guardia o diagramas) sube el checklist VIGENTE,
       // no su foto: _checklistMergeRemote tomaba como «cambiadas aquí» las casillas, signos, Cultivos o R1 que un colega
       // cambió después de encolar, y el reintento las regresaba en la base. buildChecklistForSync sigue armando el meta
@@ -13177,6 +13181,10 @@ function plExportBackup() {
         newItem.ckB = _ckUnion(newItem.key);
         Object.keys(newItem.ckB).forEach(function (c) { if (c === "pm_fecha" || PM_DIA.indexOf(c) !== -1) return; if (c !== "dispositivos" && c !== "cirugias") newItem.ckB[c] = ""; else if (newItem.ckB[c].length > 40000) newItem.ckB[c] = "x"; });
       }
+      if (newItem.type === "note" && Array.isArray(newItem.dirty) && newItem.dirty.indexOf("imagenHistory") !== -1) {
+        const _pi = _findPatientByKey(newItem.key), _bi = _pi && _pi._supa_id ? _noteBaseline[_pi._supa_id] : null;
+        if (_bi) newItem.imgB = _imgFirmas(_bi.imagen_history);   // ver _imgDeCola
+      }
       // Deduplicar: reemplazar entrada existente del mismo tipo/clave
       const idx = q.findIndex(x => {
         if (x.type !== newItem.type) return false;
@@ -13198,6 +13206,7 @@ function plExportBackup() {
         if (newItem.type === "note" || newItem.type === "patient") {
           const a = q[idx].dirty, b = newItem.dirty;
           newItem.dirty = (Array.isArray(a) && Array.isArray(b)) ? Array.from(new Set(a.concat(b))) : null;
+          if (newItem.type === "note" && Array.isArray(a) && a.indexOf("imagenHistory") !== -1) newItem.imgB = q[idx].imgB;
           if (newItem.type === "note") newItem.ckB = q[idx].ckB ? Object.assign({}, newItem.ckB, q[idx].ckB) : null;
         }
         q[idx] = newItem;
@@ -14932,15 +14941,26 @@ function plExportBackup() {
     // Signos del pase: van con su día. Los de un día más viejo nunca tapan los de uno más nuevo (pasan al historial de SU
     // día) y el historial se une por fecha. Excepción: ↩ Regresar el cambio de día (marca __pm_regreso, a propósito).
     // ¿La nube trae, del día que aquí se deshizo, signos que este equipo no había visto (los capturó un compañero)?
-    const _pmMios = {};   // id de la nube → "casilla|día|valor" que ESTE equipo mandó (llegó, viaja, o se perdió la respuesta)
-    function _pmHayMas(remota, local, mios) {
+    // Último valor de cada signo que mandó ESTE equipo (llegó, viaja, o se perdió la respuesta): id → casilla → {d, v, ya}.
+    // `ya` = lo que había antes. Si la nube trae otro valor, es de un compañero: deja de contar como nuestro.
+    const _pmMios = {};
+    function _pmEsMio(id, c, d, v) { const x = (_pmMios[id] || {})[c]; return !!x && !!v && x.d === d && x.v === v; }
+    function _pmMande(id, c, d, v, antes) {
+      const m = _pmMios[id] || (_pmMios[id] = {}), x = m[c], ya = x && x.d === d ? x.ya : new Set();
+      if (x && x.d === d) ya.add(x.v); ya.add(antes); m[c] = { d: d, v: v, ya: ya };
+    }
+    function _pmVisto(id, ck) {
+      const m = _pmMios[id]; if (!m || !isPlainObject(ck)) return;
+      Object.keys(m).forEach(function (c) { const v = toSafeString(ck[c]).trim(); if (v && m[c].d === toSafeString(ck.pm_fecha) && v !== m[c].v && !m[c].ya.has(v)) delete m[c]; });
+    }
+    function _pmHayMas(remota, local, id) {
       const fr = _pmDiaOk(remota.pm_fecha); if (!fr) return false;
       let u = null; try { u = JSON.parse(toSafeString(local.__pm_regreso).split("|").slice(1).join("|")); } catch (_) {}
       if (!isPlainObject(u)) return false;
-      return PM_DIA.some(function (c) { const v = toSafeString(remota[c]).trim(); return !!v && !(mios && mios.has(c + "|" + fr + "|" + v)) && ![u, u.nube || {}, local].some(function (o) { return fr === o.pm_fecha && v === toSafeString(o[c]).trim(); }); });
+      return PM_DIA.some(function (c) { const v = toSafeString(remota[c]).trim(); return !!v && !_pmEsMio(id, c, fr, v) && ![u, u.nube || {}, local].some(function (o) { return fr === o.pm_fecha && v === toSafeString(o[c]).trim(); }); });
     }
-    function _pmUnir(out, remota, local, toca, aCiegas, mios) {
-      if (toca.__pm_regreso !== undefined && toSafeString(local.__pm_regreso) > toSafeString(remota.__pm_regreso) && !_pmHayMas(remota, local, mios)) {
+    function _pmUnir(out, remota, local, toca, aCiegas, id) {
+      if (toca.__pm_regreso !== undefined && toSafeString(local.__pm_regreso) > toSafeString(remota.__pm_regreso) && !_pmHayMas(remota, local, id)) {
         PM_GRUPO.forEach(function (c) { if (local[c] !== undefined) out[c] = local[c]; else if (out[c] !== undefined) out[c] = _ckVacio(out[c]); });
         return;
       }
@@ -14972,7 +14992,7 @@ function plExportBackup() {
         // Mismo día. Si aquí hubo cambio de día sin subir, un vacío es de la limpieza del cambio, no de la persona.
         const dBase = toca.pm_fecha === undefined ? fl : toSafeString(toca.pm_fecha).replace(/"/g, "");
         const limpio = aCiegas || toca.pm_fecha !== undefined || !fl;
-        PM_DIA.forEach(function (c) { if (!aCiegas && toca[c] && dBase === fl && JSON.stringify(local[c]) === toca[c] && !(mios && mios.has(c + "|" + fr + "|" + val(remota, c)))) return; if (toca[c] !== undefined && (val(local, c) || !limpio) && !((aCiegas || (!fl && fr)) && val(remota, c))) out[c] = local[c] === undefined ? "" : local[c]; });
+        PM_DIA.forEach(function (c) { if (!aCiegas && toca[c] && dBase === fl && JSON.stringify(local[c]) === toca[c] && !_pmEsMio(id, c, fr, val(remota, c))) return; if (toca[c] !== undefined && (val(local, c) || !limpio) && !((aCiegas || (!fl && fr)) && val(remota, c))) out[c] = local[c] === undefined ? "" : local[c]; });
       }
       if (!aCiegas && fl === fr && toca.pm_fecha) {
         const db = toSafeString(toca.pm_fecha).replace(/"/g, ""), lh = (Array.isArray(local.pm_hist) ? local.pm_hist : []).find(function (h) { return h && h.fecha === db; }), o = {};
@@ -14984,7 +15004,7 @@ function plExportBackup() {
     }
     // Pone sobre el checklist de la nube solo las llaves de `toca`. toca = null: ítem de la cola de una versión anterior, sin
     // la lista; se usa lo que difiere, sin vaciar nada de la nube y sin regresar el pase.
-    function _ckAplicar(remota, local, toca, mios) {
+    function _ckAplicar(remota, local, toca, id) {
       const R = isPlainObject(remota) ? remota : {}, L = isPlainObject(local) ? local : {}, M = NOTE_SYNC_META_KEY, out = Object.assign({}, R);
       const aCiegas = !toca;
       if (aCiegas) { toca = {}; Object.keys(L).forEach(function (c) { if (c !== M && !_ckEmpty(L[c]) && !_sameJson(L[c], R[c])) toca[c] = ""; }); }
@@ -14997,7 +15017,7 @@ function plExportBackup() {
         if (c === "dispositivos" || c === "cirugias") { const u = aCiegas ? null : _ckListaUnir(R[c], L[c], toca[c]); if (u) { out[c] = u; return; } }
         if (L[c] !== undefined) out[c] = L[c]; else if (R[c] !== undefined) out[c] = _ckVacio(R[c]);
       });
-      if (pm) _pmUnir(out, R, L, toca, aCiegas, mios);
+      if (pm) _pmUnir(out, R, L, toca, aCiegas, id);
       if (Array.isArray(L._ptReminders) || Array.isArray(R._ptReminders)) out._ptReminders = _ptrMerge(L._ptReminders, R._ptReminders);
       const lb = isPlainObject(L[M]) ? L[M].by : null;
       if (isPlainObject(lb)) {   // autor por caja: el sello más reciente
@@ -15021,9 +15041,9 @@ function plExportBackup() {
         toca = {};
         Object.keys(Object.assign({}, base, local)).forEach(function (c) { if (c !== M && !_sameJson(local[c], base[c]) && !(_ckEmpty(local[c]) && _ckEmpty(base[c]))) toca[c] = JSON.stringify(base[c] === undefined ? "" : base[c]); });
       }
-      const mios = _pmMios[patientId] || (_pmMios[patientId] = new Set());
-      const out = _ckAplicar(remote, local, toca || null, mios);
-      if (toca) PM_DIA.forEach(function (c) { const v = toSafeString(out[c]).trim(); if (toca[c] !== undefined && v && v === toSafeString(local[c]).trim()) mios.add(c + "|" + toSafeString(out.pm_fecha) + "|" + v); });
+      _pmVisto(patientId, remote);
+      const out = _ckAplicar(remote, local, toca || null, patientId);
+      if (toca) PM_DIA.forEach(function (c) { const v = toSafeString(out[c]).trim(); if (toca[c] !== undefined && v && v === toSafeString(local[c]).trim()) _pmMande(patientId, c, toSafeString(out.pm_fecha), v, toSafeString(remote[c]).trim()); });
       const lm = isPlainObject(local[M]) ? local[M] : {}, bm = isPlainObject(base[M]) ? base[M] : {}, rm = isPlainObject(remote[M]) ? remote[M] : {};
       const om = _mergeChangedKeys(rm, lm, bm, "by");
       const ob = Object.assign({}, isPlainObject(out[M]) && isPlainObject(out[M].by) ? out[M].by : {});
@@ -15993,12 +16013,14 @@ function plExportBackup() {
     function _baselineClone(v) { if (v === null || typeof v !== "object") return v; try { return JSON.parse(JSON.stringify(v)); } catch (_) { return v; } }
     function _noteBaselineSet(patientId, row) {
       if (!patientId || !row) return;
+      _pmVisto(patientId, row.checklist);
       const b = {};
       NOTE_ROW_COLS.forEach(function (c) { if (row[c] !== undefined) b[c] = _baselineClone(row[c]); });
       _noteBaseline[patientId] = b;
     }
     function _noteBaselineMerge(patientId, row) {
       if (!patientId || !row) return;
+      _pmVisto(patientId, row.checklist);
       const b = _noteBaseline[patientId] || {};
       NOTE_ROW_COLS.forEach(function (c) { if (row[c] !== undefined) b[c] = _baselineClone(row[c]); });
       _noteBaseline[patientId] = b;
@@ -16115,6 +16137,7 @@ function plExportBackup() {
             // viaja con el ítem del outbox.
             const dirtySnapshot = _takePendingDirty(k);
             const pushStart = Date.now();
+            const _enVuelo = _inflightDirty[k], _toque = _localFieldTouch[k] || {};
             _inflightDirty[k] = dirtySnapshot || new Set();
             // Casillas de este paciente que esperan en la cola: van en esta misma subida (sus valores ya están en `d`), porque al
             // terminar se quita ese ítem (outboxDropNoteItemsBefore) y se perdían.
@@ -16126,9 +16149,10 @@ function plExportBackup() {
             }
             if (dirtySnapshot) outboxLoad().forEach(function (x) { if (x && x.type === "note" && x.key === k && Array.isArray(x.dirty)) x.dirty.forEach(function (f) {
               // Un evento de un colega pudo quitar de la memoria el lab o la imagen que aún espera en la cola: se vuelve a poner.
-              if (!dirtySnapshot.has(f) && x.data) {
-                if (f === "labHistory") d.labHistory = _mergeLabHistory(x.data.labHistory, d.labHistory, true);
-                if (f === "imagenHistory" && Array.isArray(x.data.imagenHistory)) d.imagenHistory = _unirImagen(x.data.imagenHistory, d.imagenHistory);
+              // No si ese campo ya va en otra subida de aquí (la cola tiene una versión anterior).
+              if (!dirtySnapshot.has(f) && x.data && !(_enVuelo && _enVuelo.has(f)) && !(_toque[f] > x.ts)) {
+                if (f === "labHistory") d.labHistory = _labsDeCola(x.data, d);
+                if (f === "imagenHistory") d.imagenHistory = _imgDeCola(x, d.imagenHistory) || d.imagenHistory;
                 if (noteData[k] && noteData[k] !== d && (f === "labHistory" || f === "imagenHistory")) noteData[k][f] = d[f];
               }
               if (NOTE_META_FIELDS.indexOf(f) === -1) dirtySnapshot.add(f); }); });   // textos y labs que esperan en la cola: van juntos
@@ -16199,7 +16223,7 @@ function plExportBackup() {
       let q = [];
       try { q = outboxLoad(); } catch (_) { return; }
       const enRT = !!soloClave, sucios = enRT ? _dirtyUnion(soloClave) : null;
-      const RT_CAMPOS = ["app", "pa", "drenajes", "qx", "manejo", "sangrado", "sv", "balance", "pendientes", "entrega", "body_diagram_ant", "body_diagram_post"];
+      const RT_CAMPOS = ["app", "pa", "drenajes", "qx", "manejo", "sangrado", "sv", "balance", "pendientes", "entrega", "body_diagram_ant", "body_diagram_post", "labHistory", "imagenHistory"];
       q.forEach(function (it) {
         if (!it || it.type !== "note" || !it.key || !it.data) return;
         if (enRT && it.key !== soloClave) return;
@@ -16221,13 +16245,13 @@ function plExportBackup() {
           target[it.key] = ndc;
           return;
         }
-        const nd = migrateNote(base);
+        const nd = migrateNote(base), _ckNube = Object.assign({}, nd.checklist);
         let aplicado = false;
         dirty.forEach(function (f) {
           if (enRT && (sucios.has(f) || (RT_CAMPOS.indexOf(f) === -1 && f.indexOf("ck_") !== 0 && !(f === "checklist" && it.ckB)))) return;
           aplicado = true;
-          if (f === "labHistory") nd.labHistory = _mergeLabHistory(src.labHistory, nd.labHistory, true);
-          else if (f === "imagenHistory") { if (Array.isArray(src.imagenHistory)) nd.imagenHistory = src.imagenHistory; }
+          if (f === "labHistory") nd.labHistory = _labsDeCola(src, { labHistory: nd.labHistory, checklist: _ckNube });
+          else if (f === "imagenHistory") { if (Array.isArray(src.imagenHistory)) nd.imagenHistory = _imgDeCola(it, nd.imagenHistory) || (enRT ? nd.imagenHistory : src.imagenHistory); }
           else if (f === "checklist") { nd.checklist = _ckAplicar(nd.checklist, src.checklist, _outboxCkToca(it)); }
           else if (f.indexOf("ck_") === 0) { const ck = f.slice(3); if (!nd.checklist) nd.checklist = {}; if (src.checklist && src.checklist[ck] !== undefined && dirty.indexOf("checklist") === -1) nd.checklist = _ckAplicar(nd.checklist, src.checklist, Object.assign({}, { [ck]: (it.ckB && it.ckB[ck]) || "" })); }
           else if (enRT && f === "entrega" && src.entrega !== undefined) nd.entrega = _guardiaConNuevos(src.entrega, nd.entrega, baseAntes);
@@ -17084,7 +17108,7 @@ function plExportBackup() {
       if (Date.now() - n.ts > 24 * 3600e3) return null;
       // Un control que se quitó (🗑, o era de otra persona) deja de anunciarse.
       const nd = noteData[k]; if (!nd || !Array.isArray(nd.labHistory)) return n;
-      const sigue = (n.items || []).filter(function (it) { const s = nd.labHistory.find(function (x) { return x && x.fecha === it.fecha; }); return !!s && toSafeString((s.labs || {})[it.key]).trim() !== ""; });
+      const sigue = (n.items || []).filter(function (it) { const s = nd.labHistory.find(function (x) { return x && x.fecha === it.fecha; }); return !!s && toSafeString((s.labs || {})[it.key]).trim() === toSafeString(it.valor).trim(); });
       return sigue.length === (n.items || []).length ? n : (sigue.length ? { ts: n.ts, items: sigue } : null);
     }
     function _labNewsAgo(ts) {
@@ -17241,14 +17265,38 @@ function plExportBackup() {
     // Merge de labHistory por fecha con resolución LWW (last-write-wins por client_updated_at).
     // Si hasLocalDirty=false el usuario no tiene ediciones pendientes → usar remote directamente.
     // Si hasLocalDirty=true: unión de fechas; para la misma fecha gana el timestamp más reciente.
-    // Estudios de imagen de dos copias: por fecha, se agregan los que falten; ninguno se quita.
-    function _unirImagen(cola, actual) {
-      const out = (Array.isArray(actual) ? actual : []).map(function (e) { return Object.assign({}, e, { estudios: ((e && e.estudios) || []).slice() }); });
-      (cola || []).forEach(function (e) {
-        if (!e || !e.fecha) return;
+    // Lo que espera en la cola se pone sobre la nota `d` por diferencias, nunca la copia entera: así no regresa lo que un
+    // compañero borró o corrigió mientras tanto. Labs: una fecha borrada (__lab_deleted) no vuelve, y en la misma fecha solo
+    // gana la de la cola si es más nueva. Imagen: contra los estudios que había al encolar (it.imgB); sin ellos, null.
+    function _labsDeCola(src, d) {
+      const marcas = function (n) { const x = n && n.checklist && n.checklist.__lab_deleted; return new Set(Array.isArray(x) ? x : []); };
+      const cola = (Array.isArray(src.labHistory) ? src.labHistory : []).filter(function (s) { return s && s.fecha; }), aqui = marcas(src), alla = marcas(d);
+      const out = (Array.isArray(d.labHistory) ? d.labHistory : []).filter(function (s) { return s && !(aqui.has(s.fecha) && !cola.some(function (x) { return x.fecha === s.fecha; })); });
+      cola.forEach(function (s) {
+        const i = out.findIndex(function (x) { return x.fecha === s.fecha; });
+        if (i < 0) { if (!alla.has(s.fecha) || aqui.has(s.fecha)) out.push(s); }
+        else if ((s.client_updated_at || 0) > (out[i].client_updated_at || 0)) out[i] = s;
+      });
+      return out.sort(function (a, b) { return toSafeString(b.fecha).localeCompare(toSafeString(a.fecha)); });
+    }
+    function _imgFirma(fecha, s) {   // corta y sin depender del orden de las llaves (la base las reordena)
+      const t = Object.keys(s || {}).sort().filter(function (c) { return s[c] !== "" && s[c] !== null && s[c] !== undefined; }).map(function (c) { return c + "=" + JSON.stringify(s[c]); }).join("&");
+      let h = 0; for (let i = 0; i < t.length; i++) h = (h * 31 + t.charCodeAt(i)) | 0;
+      return fecha + "|" + t.length + "|" + h;
+    }
+    function _imgFirmas(hist) { const o = []; (Array.isArray(hist) ? hist : []).forEach(function (e) { ((e && e.estudios) || []).forEach(function (s) { o.push(_imgFirma(e.fecha, s)); }); }); return o; }
+    function _imgDeCola(it, actual) {
+      const cola = it.data && it.data.imagenHistory; if (!Array.isArray(cola) || !Array.isArray(it.imgB)) return null;
+      const base = new Set(it.imgB), mia = new Set(_imgFirmas(cola)), out = [];
+      (Array.isArray(actual) ? actual : []).forEach(function (e) {
+        const l = (e && e.estudios) || [], q = l.filter(function (s) { const f = _imgFirma(e.fecha, s); return !base.has(f) || mia.has(f); });
+        if (q.length || !l.length) out.push(Object.assign({}, e, { estudios: q }));
+      });
+      const ya = new Set(_imgFirmas(out));
+      cola.forEach(function (e) {
+        const n = ((e && e.estudios) || []).filter(function (s) { const f = _imgFirma(e.fecha, s); return !base.has(f) && !ya.has(f); }); if (!n.length) return;
         const y = out.find(function (x) { return x.fecha === e.fecha; });
-        if (!y) { out.push(e); return; }
-        (e.estudios || []).forEach(function (s) { if (!y.estudios.some(function (t) { return _sameJson(t, s); })) y.estudios.push(s); });
+        if (y) y.estudios = y.estudios.concat(n); else out.push(Object.assign({}, e, { estudios: n }));
       });
       return out;
     }
@@ -18143,6 +18191,7 @@ function plExportBackup() {
       const q = outboxLoad(); if (!q.length) return;
       const BATCH = 10; // peticiones simultáneas
       const results = new Array(q.length).fill(null);
+      const _itSig = function (it) { return (it.type || "") + "|" + (it.key || (it.patient && it.type === "patient" ? pid(it.patient) : "")) + "|" + (it.ts || ""); };
       const releer = new Map();   // notas a releer de la base al terminar (_releerNota) → campos que se conservan
       async function withOutboxRetry(taskFn) {
         let last = null;
@@ -18285,10 +18334,13 @@ function plExportBackup() {
           }
         }));
       }
-      await Promise.all(bajas);
+      if (bajas.some(Boolean)) {   // lo ya aplicado sale de la cola sin esperar a las bajas: si se cierra la app, no se repite
+        const ya = new Set(q.filter(function (_, i) { return results[i]; }).map(_itSig)); if (ya.size) { outboxSave(outboxLoad().filter(function (it) { return !ya.has(_itSig(it)); })); updateOutboxBadge(); }
+        await Promise.all(bajas);
+      }
       // Releer la cola y quitar SOLO lo que se aplicó: lo encolado DURANTE el flush sobrevive
       // (antes se guardaba el snapshot inicial menos fallidos → se perdían esas operaciones).
-      const sig = function (it) { return (it.type || "") + "|" + (it.key || (it.patient && it.type === "patient" ? pid(it.patient) : "")) + "|" + (it.ts || ""); };
+      const sig = _itSig;
       const done = new Set(q.filter((_, i) => results[i]).map(sig));
       const failed = outboxLoad().filter(function (it) { return !done.has(sig(it)); });
       outboxSave(failed);

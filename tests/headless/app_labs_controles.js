@@ -37,7 +37,8 @@ const NOM = { 1: ['FICTICIO ALFARO', 'UNO PRUEBA'], 2: ['FICTICIO BRAVO', 'DOS P
   13: ['FICTICIO MURO', 'TRECE PRUEBA'], 14: ['FICTICIO NAVA', 'CATORCE PRUEBA'], 15: ['FICTICIO OCAMPO', 'QUINCE PRUEBA'], 16: ['FICTICIO PARDO', 'DIECISEIS PRUEBA'],
   17: ['FICTICIO QUIROGA', 'DIECISIETE PRUEBA'], 18: ['FICTICIO RIVAS', 'DIECIOCHO PRUEBA'],
   19: ['FICTICIO SALAS', 'DIECINUEVE PRUEBA'], 20: ['FICTICIO TOVAR', 'VEINTE PRUEBA'], 21: ['FICTICIO URIBE', 'VEINTIUNO PRUEBA'], 22: ['FICTICIO VERA', 'VEINTIDOS PRUEBA'],
-  23: ['FICTICIO WONG', 'VEINTITRES PRUEBA'], 24: ['FICTICIO XOLO', 'VEINTICUATRO PRUEBA'], 25: ['FICTICIO YUNES', 'VEINTICINCO PRUEBA'], 26: ['FICTICIO ZAVALA', 'VEINTISEIS PRUEBA'] };
+  23: ['FICTICIO WONG', 'VEINTITRES PRUEBA'], 24: ['FICTICIO XOLO', 'VEINTICUATRO PRUEBA'], 25: ['FICTICIO YUNES', 'VEINTICINCO PRUEBA'], 26: ['FICTICIO ZAVALA', 'VEINTISEIS PRUEBA'],
+  27: ['FICTICIO ACUNA', 'VEINTISIETE PRUEBA'], 28: ['FICTICIO BELTRAN', 'VEINTIOCHO PRUEBA'] };
 const N = Object.keys(NOM).length;
 const OTRA = ['SIMULADA ZERTUCHE', 'BETINA EJEMPLO'], OTRO = ['SIMULADO YEPEZ', 'DARIO EJEMPLO'];
 const exp = (n) => '26-9600' + String(n).padStart(2, '0');
@@ -56,10 +57,11 @@ cloud.notes[id(1)].checklist.winlab_alias = OTRA[0] + ', ' + OTRA[1];   // 1: «
 // 17: igual, y el control lo guardó una versión anterior de la app (sin wl_reps, wl_toma, wl_ts ni wl_id)
 cloud.notes[id(17)].checklist.winlab_alias = OTRA[0] + ', ' + OTRA[1];
 cloud.notes[id(17)].lab_history = [{ fecha: HOY, labs: { hb: '6.00', k: '6.90' }, extra: [], source: 'winlab', winlab_paciente: PTS[16].nombre }];
-for (const n of [19, 20, 21, 22, 26]) cloud.notes[id(n)].checklist.winlab_alias = OTRA[0] + ', ' + OTRA[1];
+for (const n of [19, 20, 21, 22, 26, 28]) cloud.notes[id(n)].checklist.winlab_alias = OTRA[0] + ', ' + OTRA[1];
 // 25: control propio guardado por la versión anterior (sin marcas wl_*)
 cloud.notes[id(25)].lab_history = [{ fecha: HOY, labs: { hb: '10.00', na: '139' }, extra: [], source: 'winlab', winlab_paciente: PTS[24].nombre }];
 // 26: el control de hoy empezó a mano (lactato) y el robot llenó lo demás
+cloud.notes[id(28)].lab_history = [{ fecha: HOY, labs: { lac: '2.2' }, extra: [], source: 'manual' }];
 cloud.notes[id(26)].lab_history = [{ fecha: HOY, labs: { lac: '2.2' }, extra: [], source: 'manual' }];
 // Renglón sin hora de toma: solo trae la de resultado
 const sinToma = (orden, hora, vals) => { const r = rep(orden, hora, vals); r.__cells[3] = r['APELLIDOS COMPLETOS'] = ''; r.__cells[4] = r.NOMBRE = dmy(HOY) + ' ' + hora; return r; };
@@ -137,9 +139,10 @@ const rutas = async (ctx) => {
     fila(16, [rep('91601', '06:00', { HEMOGLOBINA: '10.00', SODIO: '139' })]),
     fila(17, [rep('91701', '10:00', { HEMOGLOBINA: '6.00', POTASIO: '6.90' })], { enc: OTRA }),
     fila(18, [rep('91801', '06:00', { HEMOGLOBINA: '10.00', SODIO: '139' }), rep('91899', '10:00', { POTASIO: '6.90' })]),
-    ...[19, 20, 21, 22, 26].map(ajena),
+    ...[19, 20, 21, 22, 26, 28].map(ajena),
     fila(23, [rep('92301', '06:00', { HEMOGLOBINA: '9.10', SODIO: '131' })]),
     fila(24, [sinToma('92401', '08:00', { HEMOGLOBINA: '9.10', SODIO: '131' })]),
+    fila(27, [sinToma('92701', '08:00', { HEMOGLOBINA: '9.10', SODIO: '131' }), sinToma('92702', '18:00', { POTASIO: '6.90', LEUCOCITOS: '9.00' })]),
     fila(25, [rep('92501', '06:00', { HEMOGLOBINA: '10.00', SODIO: '139' })]),
   ]);
   const p1 = {}; for (const n of [1, 4, 6, 8, 14]) p1[n] = await ver(A, n, n === 6 || n === 14 ? AYER : HOY);
@@ -172,6 +175,10 @@ const rutas = async (ctx) => {
   const q19 = await enTarjeta(A, 19), q20 = await ver(A, 20), q21 = await ver(A, 21), q22 = await ver(A, 22);
   check('C23 al corregir el nombre pregunta; Aceptar quita los labs ajenos aunque el paciente no tenga labs de hoy: sin críticos ni aviso, y en la nube', preg.every(p => /OTRA persona/.test(p)) && sinLabs(q19) && !q19.crit.length && !q19.banner && sinLabs(nube(19)) && sinLabs(q21), { preg, q19, n: nube(19).labs, q21 });
   check('C24 Aceptar conserva lo escrito a mano y lo leído de una foto', JSON.stringify(Object.entries(q20.labs).sort()) === JSON.stringify([['k', '4.4'], ['lac', '3.4'], ['ph', '7.31']]) && !q20.crit.length && !nube(20).labs.hb, { q20, n: nube(20).labs });
+  // 28: el K ajeno se corrige a mano ANTES de quitar los labs de la otra persona: su K 6.90 deja de anunciarse.
+  await editar(A, 28, 'k', '4.1'); await quieto(A); await alias(28, '', true);
+  const q28 = await A.evaluate((s) => { const k = pid(patients.find(p => p._supa_id === s)); return { labs: noteData[k].labHistory[0].labs, nuevos: ((_labNewsFor(k) || {}).items || []).map(x => x.key + '=' + x.valor) }; }, id(28));
+  check('C32 tras Aceptar, el aviso no anuncia el K de la otra persona aunque haya uno propio', q28.labs.k === '4.1' && !q28.labs.hb && !q28.nuevos.includes('k=6.90'), q28);
   const q26 = await ver(A, 26);
   check('C31 control empezado a mano: Aceptar quita lo que llenó el robot y deja el lactato', a26.labs.k === '6.90' && a26.labs.lac === '2.2' && JSON.stringify(q26.labs) === '{"lac":"2.2"}' && !q26.crit.length && !nube(26).labs.k, { a26, q26, n: nube(26).labs });
   check('C25 Cancelar los conserva', q22.labs.hb === '6.00' && q22.labs.na === '150', q22);
@@ -197,7 +204,7 @@ const rutas = async (ctx) => {
   check('C3 la gasometría de la foto se queda tras el sync, y la Hb de WinLab también', r9.labs.ph === '7.31' && r9.labs.lac === '3.4' && r9.labs.hb === '10.00' && r9.ia.includes('ph'), r9);
   { const r = await ver(B, 10); check('C4 foto con hora de toma posterior a la de WinLab: se queda su Hb (y su marca 🤖)', r.labs.hb === '7.9' && r.ia.includes('hb') && r.labs.k === '4.00', r); }
   // C17 · sync idéntico (otro sello, mismos resultados): nada viaja ni se repinta.
-  envios = []; const iguales = cloud.wl.filter(r => r.fecha === HOY && ![1, 8, 17, 19, 20, 21, 22, 24, 26].map(exp).includes(r.exp)).map(r => { const n = +r.exp.slice(-2); return fila(n, r.data.reportes.slice(1)); });
+  envios = []; const iguales = cloud.wl.filter(r => r.fecha === HOY && ![1, 8, 17, 19, 20, 21, 22, 24, 26, 27, 28].map(exp).includes(r.exp)).map(r => { const n = +r.exp.slice(-2); return fila(n, r.data.reportes.slice(1)); });
   const antes = await B.evaluate(() => { const o = {}; patients.forEach(p => { o[pid(p)] = _noteViewSig(noteData[pid(p)]); }); return o; });
   await robot(B, iguales); const st = await B.evaluate(async () => { const r = await applyWinlabSyncToPatients({ verbose: false }); return { s: r.saved || 0, ch: r.changed_keys.length }; }); await quieto(B);
   const desp = await B.evaluate(() => { const o = {}; patients.forEach(p => { o[pid(p)] = _noteViewSig(noteData[pid(p)]); }); return o; });
@@ -232,6 +239,7 @@ const rutas = async (ctx) => {
     fila(22, [rep('92202', '18:00', { HEMOGLOBINA: '9.90' })], { enc: ['SEGUNDO REGISTRO', 'VEINTIDOS'] }),
     fila(23, [rep('92302', '18:00', { LEUCOCITOS: '9.00' })]),
     fila(24, [sinToma('92402', '18:00', { LEUCOCITOS: '9.00' })]),
+    fila(27, [sinToma('92702', '18:00', { LEUCOCITOS: '9.00' })]),
     fila(26, [rep('92602', '14:00', { HEMOGLOBINA: '13.00', SODIO: '140' })]),
   ]);
   const r = {}; for (let n = 1; n <= N; n++) r[n] = await ver(B, n);
@@ -264,6 +272,7 @@ const rutas = async (ctx) => {
   check('C28 un acento en el nombre del censo no quita los labs de la mañana', r[23].labs.leucos === '9.00' && r[23].labs.hb === '9.10' && r[23].labs.na === '131', r[23]);
   check('C29 control propio de la versión anterior: se le pone la marca con un solo guardado', !!marca25.id && marca25.envios === 1 && r[25].labs.hb === '10.00' && r[25].labs.na === '139', { marca25, r: r[25] });
   check('C30 reportes sin hora de toma: el de la mañana sale de la lista y su Hb y Na se quedan', r[24].labs.leucos === '9.00' && r[24].labs.hb === '9.10' && r[24].labs.na === '131', r[24]);
+  check('C30b sin hora de toma: el K que anula un reporte aún listado se va, y queda lo del reporte que salió', !r[27].labs.k && !r[27].crit.length && r[27].labs.hb === '9.10' && r[27].labs.na === '131' && r[27].labs.leucos === '9.00', r[27]);
   // Otra vuelta igual: lo que se quedó, se queda, y no vuelve a viajar.
   envios = []; await B.evaluate(() => applyWinlabSyncToPatients({ verbose: false })); await quieto(B);
   const v2 = {}; for (const n of [2, 3, 4, 7, 9]) v2[n] = await ver(B, n);

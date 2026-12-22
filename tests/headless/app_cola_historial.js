@@ -1,0 +1,152 @@
+// ⬆ Labs, estudios y signos de la cola contra lo que un compañero cambió mientras tanto (22 dic 2026): de la cola solo se pone lo
+// que cambió ESTE equipo; lo que el compañero (o uno mismo) borró o corrigió después no regresa.
+//   node tests/headless/app_cola_historial.js   (ver run_all.sh). Pacientes ficticios.
+const { launch } = require('./_browser');
+const BASE_URL = process.env.PL_BASE_URL || 'http://127.0.0.1:8771';
+const MOCK = `(() => {
+  try{ navigator.serviceWorker.register=function(){ return Promise.resolve({}); }; }catch(_){}
+  const KEY='__mock_session';
+  sessionStorage.setItem(KEY, JSON.stringify({ access_token:'mock-token-123', refresh_token:'r', user:{ email:'t@t.t' } }));
+  localStorage.setItem('pl_user_name', 'Doctor Bravo');
+  window.prompt=function(){ return 'Tester'; }; window.alert=function(){}; window.confirm=function(){ return true; };
+  const ses=()=>({ data:{ session: JSON.parse(sessionStorage.getItem(KEY)) }, error:null });
+  const auth={ getSession: async()=>ses(), onAuthStateChange: ()=>({ data:{ subscription:{ unsubscribe(){} } } }), refreshSession: async()=>ses(), signOut: async()=>({}) };
+  const chan={ on(){ return chan; }, subscribe(){ return chan; }, unsubscribe(){ return Promise.resolve('ok'); }, send(){ return Promise.resolve('ok'); } };
+  window.supabase={ createClient:()=>({ auth, channel:()=>chan, removeChannel:()=>Promise.resolve('ok'), removeAllChannels:()=>Promise.resolve([]), getChannels:()=>[], realtime:{ setAuth(){} }, storage:{ from:()=>({}) } }) };
+})();`;
+const id = (n) => '7e100000-0000-4000-8000-0000000000' + String(n).padStart(2, '0');
+const dia = (d) => { const x = new Date(Date.now() - d * 864e5); return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Mexico_City' }).format(x); };
+const HOY = dia(0), AYER = dia(1), ANTIER = dia(2);
+const NUM = ['UNO', 'DOS', 'TRES', 'CUATRO', 'CINCO', 'SEIS', 'SIETE', 'OCHO', 'NUEVE', 'DIEZ', 'ONCE', 'DOCE', 'TRECE', 'CATORCE', 'QUINCE', 'DIECISEIS', 'DIECISIETE', 'DIECIOCHO', 'DIECINUEVE', 'VEINTE', 'VEINTIUNO', 'VEINTIDOS', 'VEINTITRES', 'VEINTICUATRO', 'VEINTICINCO', 'VEINTISEIS', 'VEINTISIETE', 'VEINTIOCHO', 'VEINTINUEVE', 'TREINTA'];
+const N = NUM.length;
+const PTS = NUM.map((x, i) => ({ id: id(i + 1), cama: '3-4' + String(i + 1).padStart(2, '0'), exp: '26-9' + String(7100 + i + 1), nombre: 'FICTICIO ' + x, esp: 'CG', estado: 'ESTABLE', dx: 'DX', edad: '40', ingreso: '2026-12-01', seccion: 'PISO' }));
+const clon = (x) => JSON.parse(JSON.stringify(x));
+const deAyer = () => ({ pm_fecha: AYER, pm_fc: '111', pm_ta: '90/50', pm_temp: '38.5', pm_uresis: '400', pm_hist: [{ fecha: ANTIER, fc: '70', ta: '110/70' }],
+  dispositivos: [{ id: 'd1', tipo: 'Saratoga', gasto: '200' }], cirugias: [{ id: 'c1', texto: 'LAPE' }] });
+const deHoy = () => Object.assign(deAyer(), { pm_fecha: HOY, pm_fc: '80', pm_ta: '120/80', pm_temp: '36.5', pm_uresis: '900', pm_hist: [{ fecha: ANTIER, fc: '70', ta: '110/70' }, { fecha: AYER, fc: '111', ta: '90/50', temp: '38.5', uresis: '400' }] });
+// Nube simulada: guarda lo que recibe. `puerta[id] = casilla`: solo deja pasar la subida que ya trae esa casilla (la edición
+// nueva); así la cola, que se encoló antes, nunca llega primero. Repone las llaves que falten (pl_checklist_sin_perdidas). `subidas` = lo recibido y aceptado, en orden.
+const cloud = {}, puerta = {}, subidas = [], bajaFalla = new Set(); let seq = 0, altas = 0;
+const ts = () => new Date(Date.now() + (seq++)).toISOString();
+const poner = (n, ck) => { cloud[id(n)] = Object.assign(cloud[id(n)] || { patient_id: id(n), app: '', pendientes: '', lab_history: [], imagen_history: [] }, { checklist: clon(ck), updated_at: ts() }); };
+for (let i = 1; i <= N; i++) poner(i, deAyer());
+let sinRed = false, falla500 = false, tarda = 0, pierde = false; const cuelga = new Set(), archivos = [];
+const errors = [];
+const rutas = async (pg) => {
+  await pg.route('**/vendor/supabase*', r => r.abort());
+  await pg.route('**/rest/v1/**', async (route) => {
+    if (sinRed) return route.abort('internetdisconnected');
+    const req = route.request(), url = req.url().replace(/^https?:\/\/[^/]+/, ''), m = req.method();
+    let body = null; try { body = JSON.parse(req.postData() || 'null'); } catch (_) {}
+    const json = (status, obj) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(obj) });
+    if (url.startsWith('/rest/v1/patients')) {
+      const q = (c) => { const x = new RegExp('[?&]' + c + '=eq\\.([^&]+)').exec(url); return x ? decodeURIComponent(x[1]) : null; };
+      const sel = PTS.filter(p => ['id', 'exp', 'cama'].every(c => q(c) === null || q(c) === p[c]));
+      if (m === 'GET') return json(200, clon(sel));
+      if (m === 'DELETE') { if (sel.some(p => cuelga.has(p.id))) await new Promise(() => {}); if (sel.some(p => bajaFalla.has(p.id))) return json(500, { message: 'boom' }); await new Promise(r => setTimeout(r, 600)); sel.forEach(p => { if (PTS.includes(p)) PTS.splice(PTS.indexOf(p), 1); delete cloud[p.id]; }); return json(200, clon(sel)); }
+      if (m === 'PATCH') { sel.forEach(p => Object.assign(p, body)); return json(200, clon(sel)); }
+      return json(201, [].concat(body).map(b => { let f = PTS.find(p => p.exp === b.exp && p.cama === b.cama); if (f) Object.assign(f, b); else PTS.push(f = Object.assign({}, b, { id: id(80 + (altas++)) })); return clon(f); }));
+    }
+    if (url.startsWith('/rest/v1/notes')) {
+      if (m === 'GET') { const mm = /patient_id=eq\.([^&]+)/.exec(url); return json(200, clon(mm ? [cloud[decodeURIComponent(mm[1])]].filter(Boolean) : Object.values(cloud))); }
+      const arr = [].concat(body);
+      if (falla500 || arr.some(r => puerta[r.patient_id] && !(r.checklist && r.checklist[puerta[r.patient_id]]))) return json(500, { message: 'boom' });
+      arr.forEach(r => { delete puerta[r.patient_id]; subidas.push(clon(r)); if (r.checklist) r.checklist = Object.assign({}, (cloud[r.patient_id] || {}).checklist, r.checklist); cloud[r.patient_id] = Object.assign(cloud[r.patient_id] || {}, clon(r), { updated_at: ts() }); });
+      const resp = arr.map(r => clon(cloud[r.patient_id]));   // la nube ya guardó: la respuesta puede tardar o perderse
+      if (pierde) return route.abort('connectionreset'); if (tarda) await new Promise(r => setTimeout(r, tarda));
+      return json(201, resp);
+    }
+    if (url.startsWith('/rest/v1/archive') && m === 'POST') archivos.push(body);
+    return json(200, []);
+  });
+  await pg.addInitScript(MOCK);
+};
+(async () => {
+  const browser = await launch();
+  const ctx = await browser.newContext({ viewport: { width: 1180, height: 820 }, timezoneId: 'America/Mexico_City' });
+  const abrir = async () => { const pg = await ctx.newPage(); pg.on('pageerror', e => errors.push(String((e && e.stack) || e).slice(0, 300))); await rutas(pg);
+    await pg.goto(BASE_URL + '/index.html', { waitUntil: 'load', timeout: 90000 });
+    await pg.waitForFunction((n) => typeof patients !== 'undefined' && patients.length === n && Object.keys(noteData).length >= n, N, { timeout: 60000 }); await pg.waitForTimeout(1500); return pg; };
+  let pass = 0, fail = 0; const check = (n, c, x) => { if (c) { pass++; console.log('PASS ' + n); } else { fail++; console.log('FAIL ' + n + (x ? ' :: ' + JSON.stringify(x).slice(0, 700) : '')); } };
+  const ck = (n) => cloud[id(n)].checklist;
+  const hist = (c, f) => (c.pm_hist || []).find(h => h.fecha === f) || {};
+  let page = await abrir();
+  const espera = async (fn, ms = 20000) => { const t = Date.now(); while (Date.now() - t < ms) { if (await fn()) return true; await page.waitForTimeout(150); } return false; };
+  const casilla = (n, campo, val) => page.evaluate(([s, c, v]) => { const k = pid(patients.find(p => p._supa_id === s)), nd = getNote(k); nd.checklist[c] = v; _saveNoteNow(k, nd); }, [id(n), campo, val]);
+  const signo = (n, campo, val) => page.evaluate(([s, c, v]) => updatePmField(pid(patients.find(p => p._supa_id === s)), c, v), [id(n), campo, val]);
+  const regresar = (n) => page.evaluate((s) => undoLast(pid(patients.find(p => p._supa_id === s))), id(n));
+  const rehacer = (n) => page.evaluate((s) => redoLast(pid(patients.find(p => p._supa_id === s))), id(n));
+  const enCola = (n) => page.evaluate((s) => outboxLoad().filter(x => x.type === 'note' && x.key === pid(patients.find(p => p._supa_id === s))).length, id(n));
+  const local = (n) => page.evaluate((s) => JSON.parse(JSON.stringify(noteData[pid(patients.find(p => p._supa_id === s))].checklist)), id(n));
+  const encolado = (...ns) => espera(async () => { for (const n of ns) if (!(await enCola(n))) return false; return true; });
+  const vacia = (...ns) => espera(async () => { for (const n of ns) if (await enCola(n)) return false; return true; });
+  const conRed = async () => { sinRed = false; falla500 = false; await page.evaluate(() => window.dispatchEvent(new Event('online'))); await page.waitForTimeout(2500); await page.evaluate(() => flushOutbox()); };
+
+  const enNota = (n, js) => page.evaluate(`(() => { const k = pid(patients.find(p => p._supa_id === '${id(n)}')); return (${js}); })()`);
+  const vivo = (n) => { cloud[id(n)].updated_at = ts(); return page.evaluate((row) => { _suppressRealtimeKeys.clear(); handleNoteChange({ eventType: 'UPDATE', new: row }); }, clon(cloud[id(n)])); };
+  const est = (d) => ({ link: '', tipo: 'RX', file: '', file_name: '', file_type: '', descripcion: d });   // llaves en el orden de la base
+  const imgs = (h) => (h || []).flatMap(e => (e.estudios || []).map(s => s.descripcion)).sort().join(' + ');
+  const labs = (h) => (h || []).map(e => e.fecha + ' ' + JSON.stringify(e.labs)).sort().join(' + ');
+  const nube = (n) => [imgs(cloud[id(n)].imagen_history), labs(cloud[id(n)].lab_history)];
+  const aqui = (n) => page.evaluate((s) => { const x = noteData[pid(patients.find(p => p._supa_id === s))]; return [x.imagenHistory, x.labHistory]; }, id(n)).then(a => [imgs(a[0]), labs(a[1])]);
+  const masImg = (n, d) => enNota(n, `(() => { const nd = getNote(k); let e = nd.imagenHistory.find(x => x.fecha === '${HOY}'); if (!e) nd.imagenHistory.push(e = { fecha: '${HOY}', estudios: [] }); e.estudios.push({ tipo: 'RX', descripcion: '${d}', file: '', file_type: '', file_name: '', link: '' }); saveNote(k, nd); })()`);
+  const masLab = (n, f, l) => enNota(n, `(() => { const nd = getNote(k); let e = nd.labHistory.find(x => x.fecha === '${f}'); if (!e) nd.labHistory.push(e = { fecha: '${f}', source: 'manual', labs: {}, manual_keys: [] }); Object.assign(e.labs, ${JSON.stringify(l)}); e.client_updated_at = Date.now(); _saveNoteNow(k, nd, 'labHistory'); })()`);
+  const son = async (n, img, lab) => { const a = nube(n), b = await aqui(n); return [a[0] === img && b[0] === img && a[1] === lab && b[1] === lab, { nube: a, aqui: b }]; };
+  const HB = HOY + ' {"hb":"7.1"}';
+
+  // ── A · Un solo equipo: borra o corrige algo que estaba en la cola y toca otra casilla mientras esa subida viaja ──
+  sinRed = true; await masImg(1, 'TORAX MAL'); await masImg(2, 'TORAX MAL'); await masLab(3, HOY, { hb: '7.1' }); const a0 = await encolado(1, 2, 3); await page.waitForTimeout(1500); sinRed = false; tarda = 2500;
+  await enNota(1, `removeEstudio(k, '${HOY}', 0)`); await enNota(2, `updateEstudioDesc(k, '${HOY}', 0, 'TORAX CORREGIDO')`); await enNota(3, `deleteLabDate(k, '${HOY}')`);
+  await page.waitForTimeout(1300); for (const n of [1, 2, 3]) await casilla(n, 'pm_peso', '70');
+  await page.waitForTimeout(8000); tarda = 0; await vacia(1, 2, 3);
+  { const x = await son(1, '', ''); check('A1 estudio borrado aquí: no regresa', a0 && x[0] && ck(1).pm_peso === '70', x[1]); }
+  { const x = await son(2, 'TORAX CORREGIDO', ''); check('A2 estudio corregido aquí: queda uno, el corregido', x[0], x[1]); }
+  { const x = await son(3, '', ''); check('A3 lab borrado aquí: no regresa', x[0], x[1]); }
+
+  // ── B · Lo mío espera en la cola, la app se reabre y un compañero borra o corrige OTRA cosa. 4-8: luego toco una casilla; 9-12: sube la cola ──
+  const lab = (f, l) => ({ fecha: f, source: 'winlab', labs: l, extra: [] });
+  await page.close();
+  for (const n of [4, 5, 9, 10]) cloud[id(n)].imagen_history = [{ fecha: AYER, estudios: [est('USG VIEJO')] }];
+  for (const n of [6, 7, 11, 12]) cloud[id(n)].lab_history = [lab(HOY, { hb: '10', k: '4' }), lab(AYER, { hb: '11' }), lab(ANTIER, { hb: '6', k: '6.9' })];
+  page = await abrir(); sinRed = true;
+  for (const n of [4, 5, 9, 10]) await masImg(n, 'MIO'); for (const n of [6, 7, 11, 12]) await masLab(n, AYER, { na: '141' }); await masLab(8, HOY, { hb: '7.1' });
+  const b0 = await encolado(4, 5, 6, 7, 8, 9, 10, 11, 12); await page.waitForTimeout(1500); await page.close();
+  for (let n = 4; n <= 12; n++) puerta[id(n)] = 'pm_peso';
+  sinRed = false; page = await abrir();
+  for (const n of [4, 9]) cloud[id(n)].imagen_history = [];
+  for (const n of [5, 10]) cloud[id(n)].imagen_history = [{ fecha: AYER, estudios: [est('USG CORREGIDO')] }];
+  for (const n of [6, 11]) { cloud[id(n)].lab_history = cloud[id(n)].lab_history.filter(x => x.fecha !== ANTIER); cloud[id(n)].checklist.__lab_deleted = [ANTIER]; }
+  for (const n of [7, 12]) cloud[id(n)].lab_history = [lab(HOY, { hb: '6.5', k: '6.8' })].concat(cloud[id(n)].lab_history.slice(1));
+  for (let n = 4; n <= 12; n++) await vivo(n);
+  await page.waitForTimeout(800); const visto = [(await aqui(4))[0], (await aqui(8))[1]];
+  for (let n = 4; n <= 8; n++) await casilla(n, 'pm_peso', '70');
+  for (let n = 9; n <= 12; n++) delete puerta[id(n)];
+  await page.waitForTimeout(1500); await page.evaluate(() => flushOutbox()); await vacia(4, 5, 6, 7, 8, 9, 10, 11, 12); await page.waitForTimeout(3000);
+  check('B0 lo que espera en la cola sigue en pantalla cuando llega un cambio del compañero', b0 && visto[0] === 'MIO' && visto[1] === HB, visto);
+  const MIO = AYER + ' {"hb":"11","na":"141"}', L = (a) => a.sort().join(' + ');
+  for (const [n, como] of [[4, 'casilla'], [9, 'cola']]) { const x = await son(n, 'MIO', ''); check(`B1 (${como}) el compañero borró un estudio: no regresa y el mío queda`, x[0], x[1]); }
+  for (const [n, como] of [[5, 'casilla'], [10, 'cola']]) { const x = await son(n, 'MIO + USG CORREGIDO', ''); check(`B2 (${como}) el compañero corrigió un estudio: no se duplica`, x[0], x[1]); }
+  for (const [n, como] of [[6, 'casilla'], [11, 'cola']]) { const x = await son(n, '', L([HOY + ' {"hb":"10","k":"4"}', MIO])); check(`B3 (${como}) el compañero borró un lab: no regresa y mi corrección queda`, x[0], x[1]); }
+  for (const [n, como] of [[7, 'casilla'], [12, 'cola']]) { const x = await son(n, '', L([HOY + ' {"hb":"6.5","k":"6.8"}', MIO, ANTIER + ' {"hb":"6","k":"6.9"}'])); check(`B4 (${como}) llegó un control más nuevo de hoy: no lo tapa el viejo`, x[0], x[1]); }
+  { const x = await son(8, '', HB); check('B5 mi lab de la cola llega', x[0], x[1]); }
+
+  // ── C · Signos: un número que este equipo ya había mandado, escrito después por un compañero, es del compañero ──
+  await signo(13, 'pm_fc', '80'); await espera(() => ck(13).pm_fc === '80'); await page.waitForTimeout(1200);
+  ck(13).pm_fc = '88'; await vivo(13); await page.waitForTimeout(500); ck(13).pm_fc = '80'; cloud[id(13)].updated_at = ts();
+  await signo(13, 'pm_fc', '90'); await signo(13, 'pm_fc', '88'); await page.waitForTimeout(3000);
+  check('C1 mandé 80, el compañero 88 y luego 80: queda 80', ck(13).pm_fc === '80', ck(13));
+  await signo(14, 'pm_ta', '120/80'); await espera(() => ck(14).pm_ta === '120/80'); await page.waitForTimeout(1500); await signo(14, 'pm_ta', '130/80'); await espera(() => ck(14).pm_ta === '130/80'); await page.waitForTimeout(1500);
+  ck(14).pm_ta = '120/80'; cloud[id(14)].updated_at = ts(); for (let i = 0; i < 3; i++) await regresar(14); await page.waitForTimeout(3500);
+  check('C2 el compañero regresó la TA a una que yo mandé antes: Regresar no la borra', ck(14).pm_fecha === HOY && ck(14).pm_ta === '120/80', ck(14));
+
+  // ── D · Egreso con la baja colgada: lo ya archivado no se vuelve a archivar al reabrir ──
+  sinRed = true; cuelga.add(id(15));
+  await page.evaluate((s) => { const p = patients.find(x => x._supa_id === s); patients.splice(patients.indexOf(p), 1); outboxEnqueue({ type: 'archive', key: 'arc1', patient: p, note: {}, by: 'T' }); outboxEnqueue({ type: 'delete_patient', key: s, supa_id: s, exp: p.exp, cama: p.cama, nombre: p.nombre }); }, id(15));
+  sinRed = false; page.evaluate(() => flushOutbox()).catch(() => {}); await espera(() => archivos.length > 0); await page.waitForTimeout(1500);
+  const d1 = await page.evaluate(() => outboxLoad().map(x => x.type).join());
+  check('D1 el archivo sale de la cola sin esperar a la baja', archivos.length === 1 && d1 === 'delete_patient', [archivos.length, d1]);
+
+  check('E1 sin errores de página', errors.length === 0, errors);
+  console.log(`\nRESULT APP-COLA-HISTORIAL: ${pass} passed, ${fail} failed`);
+  await browser.close(); process.exit(fail ? 1 : 0);
+})().catch(e => { console.error('CRASH', e); process.exit(2); });
