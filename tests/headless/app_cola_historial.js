@@ -17,7 +17,7 @@ const MOCK = `(() => {
 const id = (n) => '7e100000-0000-4000-8000-0000000000' + String(n).padStart(2, '0');
 const dia = (d) => { const x = new Date(Date.now() - d * 864e5); return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Mexico_City' }).format(x); };
 const HOY = dia(0), AYER = dia(1), ANTIER = dia(2);
-const NUM = ['UNO', 'DOS', 'TRES', 'CUATRO', 'CINCO', 'SEIS', 'SIETE', 'OCHO', 'NUEVE', 'DIEZ', 'ONCE', 'DOCE', 'TRECE', 'CATORCE', 'QUINCE', 'DIECISEIS', 'DIECISIETE', 'DIECIOCHO', 'DIECINUEVE', 'VEINTE', 'VEINTIUNO', 'VEINTIDOS', 'VEINTITRES', 'VEINTICUATRO', 'VEINTICINCO', 'VEINTISEIS', 'VEINTISIETE', 'VEINTIOCHO', 'VEINTINUEVE', 'TREINTA', 'TREINTA Y UNO', 'TREINTA Y DOS', 'TREINTA Y TRES', 'TREINTA Y CUATRO', 'TREINTA Y CINCO', 'TREINTA Y SEIS', 'TREINTA Y SIETE', 'TREINTA Y OCHO', 'TREINTA Y NUEVE', 'CUARENTA', 'CUARENTA Y UNO', 'CUARENTA Y DOS', 'CUARENTA Y TRES', 'CUARENTA Y CUATRO', 'CUARENTA Y CINCO', 'CUARENTA Y SEIS', 'CUARENTA Y SIETE', 'CUARENTA Y OCHO', 'CUARENTA Y NUEVE', 'CINCUENTA', 'CINCUENTA Y UNO'];
+const NUM = ['UNO', 'DOS', 'TRES', 'CUATRO', 'CINCO', 'SEIS', 'SIETE', 'OCHO', 'NUEVE', 'DIEZ', 'ONCE', 'DOCE', 'TRECE', 'CATORCE', 'QUINCE', 'DIECISEIS', 'DIECISIETE', 'DIECIOCHO', 'DIECINUEVE', 'VEINTE', 'VEINTIUNO', 'VEINTIDOS', 'VEINTITRES', 'VEINTICUATRO', 'VEINTICINCO', 'VEINTISEIS', 'VEINTISIETE', 'VEINTIOCHO', 'VEINTINUEVE', 'TREINTA', 'TREINTA Y UNO', 'TREINTA Y DOS', 'TREINTA Y TRES', 'TREINTA Y CUATRO', 'TREINTA Y CINCO', 'TREINTA Y SEIS', 'TREINTA Y SIETE', 'TREINTA Y OCHO', 'TREINTA Y NUEVE', 'CUARENTA', 'CUARENTA Y UNO', 'CUARENTA Y DOS', 'CUARENTA Y TRES', 'CUARENTA Y CUATRO', 'CUARENTA Y CINCO', 'CUARENTA Y SEIS', 'CUARENTA Y SIETE', 'CUARENTA Y OCHO', 'CUARENTA Y NUEVE', 'CINCUENTA', 'CINCUENTA Y UNO', 'CINCUENTA Y DOS', 'CINCUENTA Y TRES', 'CINCUENTA Y CUATRO', 'CINCUENTA Y CINCO', 'CINCUENTA Y SEIS', 'CINCUENTA Y SIETE', 'CINCUENTA Y OCHO', 'CINCUENTA Y NUEVE', 'SESENTA', 'SESENTA Y UNO', 'SESENTA Y DOS', 'SESENTA Y TRES', 'SESENTA Y CUATRO', 'SESENTA Y CINCO', 'SESENTA Y SEIS', 'SESENTA Y SIETE', 'SESENTA Y OCHO', 'SESENTA Y NUEVE'];
 const N = NUM.length;
 const PTS = NUM.map((x, i) => ({ id: id(i + 1), cama: '3-4' + String(i + 1).padStart(2, '0'), exp: '26-9' + String(7100 + i + 1), nombre: 'FICTICIO ' + x, esp: 'CG', estado: 'ESTABLE', dx: 'DX', edad: '40', ingreso: '2026-12-01', seccion: 'PISO' }));
 const clon = (x) => JSON.parse(JSON.stringify(x));
@@ -245,6 +245,61 @@ const rutas = async (pg) => {
   // La app se cierra a media subida con una copia más vieja en la cola
   sinRed = true; await masImg(50, 'M1'); await encolado(50); await page.waitForTimeout(1500); sinRed = false; tarda = 4000; await enNota(50, `removeEstudio(k, '${HOY}', 1)`); await page.waitForTimeout(1500); await page.close(); tarda = 0; page = await abrir(); await vacia(50); await page.waitForTimeout(4000);
   { const x = await son(50, 'VIEJO', ''); check('J13 cerrada a media subida: la copia vieja de la cola no regresa lo quitado', x[0], x[1]); }
+
+  // ── K · Lo tecleado en la casilla, la foto, «es de otra persona» y los labs con nombre contra lo que cambió en la nube ──
+  const TP = (h) => Date.parse(HOY + 'T' + h + ':00-06:00'), rk = (l, x) => [Object.assign({ fecha: HOY, labs: l, extra: [], source: 'winlab', scraped_at: '2026-01-01T12:00:00Z', wl_toma: TP('06:00'), wl_reps: ['r1'], client_updated_at: 0 }, x || {})];
+  const manual = (l, x) => [Object.assign({ fecha: HOY, labs: l, extra: [], source: 'manual', client_updated_at: Date.now() - 36e5 }, x || {})];
+  await page.close(); cloud[id(53)].lab_history = manual({ lac: '2.2' });
+  cloud[id(57)].lab_history = rk({ hb: '6.00', k: '6.90', lac: '3.3' }, { manual_keys: ['lac'], wl_id: 'viejo' }); cloud[id(58)].lab_history = rk({ hb: '6.00', k: '6.90' }, { wl_id: 'viejo' });
+  for (const n of [59, 69]) cloud[id(n)].lab_history = rk({ hb: '10.00', k: '4.0' }); for (const n of [60, 61]) cloud[id(n)].lab_history = rk({ hb: '10' }, { extra: [{ nombre: 'TSH', valor: '1' }] });
+  for (const n of [62, 63, 66, 67]) cloud[id(n)].imagen_history = [{ fecha: HOY, estudios: [est('VIEJO')] }]; for (const n of [64, 65]) cloud[id(n)].lab_history = manual({ hb: '10' });
+  const DV = 'data:image/png;base64,' + 'Z'.repeat(300), DR = 'data:image/png;base64,' + 'Y'.repeat(300); cloud[id(68)].checklist.__pl_note_meta = { entrega: 'G', body_diagram_ant: DV };
+  page = await abrir(); sinRed = true;
+  const teclea = (n, c, v) => enNota(n, `updateLabHistory(k, '${HOY}', '${c}', '${v}')`), foto = (n, l, h) => enNota(n, `(() => { const nd = getNote(k); nd.labHistory.push({ fecha: '${HOY}', labs: ${JSON.stringify(l)}, extra: [], source: 'manual', ia_keys: ${JSON.stringify(Object.keys(l))}, ia_ts: { hb: ${TP(h)} }, client_updated_at: Date.now() }); _saveNoteNow(k, nd, 'labHistory'); })()`);
+  const cambia = (n, js) => enNota(n, `(() => { const nd = getNote(k); nd.labHistory = nd.labHistory.map(x => { ${js} }); _saveNoteNow(k, nd, 'labHistory'); })()`);
+  await teclea(52, 'k', '4.1'); await teclea(52, 'lac', '2.5'); await teclea(53, 'k', '4.1'); await masLab(54, HOY, { k: '4.1' }); await cambia(54, `return Object.assign({}, x, { manual_keys: ['k'] });`); await teclea(54, 'lac', '2.5'); await foto(55, { hb: '7.9', ph: '7.31' }, '14:00'); await foto(56, { hb: '7.9', ph: '7.31' }, '05:00');
+  await cambia(57, `const y = Object.assign({}, x, { labs: { lac: '3.3' }, client_updated_at: Date.now() }); ['wl_reps', 'wl_toma', 'wl_ts', 'wl_id', 'wl_keys'].forEach(f => delete y[f]); return y;`); await cambia(58, `return Object.assign({}, x, { wl_id: 'nuevo' });`);
+  await cambia(59, `return Object.assign({}, x, { labs: Object.assign({}, x.labs, { k: '4.6' }), manual_keys: ['k'], manual_by: { k: { u: 'X', t: new Date().toISOString(), antes: '4.0' } }, client_updated_at: Date.now() });`);
+  const otro = (n, nom, v) => enNota(n, `(() => { addExtraLab(k, '${HOY}'); const i = getNote(k).labHistory[0].extra.length - 1; updateExtraLab(k, '${HOY}', i, 'nombre', '${nom}'); updateExtraLab(k, '${HOY}', i, 'valor', '${v}'); })()`);
+  await otro(60, 'PCT', '4.2'); await enNota(61, `removeExtraLab(k, '${HOY}', 0)`); await enNota(69, `toggleLabIncidencia(k, '${HOY}', true)`);
+  const k0 = await encolado(52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 69); await page.waitForTimeout(1500);
+  // Mientras tanto, en la nube: el robot (con K 6.90) y un compañero
+  for (const n of [52, 54]) cloud[id(n)].lab_history = rk({ hb: '10.00', k: '6.90' }); cloud[id(53)].lab_history = manual({ lac: '2.2', hb: '10.00', k: '6.90' }, { wl_keys: { hb: '10.00', k: '6.90' }, scraped_at: '2026-01-01T12:00:00Z' });
+  for (const n of [55, 56]) cloud[id(n)].lab_history = rk({ hb: '10.00' }); cloud[id(57)].lab_history = rk({ hb: '6.00', k: '7.40', na: '155', lac: '3.3' }, { manual_keys: ['lac'], wl_id: 'viejo', scraped_at: '2026-01-01T15:00:00Z' });
+  cloud[id(58)].lab_history = rk({ hb: '6.00', k: '6.90', na: '141' }, { wl_id: 'viejo', manual_keys: ['na'], client_updated_at: Date.now() }); cloud[id(59)].lab_history = rk({ hb: '10.00', k: '5.4' }, { manual_keys: ['k'], client_updated_at: Date.now() });
+  for (const n of [60, 61]) cloud[id(n)].lab_history = rk({ hb: '10' }, { extra: [{ nombre: 'TSH', valor: '1' }, { nombre: 'BNP', valor: '900' }], client_updated_at: Date.now() }); cloud[id(69)].lab_history = rk({ hb: '10.00', k: '7.10', na: '140' }, { scraped_at: '2026-01-01T15:00:00Z' });
+  for (let n = 52; n <= 69; n++) cloud[id(n)].updated_at = ts();
+  sinRed = false; await online(); await vacia(52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 69); await page.waitForTimeout(3000);
+  for (const [n, t, l] of [[52, 'K1 tecleado en la casilla (fecha nueva) contra el robot', { hb: '10.00', k: '4.1', lac: '2.5' }], [53, 'K2 tecleado en un control a mano', { hb: '10.00', k: '4.1', lac: '2.2' }], [54, 'K3 corregido en el editor y otro en la casilla', { hb: '10.00', k: '4.1', lac: '2.5' }],
+    [55, 'K4 la foto de las 14:00 no la tapa el robot de las 06:00', { hb: '7.9', ph: '7.31' }], [56, 'K5 la foto anterior al robot: Hb del robot y pH de la foto', { hb: '10.00', ph: '7.31' }], [57, 'K6 labs de otra persona ya quitados: no regresan', { lac: '3.3' }], [58, 'K7 «es el mismo paciente»: quedan', { hb: '6.00', k: '6.90', na: '141' }], [59, 'K8 la corrección más reciente, aunque sea en la casilla', { hb: '10.00', k: '5.4' }]]) { const x = await queda(n, l); check(t, k0 && x[0], x[1]); }
+  check('K1b y quedan marcados: la siguiente corrida del robot no los quita', [52, 54].every(n => ['k', 'lac'].every(c => (solo(n)[0].manual_keys || []).includes(c))), [solo(52)[0], solo(54)[0]]);
+  check('K7b con su nombre nuevo de WinLab', solo(58)[0].wl_id === 'nuevo', solo(58)[0]);
+  const ext = (n) => (solo(n)[0].extra || []).map(e => e.nombre + ' ' + e.valor).sort().join();
+  check('K9 dos personas agregan un lab con nombre: quedan los dos', ext(60) === 'BNP 900,PCT 4.2,TSH 1', ext(60)); check('K10 lo quitado aquí no regresa y queda el del compañero', ext(61) === 'BNP 900', ext(61));
+  { const x = await enNota(69, `((_labNewsFor(k) || {}).items || []).map(x => x.key + '=' + x.valor).sort().join()`); check('K11 lo del robot que entró al mezclar se anuncia', x === 'k=7.10,na=140' && solo(69)[0].incidencia === true, x); }
+  // Se leyó la nube pero la escritura falló; el compañero quita o corrige lo suyo antes del reintento
+  falla500 = true; for (const n of [62, 63]) cloud[id(n)].imagen_history[0].estudios.push(est('SUYO')); for (const n of [64, 65]) cloud[id(n)].lab_history = manual({ hb: '10', k: '6.9' }, { manual_keys: ['k'], client_updated_at: Date.now() });
+  for (const n of [62, 63]) await masImg(n, 'MIO'); for (const n of [64, 65]) await teclea(n, 'na', '141'); const k1 = await encolado(62, 63, 64, 65); await page.waitForTimeout(1500);
+  cloud[id(62)].imagen_history = [{ fecha: HOY, estudios: [est('VIEJO')] }]; cloud[id(63)].imagen_history = [{ fecha: HOY, estudios: [est('VIEJO'), est('SUYO CORREGIDO')] }]; cloud[id(64)].lab_history = manual({ hb: '10', k: '' }, { manual_keys: ['k'], client_updated_at: Date.now() }); cloud[id(65)].lab_history = manual({ hb: '10' }, { client_updated_at: Date.now() });
+  for (const n of [62, 63, 64, 65]) cloud[id(n)].updated_at = ts(); await page.waitForTimeout(2500); falla500 = false; await online(); await vacia(62, 63, 64, 65); await page.waitForTimeout(3000);
+  for (const [n, t, i] of [[62, 'K12 escritura fallida: el estudio que el compañero quitó no regresa', 'MIO + VIEJO'], [63, 'K13 ni se duplica el que corrigió', 'MIO + SUYO CORREGIDO + VIEJO']]) { const x = await son(n, i, ''); check(t, k1 && x[0], x[1]); }
+  for (const n of [64, 65]) { const x = await queda(n, { hb: '10', na: '141' }); check('K14 ni el K que borró (' + n + ')', k1 && x[0], x[1]); }
+  // La lista de estudios cambia de orden con la tarjeta en pantalla y el cursor en una caja: cada botón sigue con SU estudio
+  const enfoca = (n) => enNota(n, `(() => { focusGoTo(k); activeImagenDate[k] = '${HOY}'; _refreshImgSec(k); return !!document.getElementById('img-sec-' + k); })()`), cajas = `[...document.querySelectorAll('[id="img-sec-' + k + '"] .estudio-desc')]`;
+  const k2 = await enfoca(66); cloud[id(66)].imagen_history[0].estudios.push(Object.assign(est('NEUMOTORAX SUYO'), { link: 'https://ris.invalid/1' }));
+  await enNota(66, `addEstudio(k, '${HOY}')`); await enNota(66, `${cajas}.pop().focus()`); await page.keyboard.type('OCLUSION MIA', { delay: 90 }); await page.waitForTimeout(600); await page.evaluate(() => document.activeElement.blur()); await page.waitForTimeout(4000);
+  { const x = await son(66, 'NEUMOTORAX SUYO + OCLUSION MIA + VIEJO', ''), l = cloud[id(66)].imagen_history[0].estudios.filter(e => e.link).map(e => e.descripcion).join(); check('K15 lo escrito queda en mi estudio y el enlace en el suyo', k2 && x[0] && l === 'NEUMOTORAX SUYO', [x[1], l]); }
+  const k3 = await enfoca(67); await masImg(67, 'MIO'); await enNota(67, `_refreshImgSec(k)`); await enNota(67, `${cajas}[0].focus()`); cloud[id(67)].imagen_history = [{ fecha: HOY, estudios: [est('VIEJO'), est('SUYO')] }]; await page.waitForTimeout(2500);
+  { const h = await page.evaluateHandle(() => ([...document.querySelectorAll('.estudio-card')].find(c => c.querySelector('.estudio-desc').value === 'MIO') || document).querySelector('.estudio-del')); await h.asElement().click(); await page.waitForTimeout(4000);
+    const x = await son(67, 'SUYO + VIEJO', ''); check('K16 la X quita el estudio que se ve, no otro', k3 && x[0], x[1]); }
+  // Se escribe la descripción de un estudio que el compañero ya quitó: el texto no se pierde
+  await enNota(67, `updateEstudioDesc(k, '${HOY}', 0, 'LO QUE ESCRIBI', 'no-existe')`); await enNota(67, `removeEstudio(k, '${HOY}', 0, 'no-existe')`); await page.waitForTimeout(3000);
+  { const x = await son(67, 'LO QUE ESCRIBI + SUYO + VIEJO', ''); check('K17 lo escrito sobre un estudio que ya no está queda aparte; la X no quita otro', x[0], x[1]); }
+  // App abierta sin red: «Restaurar versión» con otro diagrama
+  sinRed = true; await page.close(); page = await abrir();
+  await enNota(68, `(() => { localStorage.setItem('pl_snap_' + k, JSON.stringify([{ ts: Date.now(), data: Object.assign(JSON.parse(JSON.stringify(getNote(k))), { body_diagram_ant: '${DR}', app: 'VERSION' }) }])); restoreNoteSnapshot(k, 0); })()`);
+  await encolado(68); await page.waitForTimeout(1000); sinRed = false; await page.close(); page = await abrir(); await vacia(68); await page.waitForTimeout(3000);
+  { const m = (cloud[id(68)].checklist.__pl_note_meta || {}).body_diagram_ant, a = await enNota(68, 'noteData[k].body_diagram_ant'); check('K18 el diagrama de la versión restaurada llega a la nube', m === DR && a === DR && cloud[id(68)].app === 'VERSION', [(m || '').slice(22, 25), (a || '').slice(22, 25), cloud[id(68)].app]); }
 
   // ── D · Egreso con la baja colgada: lo ya archivado no se vuelve a archivar al reabrir ──
   sinRed = true; cuelga.add(id(15));

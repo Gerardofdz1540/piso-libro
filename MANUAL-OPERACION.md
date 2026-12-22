@@ -2234,6 +2234,9 @@ Se revisó toda la app buscando datos que se perdieran o salieran mal. Lo que ca
   - Una baja hecha sin internet se cumple al volver la red; antes el paciente podía reaparecer en el censo.
   - Labs y estudios de imagen hechos sin internet: al volver la red se juntan con lo que otro equipo cambió mientras tanto. Lo que
     alguien borró o corrigió no regresa, y un control más nuevo no se tapa con uno viejo.
+  - Un lab tecleado en la casilla cuenta como capturado a mano: el robot ya no lo tapa cuando los dos llegan a la vez.
+  - Si otra persona cambió la lista de estudios mientras la tenías en pantalla, cada botón sigue actuando sobre el estudio que ves. Si
+    ese estudio ya no está, la app avisa y lo que escribiste queda como estudio aparte.
   - No se puede mover ni agregar a alguien a una cama ocupada (tampoco UCI o UTI sin número).
   - Restaurar de la Papelera no duplica a quien ya está en el censo. Si hay alguien con el mismo nombre y otro expediente,
     pregunta si es otra persona.

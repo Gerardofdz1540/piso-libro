@@ -15186,7 +15186,11 @@ function plExportBackup() {
         // (oct 2026: bitácora 15→11, 5→0…; la base tiene además un trigger con esa regla). Sin poder leer no se sube: va a la cola.
         if (row.lab_history || row.imagen_history) {
           const _cols = ["checklist"].concat(row.lab_history ? ["lab_history"] : [], row.imagen_history ? ["imagen_history"] : []);
-          const _rs = await _sGet("notes", "patient_id=eq." + encodeURIComponent(patientId) + "&select=" + _cols.join(",") + "&limit=1"), _rm = _rs && _rs[0];
+          let _rs = null;
+          for (let _v = 0; _v < 3; _v++) {   // si mientras se leía llegó un evento, lo leído puede ser anterior a él: se lee otra vez
+            const _b = _histBase[patientId]; _rs = await _sGet("notes", "patient_id=eq." + encodeURIComponent(patientId) + "&select=" + _cols.join(",") + "&limit=1"); if (_histBase[patientId] === _b) break;
+          }
+          const _rm = _rs && _rs[0];
           if (_rm) {
             const _pk = pidBySupaId(patientId), _viva = _pk ? noteData[_pk] : null;
             const _nube = { labHistory: row.lab_history ? migrateNote({ labHistory: _rm.lab_history || [] }).labHistory : [], checklist: _rm.checklist };
@@ -15196,12 +15200,23 @@ function plExportBackup() {
               if (row.imagen_history) n.imagenHistory = _imgUnir(n.imagenHistory, B.img || {}, _rm.imagen_history || []);
               return antes !== _firma([n.labHistory, n.imagenHistory]);
             };
+            const _labAntes = _viva && row.lab_history ? (_viva.labHistory || []).map(function (s) { return Object.assign({}, s, { labs: Object.assign({}, s && s.labs) }); }) : null;
             const _B1 = _histBaseDe(patientId) || {}, _cambio = pon(nd, _viva === nd ? _B1 : _B0), _cambioV = _viva && _viva !== nd ? pon(_viva, _B1) : _cambio;
             if (row.lab_history) row.lab_history = nd.labHistory;
             if (row.imagen_history) row.imagen_history = nd.imagenHistory;
+            // Lo leído ya está en la nota de aquí: desde ahora es la base, aunque la escritura falle. Si no, lo que el compañero
+            // borrara o corrigiera antes del reintento regresaba como si fuera de este equipo. Lo encolado queda a la par.
+            if (_viva) {
+              const _h = Object.assign({}, _histBase[patientId]);
+              if (row.lab_history) _h.lab = _baselineClone(_rm.lab_history || []);
+              if (row.imagen_history) _h.img = _baselineClone(_rm.imagen_history || []);
+              _histBase[patientId] = _h;
+              if (_cambioV) try { _colaAlDia(_pk, _viva); } catch (e) { safeLog("supaUpsertNote: cola:", e); }
+            }
             if (_cambioV && _viva) {   // en pantalla también, sin tocar lo que se está escribiendo
               try { lsSaveNote(_pk, _viva); } catch (_) {}
-              try { delete labAnalysisCache[_pk]; const _c = document.getElementById("card-" + _pk); if (_c && !(_isTypingNow() && _c.contains(document.activeElement))) _rerenderCard(_pk); } catch (_) {}
+              if (_labAntes && _wlHistSig(_viva.labHistory) !== _wlHistSig(_labAntes)) try { _labNewsDelRobot(_pk, _viva.labHistory, _labAntes); } catch (e) { safeLog("supaUpsertNote: labs nuevos:", e); }
+              try { delete labAnalysisCache[_pk]; const _c = document.getElementById("card-" + _pk); if (_c) { if (_isTypingNow() && _c.contains(document.activeElement)) _rerenderCardSoft(_pk); else _rerenderCard(_pk); } } catch (_) {}
             }
           }
         }
@@ -16096,6 +16111,8 @@ function plExportBackup() {
       if (Object.keys(Object.assign({}, bc, lc)).some(function (c) { return !same(lc[c], bc[c]); })) out.push("checklist");
       const bmeta = isPlainObject(bc[NOTE_SYNC_META_KEY]) ? bc[NOTE_SYNC_META_KEY] : {};
       if (!same(toSafeString(nd.entrega).trim(), bmeta.entrega)) out.push("entrega");
+      // Un diagrama vacío aquí no borra el de la nube (puede no haberse cargado); uno distinto sí sube (Restaurar versión).
+      ["body_diagram_ant", "body_diagram_post"].forEach(function (f) { const v = toSafeString(nd[f]).trim(); if (v && v !== toSafeString(bmeta[f]).trim()) out.push(f); });
       return out;
     }
     // Guardado inmediato de checklist (toggles, dieta, ATB, TVP, NPT, recordatorios, cruce…):
@@ -16435,6 +16452,12 @@ function plExportBackup() {
       Object.keys(_noteBaseline).forEach(_histFijar);
       _keepRecentLocal(prev, loadedNotes && loadedNotes.__loadStartTs);
       Object.keys(noteData).forEach(function (k) { if (isPlainObject(noteData[k])) { try { _ckTrasNube(k, _dirtyUnion(k)); } catch (_) {} } });
+      // Con labs de aquí sin subir, lo del robot que ya trae la nube entra al mezclar: también es «labs nuevos».
+      const _conLabs = new Set(keys); try { outboxLoad().forEach(function (it) { if (it && it.type === "note" && it.key && (!Array.isArray(it.dirty) || it.dirty.indexOf("labHistory") !== -1)) _conLabs.add(it.key); }); } catch (_) {}
+      _conLabs.forEach(function (k) {
+        const a = prev[k] && prev[k].labHistory, n = noteData[k] && noteData[k].labHistory;
+        if (a && n) try { if (_wlHistSig(a) !== _wlHistSig(n)) _labNewsDelRobot(k, n, a); } catch (e) { safeLog("_applyLoadedNotes: labs nuevos:", e); }
+      });
       try { const _pw = document.getElementById("plne-back"); if (_plneKey && noteData[_plneKey] && _pw && _pw.classList.contains("show")) _plnePmIgualar(noteData[_plneKey].checklist || {}); } catch (_) {}
     }
     // Campos de texto que ESTE dispositivo guardó o subió después de que empezó la carga: la foto de la nube puede ser de
@@ -17147,6 +17170,14 @@ function plExportBackup() {
       _labNewsRefreshRail();
       if (typeof _alertsNavRefresh === "function") _alertsNavRefresh();
     }
+    // Lo del robot que llegó al mezclar con la nube: controles de los últimos 4 días, sin lo que alguien tecleó o leyó de una foto.
+    function _labNewsDelRobot(k, hist, antes) {
+      const d = new Date(Date.now() - 4 * 86400000), corte = d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+      _labNewsAdd(k, (hist || []).filter(function (s) { return s && s.fecha && s.fecha >= corte && s.source === "winlab"; }).map(function (s) {
+        const no = (s.manual_keys || []).concat(s.ia_keys || []), l = {}; Object.keys(s.labs || {}).forEach(function (c) { if (no.indexOf(c) === -1) l[c] = s.labs[c]; });
+        return { fecha: s.fecha, labs: l };
+      }), antes);
+    }
     function _labNewsFor(k) {
       const n = _labNewsLoad()[k];
       if (!n || !n.ts) return null;
@@ -17329,7 +17360,13 @@ function plExportBackup() {
     const _LAB_OMITE = ["synced_at", "scraped_at", "client_updated_at", "source_file", "source_file_stripped", "wl_reps", "wl_toma", "wl_ts", "wl_id"];
     function _labFirmas(l) { const o = {}; (Array.isArray(l) ? l : []).forEach(function (s) { if (s && s.fecha) o[s.fecha] = _firma(s, _LAB_OMITE); }); return o; }
     // Lo que hace falta de cada control para saber después qué analito cambió cada quien.
-    function _labValores(l) { const o = {}; (Array.isArray(l) ? l : []).forEach(function (s) { if (s && s.fecha) o[s.fecha] = { labs: sanitizeLabsMap(s.labs), incidencia: !!s.incidencia, extra: _firma(s.extra) }; }); return o; }
+    function _labValores(l) { const o = {}; (Array.isArray(l) ? l : []).forEach(function (s) { if (s && s.fecha) o[s.fecha] = { labs: sanitizeLabsMap(s.labs), incidencia: !!s.incidencia, extra: _firma(s.extra), ex: _extraMapa(s.extra) || undefined }; }); return o; }
+    // Otros labs por nombre: {nombre → valor}. null si hay dos con el mismo nombre (entonces la lista se decide entera).
+    function _extraMapa(l) {
+      const o = {}; let doble = false;
+      (Array.isArray(l) ? l : []).forEach(function (e) { const n = toSafeString(e && e.nombre).trim(), v = toSafeString(e && e.valor).trim(); if (!n && !v) return; if (o[n] !== undefined) doble = true; o[n] = v; });
+      return doble ? null : o;
+    }
     function _imgCuenta(h) { const o = {}; (Array.isArray(h) ? h : []).forEach(function (e) { ((e && e.estudios) || []).forEach(function (s) { const f = e.fecha + "|" + _firma(s); o[f] = (o[f] || 0) + 1; }); }); return o; }
     function _histFijar(id) {
       const b = _noteBaseline[id]; if (!b) return;
@@ -17353,7 +17390,7 @@ function plExportBackup() {
     function _histBaseDe(id) {
       const h = id && _histBase[id]; if (!h) return null;
       let lab = null, img = null;
-      if (h.lab) { lab = {}; const b = _labFirmas(h.lab), v = _labValores(h.lab); Object.keys(b).forEach(function (f) { lab[f] = { s: [b[f]], v: v[f], d: [] }; }); }
+      if (h.lab) { lab = {}; const b = _labFirmas(h.lab), v = _labValores(h.lab); Object.keys(b).forEach(function (f) { lab[f] = { s: [b[f]], v: v[f], d: [] }; }); h.lab.forEach(function (s) { if (s && s.fecha && s.wl_id) lab[s.fecha].w = s.wl_id; }); }
       else if (h.hB && h.hB.lab) lab = JSON.parse(JSON.stringify(h.hB.lab));
       if (h.img) img = { b: _imgCuenta(h.img), s: {} };
       else if (h.hB && h.hB.img) img = JSON.parse(JSON.stringify(h.hB.img));
@@ -17388,19 +17425,30 @@ function plExportBackup() {
       return (it && it.hB) || null;
     }
     // El mismo control cambió aquí (m) y en la nube (c): se decide analito por analito contra la base. Si los dos cambiaron el
-    // mismo, lo tecleado a mano gana al robot; si los dos lo teclearon, el más reciente.
+    // mismo, lo tecleado a mano gana al robot; si los dos lo teclearon, el más reciente. En un control que no es del robot cuenta
+    // como tecleado todo lo que no puso él (wl_keys) ni se leyó de una foto (ia_keys): la casilla no deja marca en manual_keys.
     function _labControlUnir(m, b, c) {
       const T = function (o, k) { return toSafeString(o && o[k]).trim(); }, L = function (x, y) { return Array.isArray(x[y]) ? x[y] : []; };
       const t = function (x) { return x.client_updated_at || 0; }, rob = function (x) { return toSafeString(x.scraped_at || x.synced_at); };
       const lm = sanitizeLabsMap(m.labs), lc = sanitizeLabsMap(c.labs), lb = (b.v && b.v.labs) || {}, env = b.d || [];
       const by = function (x, k) { return toSafeString(((isPlainObject(x.manual_by) && x.manual_by[k]) || {}).t); };
+      const deFoto = function (x, k) { return L(x, "ia_keys").indexOf(k) !== -1; };
+      const deMano = function (x, k) {
+        if (L(x, "manual_keys").indexOf(k) !== -1) return true;
+        const v = T(x === m ? lm : lc, k);
+        return x.source !== "winlab" && v !== "" && !deFoto(x, k) && v !== T(x.wl_keys, k);
+      };
       const mio = function (k) {
-        const vm = T(lm, k), vc = T(lc, k), vb = T(lb, k), am = L(m, "manual_keys").indexOf(k) !== -1, ac = L(c, "manual_keys").indexOf(k) !== -1;
+        const vm = T(lm, k), vc = T(lc, k), vb = T(lb, k), am = deMano(m, k), ac = deMano(c, k), fm = deFoto(m, k), fc = deFoto(c, k);
         if (vm === vc) return am || !ac;
         if (vc === vb || env.some(function (e) { return e && T(e.labs, k) === vc; })) return true;
         if (vm === vb) return false;
         if (am !== ac) return am;
-        if (am) return by(m, k) !== by(c, k) ? by(m, k) > by(c, k) : t(m) > t(c);
+        if (am) return by(m, k) && by(c, k) && by(m, k) !== by(c, k) ? by(m, k) > by(c, k) : t(m) > t(c);
+        if (fm !== fc) {   // foto contra robot: la misma regla que el sync (la foto, solo si su toma es posterior o el robot no trae valor)
+          const f = fm ? m : c, w = fm ? c : m, vw = fm ? vc : vm, gana = vw === "" || labEsRechazada(vw) || (isPlainObject(f.ia_ts) ? f.ia_ts[k] : 0) > _wlTomaDe(w, k);
+          return fm ? gana : !gana;
+        }
         return rob(m) !== rob(c) ? rob(m) > rob(c) : t(m) > t(c);
       };
       const g = rob(m) !== rob(c) ? (rob(m) > rob(c) ? m : c) : (t(m) > t(c) ? m : c), o = g === m ? c : m;   // lo demás, del que tiene al robot más nuevo
@@ -17409,10 +17457,11 @@ function plExportBackup() {
         if (q.indexOf(k) !== i) return;
         const x = mio(k) ? m : c, l = x === m ? lm : lc;
         if (l[k] !== undefined) r.labs[k] = l[k];
-        if (L(x, "manual_keys").indexOf(k) !== -1) mk.push(k);
+        if (g.source === "winlab" ? deMano(x, k) : L(x, "manual_keys").indexOf(k) !== -1) mk.push(k);
         if (L(x, "ia_keys").indexOf(k) !== -1) ia.push(k);
         if (isPlainObject(x.manual_by) && x.manual_by[k]) mb[k] = x.manual_by[k];
         if (isPlainObject(x.wl_keys) && x.wl_keys[k] !== undefined) wk[k] = x.wl_keys[k];
+        else if (g.source !== "winlab" && x.source === "winlab" && T(l, k) && !deMano(x, k) && !deFoto(x, k)) wk[k] = T(l, k);   // en un control a mano: esto lo puso el robot
         if (T(l, k)) ts[k] = _wlTomaDe(x, k);
       });
       const pon = function (c2, v) { if (v) r[c2] = v; else delete r[c2]; };
@@ -17420,10 +17469,35 @@ function plExportBackup() {
       if (g.wl_reps || g.wl_toma) pon("wl_ts", _wlTsCorto(ts, g.wl_toma));
       const it = {}; ia.forEach(function (k) { const x = mio(k) ? m : c; if (isPlainObject(x.ia_ts) && x.ia_ts[k] !== undefined) it[k] = x.ia_ts[k]; }); pon("ia_ts", Object.keys(it).length && it);
       r.incidencia = !!c.incidencia === !!(b.v && b.v.incidencia) ? !!m.incidencia : !!c.incidencia;
-      r.extra = _firma(c.extra) === ((b.v && b.v.extra) || _firma([])) ? L(m, "extra") : _firma(m.extra) === ((b.v && b.v.extra) || _firma([])) || t(c) > t(m) ? L(c, "extra") : L(m, "extra");
+      r.extra = _extraUnir(m, b, c, t(c) > t(m));
       const arch = ["source_file", "source_file_type", "source_file_name", "source_storage_bucket", "source_storage_path", "source_file_stripped"], hay = function (x) { return !!(x.source_file || x.source_storage_path || x.source_file_stripped); };
       if (hay(o) && !hay(g)) arch.forEach(function (c2) { r[c2] = o[c2]; });
       return r;
+    }
+    // Otros labs (los que se agregan con nombre): si los dos cambiaron la lista, se decide uno por uno.
+    function _extraUnir(m, b, c, ganaNube) {
+      const l = function (x) { return Array.isArray(x.extra) ? x.extra : []; }, sb = (b.v && b.v.extra) || _firma([]);
+      if (_firma(l(c)) === sb) return l(m);
+      if (_firma(l(m)) === sb) return l(c);
+      const M = _extraMapa(l(m)), C = _extraMapa(l(c)), B = b.v ? (b.v.ex || (sb === _firma([]) ? {} : null)) : {};
+      if (!M || !C || !B) return ganaNube ? l(c) : l(m);
+      const N = function (e) { return toSafeString(e && e.nombre).trim(); }, vacio = function (e) { return !N(e) && !toSafeString(e && e.valor).trim(); };
+      const igualC = function (n) { return C[n] === B[n] || (b.d || []).some(function (e) { return e && e.ex && e.ex[n] === C[n]; }); };   // en la nube nadie más lo tocó
+      const out = [];
+      l(m).forEach(function (e) {
+        const n = N(e); if (vacio(e)) { out.push(e); return; }
+        if (C[n] === undefined) { if (B[n] !== M[n]) out.push(e); return; }
+        if (C[n] === M[n] || igualC(n) || (M[n] !== B[n] && !ganaNube)) out.push(e); else out.push(l(c).find(function (x) { return N(x) === n && !vacio(x); }));
+      });
+      l(c).forEach(function (e) { const n = N(e); if (!vacio(e) && M[n] === undefined && !igualC(n)) out.push(e); });
+      return out;
+    }
+    // Un control sin los valores que puso el robot. Para el nombre de WinLab que se marcó como de OTRA persona.
+    function _labSinRobot(x) {
+      const de = new Set((x.manual_keys || []).concat(x.ia_keys || [])), y = Object.assign({}, x, { labs: {} });
+      Object.keys(x.labs || {}).forEach(function (c) { if (de.has(c)) y.labs[c] = x.labs[c]; });
+      ["wl_reps", "wl_toma", "wl_ts", "wl_id", "wl_keys"].forEach(function (f) { delete y[f]; });
+      return y;
     }
     // `mia` y `nube`: notas con labHistory y checklist (para __lab_deleted). B: _histBaseDe().lab o null.
     function _labsUnir(mia, B, nube) {
@@ -17431,6 +17505,13 @@ function plExportBackup() {
       const de = function (n) { return (Array.isArray(n.labHistory) ? n.labHistory : []).filter(function (s) { return s && s.fecha; }); };
       const mios = de(mia), suyos = de(nube), mM = marcas(mia), mN = marcas(nube), out = [];
       const una = function (m, c) {   // lo que queda de una fecha; m o c faltan si no está aquí o en la nube
+        const w = m && c && B && B[m.fecha] && B[m.fecha].w; if (!w) return una1(m, c);
+        // «Es de otra persona»: un lado ya quitó los labs de ese nombre (sin wl_id) y el otro todavía los trae: no regresan.
+        if (m.source === "winlab" && c.source === "winlab" && !!m.wl_id !== !!c.wl_id && (m.wl_id || c.wl_id) === w) return _labControlUnir(m.wl_id ? _labSinRobot(m) : m, B[m.fecha], c.wl_id ? _labSinRobot(c) : c);
+        const r = una1(m, c), id = m.wl_id && m.wl_id !== w && c.wl_id === w ? m.wl_id : c.wl_id && c.wl_id !== w && m.wl_id === w ? c.wl_id : "";
+        return r && id && r.wl_id !== id ? Object.assign({}, r, { wl_id: id }) : r;   // «es el mismo paciente»: queda a su nombre nuevo
+      };
+      const una1 = function (m, c) {
         const f = (m || c).fecha, t = function (x) { return x.client_updated_at || 0; };
         const fm = m ? _firma(m, _LAB_OMITE) : "", fc = c ? _firma(c, _LAB_OMITE) : "";
         if (m && c && fm === fc) return t(m) >= t(c) ? m : c;
@@ -23970,39 +24051,39 @@ function plExportBackup() {
       // Estudio cards
       let estudiosHtml = "";
       estudios.forEach((est, i) => {
-        const eid = ek + "_" + i;
+        const eid = ek + "_" + i, f = _firma(est);   // los botones llevan la firma: la lista puede reordenarse con la tarjeta en pantalla
         const isImg = est.file_type && est.file_type.startsWith('image/');
         const isPdf = est.file_type === 'application/pdf' || (!est.file_type && est.file);
         let attachHtml = "";
         if (est.file && isImg) {
           attachHtml = `<div class="imagen-preview" style="margin-top:5px">
-        <img src="data:${esc(est.file_type)};base64,${esc(est.file)}" onclick="openEstudioFile('${k}','${activeFecha}',${i})" style="max-width:100%;max-height:140px;border-radius:5px;cursor:pointer;display:block"/>
-        <button class="img-del-btn" onclick="removeEstudioFile('${k}','${activeFecha}',${i})">✕</button></div>`;
+        <img src="data:${esc(est.file_type)};base64,${esc(est.file)}" onclick="openEstudioFile('${k}','${activeFecha}',${i},'${f}')" style="max-width:100%;max-height:140px;border-radius:5px;cursor:pointer;display:block"/>
+        <button class="img-del-btn" onclick="removeEstudioFile('${k}','${activeFecha}',${i},'${f}')">✕</button></div>`;
         } else if (est.file && isPdf) {
-          attachHtml = `<div class="imagen-pdf-chip" onclick="openEstudioFile('${k}','${activeFecha}',${i})">
+          attachHtml = `<div class="imagen-pdf-chip" onclick="openEstudioFile('${k}','${activeFecha}',${i},'${f}')">
         📄 ${esc(est.file_name || "Archivo.pdf")}
-        <button class="pdf-del-btn" onclick="event.stopPropagation();removeEstudioFile('${k}','${activeFecha}',${i})">✕</button></div>`;
+        <button class="pdf-del-btn" onclick="event.stopPropagation();removeEstudioFile('${k}','${activeFecha}',${i},'${f}')">✕</button></div>`;
         }
         let linkHtml = "";
         if (est.link) {
           const disp = est.link.length > 40 ? est.link.slice(0, 40) + "…" : est.link;
           const href = _safeHref(est.link);
           linkHtml = `<div class="imagen-link-chip">🔗 ${href ? `<a href="${esc(href)}" target="_blank" rel="noopener">${esc(disp)}</a>` : esc(disp)}
-        <button class="link-del-btn" onclick="removeEstudioLink('${k}','${activeFecha}',${i})">✕</button></div>`;
+        <button class="link-del-btn" onclick="removeEstudioLink('${k}','${activeFecha}',${i},'${f}')">✕</button></div>`;
         }
         const tipoOpts = TIPOS.map(t => `<option ${t === est.tipo ? 'selected' : ''}>${t}</option>`).join("");
         estudiosHtml += `<div class="estudio-card">
       <div class="estudio-header">
-        <select class="estudio-tipo-select" onchange="updateEstudioTipo('${k}','${activeFecha}',${i},this.value)">${tipoOpts}</select>
-        <button class="estudio-del" onclick="removeEstudio('${k}','${activeFecha}',${i})" title="Quitar estudio">✕</button>
+        <select class="estudio-tipo-select" onchange="updateEstudioTipo('${k}','${activeFecha}',${i},this.value,'${f}')">${tipoOpts}</select>
+        <button class="estudio-del" onclick="removeEstudio('${k}','${activeFecha}',${i},'${f}')" title="Quitar estudio">✕</button>
       </div>
       <textarea class="estudio-desc" rows="2" placeholder="Descripción / hallazgos..."
-        onchange="updateEstudioDesc('${k}','${activeFecha}',${i},this.value)">${esc(est.descripcion || "")}</textarea>
+        onchange="updateEstudioDesc('${k}','${activeFecha}',${i},this.value,'${f}',this)">${esc(est.descripcion || "")}</textarea>
       <div class="estudio-attachments">
         ${!est.file ? `<button class="img-tool-btn" onclick="triggerEstudioFile('${k}','${activeFecha}',${i},'${eid}')">📎 Adjuntar</button>` : ""}
-        ${!est.link ? `<button class="img-tool-btn" onclick="promptEstudioLink('${k}','${activeFecha}',${i})">🔗 Link</button>` : ""}
+        ${!est.link ? `<button class="img-tool-btn" onclick="promptEstudioLink('${k}','${activeFecha}',${i},'${f}')">🔗 Link</button>` : ""}
         <input type="file" id="ef-${eid}" accept="image/*,application/pdf" style="display:none"
-          onchange="handleEstudioFile('${k}','${activeFecha}',${i},this)"/>
+          onchange="handleEstudioFile('${k}','${activeFecha}',${i},this,'${f}')"/>
       </div>
       ${attachHtml}${linkHtml}
     </div>`;
@@ -24060,10 +24141,30 @@ function plExportBackup() {
       _refreshImgSec(k);
     }
 
-    function removeEstudio(k, fecha, idx) {
+    // Dónde está ahora el estudio que se pintó con la firma `f`. La mezcla con la nube puede mover la lista mientras la tarjeta
+    // sigue en pantalla: con solo el índice, la X quitaba otro estudio. -1 = ya no está. Sin firma, el índice tal cual.
+    const _estAhora = {};   // "k|fecha|firma" → firma después de editarlo aquí (adjuntar tarda y mientras se puede escribir)
+    function _estIdx(k, fecha, entry, idx, f) {
+      const l = (entry && entry.estudios) || [];
+      if (f === undefined) return l[idx] ? idx : -1;
+      for (let n = 0; f && n < 30; n++) {
+        if (l[idx] && _firma(l[idx]) === f) return idx;
+        const i = l.findIndex(function (x) { return _firma(x) === f; }); if (i !== -1) return i;
+        const s = _estAhora[k + "|" + fecha + "|" + f]; if (s === f) break; f = s;
+      }
+      return -1;
+    }
+    function _estPon(k, fecha, est, cambios) {
+      const a = _firma(est); Object.assign(est, cambios);
+      _estAhora[k + "|" + fecha + "|" + a] = _firma(est);
+    }
+    function _estYaNo(k) { _refreshImgSec(k); _plToast("Ese estudio cambió en otro equipo. Revisa la lista y vuelve a intentarlo.", "#b45309", 7000); }
+
+    function removeEstudio(k, fecha, idx, f) {
       const nd = getNote(k);
       const entry = nd.imagenHistory.find(e => e.fecha === fecha);
-      if (!entry) return;
+      idx = _estIdx(k, fecha, entry, idx, f);
+      if (idx < 0) return _estYaNo(k);
       _undoPush(k, "quitar estudio de imagen " + fmtDateChip(fecha));
       entry.estudios.splice(idx, 1);
       if (entry.estudios.length === 0) {
@@ -24075,19 +24176,27 @@ function plExportBackup() {
       _refreshImgSec(k);
     }
 
-    function updateEstudioTipo(k, fecha, idx, val) {
+    function updateEstudioTipo(k, fecha, idx, val, f) {
       const nd = getNote(k);
       const entry = nd.imagenHistory.find(e => e.fecha === fecha);
-      if (!entry || !entry.estudios[idx]) return;
-      entry.estudios[idx].tipo = val;
+      idx = _estIdx(k, fecha, entry, idx, f);
+      if (idx < 0) return _estYaNo(k);
+      _estPon(k, fecha, entry.estudios[idx], { tipo: val });
       noteData[k] = nd; saveNote(k, nd);
       _refreshImgSec(k);
     }
-    function updateEstudioDesc(k, fecha, idx, val) {
+    function updateEstudioDesc(k, fecha, idx, val, f, el) {
       const nd = getNote(k);
-      const entry = nd.imagenHistory.find(e => e.fecha === fecha);
-      if (!entry || !entry.estudios[idx]) return;
-      entry.estudios[idx].descripcion = val;
+      let entry = nd.imagenHistory.find(e => e.fecha === fecha);
+      idx = _estIdx(k, fecha, entry, idx, f);
+      if (idx < 0) {
+        if (f === undefined || !toSafeString(val).trim()) return _estYaNo(k);
+        // Otra persona quitó o cambió ese estudio mientras aquí se escribía: lo escrito se queda como estudio aparte.
+        if (!entry) nd.imagenHistory.push(entry = { fecha: fecha, estudios: [] });
+        const sel = el && el.closest(".estudio-card") && el.closest(".estudio-card").querySelector(".estudio-tipo-select");
+        entry.estudios.push({ tipo: (sel && sel.value) || "RX", descripcion: val, file: "", file_type: "", file_name: "", link: "" });
+        _plToast("Ese estudio cambió en otro equipo: lo que escribiste quedó como estudio aparte.", "#b45309", 7000);
+      } else _estPon(k, fecha, entry.estudios[idx], { descripcion: val });
       noteData[k] = nd; saveNote(k, nd);
       _refreshImgSec(k);
     }
@@ -24096,7 +24205,7 @@ function plExportBackup() {
       document.getElementById("ef-" + eid)?.click();
     }
 
-    async function handleEstudioFile(k, fecha, idx, input) {
+    async function handleEstudioFile(k, fecha, idx, input, f) {
       const file = input.files[0]; if (!file) return;
       input.value = "";
       // El archivo va INLINE en la nota (localStorage, versiones, Regresar, outbox y fila de la nube en cada guardado):
@@ -24114,50 +24223,53 @@ function plExportBackup() {
       }
       const nd = getNote(k);
       const entry = nd.imagenHistory.find(e => e.fecha === fecha);
-      if (!entry || !entry.estudios[idx]) return;
-      entry.estudios[idx].file = base64;
-      entry.estudios[idx].file_type = ftype;
-      entry.estudios[idx].file_name = file.name;
+      idx = _estIdx(k, fecha, entry, idx, f);
+      if (idx < 0) return _estYaNo(k);
+      _estPon(k, fecha, entry.estudios[idx], { file: base64, file_type: ftype, file_name: file.name });
       noteData[k] = nd; saveNote(k, nd);
       _refreshImgSec(k);
     }
 
-    function promptEstudioLink(k, fecha, idx) {
+    function promptEstudioLink(k, fecha, idx, f) {
       let url = prompt("URL del estudio:");
       if (!url) return;
       if (!/^https?:\/\//i.test(url)) url = "https://" + url;
       const nd = getNote(k);
       const entry = nd.imagenHistory.find(e => e.fecha === fecha);
-      if (!entry || !entry.estudios[idx]) return;
-      entry.estudios[idx].link = url;
+      idx = _estIdx(k, fecha, entry, idx, f);
+      if (idx < 0) return _estYaNo(k);
+      _estPon(k, fecha, entry.estudios[idx], { link: url });
       noteData[k] = nd; saveNote(k, nd);
       _refreshImgSec(k);
     }
 
-    function removeEstudioFile(k, fecha, idx) {
+    function removeEstudioFile(k, fecha, idx, f) {
       const nd = getNote(k);
       const entry = nd.imagenHistory.find(e => e.fecha === fecha);
-      if (!entry || !entry.estudios[idx]) return;
+      idx = _estIdx(k, fecha, entry, idx, f);
+      if (idx < 0) return _estYaNo(k);
       _undoPush(k, "quitar archivo de estudio " + fmtDateChip(fecha));
-      entry.estudios[idx].file = ""; entry.estudios[idx].file_type = ""; entry.estudios[idx].file_name = "";
+      _estPon(k, fecha, entry.estudios[idx], { file: "", file_type: "", file_name: "" });
       noteData[k] = nd; saveNote(k, nd);
       _refreshImgSec(k);
     }
 
-    function removeEstudioLink(k, fecha, idx) {
+    function removeEstudioLink(k, fecha, idx, f) {
       const nd = getNote(k);
       const entry = nd.imagenHistory.find(e => e.fecha === fecha);
-      if (!entry || !entry.estudios[idx]) return;
+      idx = _estIdx(k, fecha, entry, idx, f);
+      if (idx < 0) return _estYaNo(k);
       _undoPush(k, "quitar enlace de estudio " + fmtDateChip(fecha));
-      entry.estudios[idx].link = "";
+      _estPon(k, fecha, entry.estudios[idx], { link: "" });
       noteData[k] = nd; saveNote(k, nd);
       _refreshImgSec(k);
     }
 
-    function openEstudioFile(k, fecha, idx) {
+    function openEstudioFile(k, fecha, idx, f) {
       const nd = getNote(k);
       const entry = nd.imagenHistory.find(e => e.fecha === fecha);
-      if (!entry || !entry.estudios[idx]) return;
+      idx = _estIdx(k, fecha, entry, idx, f);
+      if (idx < 0) return _estYaNo(k);
       const est = entry.estudios[idx];
       if (!est.file) return;
       if (est.file_type && est.file_type.startsWith('image/')) {
@@ -24968,12 +25080,12 @@ function plExportBackup() {
       // Extra labs
       let extraRows = "";
       extra.forEach((ex, i) => {
-        extraRows += `<div class="lab-extra-row">
+        extraRows += `<div class="lab-extra-row" data-f="${_firma(ex)}">
       <input class="lab-extra-name" value="${esc(ex.nombre || "")}" placeholder="Nombre del lab / cultivo..."
-        onchange="updateExtraLab('${k}','${activeFecha}',${i},'nombre',this.value)"/>
+        onchange="updateExtraLab('${k}','${activeFecha}',${i},'nombre',this.value,this)"/>
       <input class="lab-extra-val" value="${esc(ex.valor || "")}" placeholder="Resultado"
-        onchange="updateExtraLab('${k}','${activeFecha}',${i},'valor',this.value)"/>
-      <button class="lab-extra-del" onclick="removeExtraLab('${k}','${activeFecha}',${i})" title="Quitar">✕</button>
+        onchange="updateExtraLab('${k}','${activeFecha}',${i},'valor',this.value,this)"/>
+      <button class="lab-extra-del" onclick="removeExtraLab('${k}','${activeFecha}',${i},this)" title="Quitar">✕</button>
     </div>`;
       });
       const extrasId = "labextras-" + k.replace(/[^a-zA-Z0-9]/g, '_');
@@ -26746,6 +26858,7 @@ Esquema exacto a devolver (deja "" si el campo no está en el documento, false p
       if (!snap.labs) snap.labs = {};
       snap.labs[labKey] = value;
       _markManualLabKey(snap, labKey); snap.client_updated_at = Date.now();
+      if (isPlainObject(snap.manual_by) && snap.manual_by[labKey]) snap.manual_by[labKey] = Object.assign({}, snap.manual_by[labKey], { t: new Date().toISOString() });   // la corrección más reciente es esta
       // keep nd.labs in sync with latest snapshot for export
       const dates = nd.labHistory.map(s => s.fecha).sort((a, b) => b.localeCompare(a));
       if (fecha === dates[0]) nd.labs = { ...snap.labs };
@@ -27044,10 +27157,17 @@ Esquema exacto a devolver (deja "" si el campo no está en el documento, false p
       if (labsEl) labsEl.outerHTML = renderLabSection(nd, k);
     }
 
-    function removeExtraLab(k, fecha, idx) {
+    // El renglón pintado se busca por su firma (data-f): la mezcla con la nube puede mover la lista con la tarjeta en pantalla.
+    function _extraIdx(l, idx, el) {
+      const f = el && el.closest(".lab-extra-row") ? el.closest(".lab-extra-row").dataset.f : undefined;
+      if (f === undefined || (l[idx] && _firma(l[idx]) === f)) return l[idx] ? idx : -1;
+      return l.findIndex(function (x) { return _firma(x) === f; });
+    }
+    function removeExtraLab(k, fecha, idx, el) {
       const nd = getNote(k);
       let snap = nd.labHistory.find(s => s.fecha === fecha);
       if (!snap || !snap.extra) return;
+      idx = _extraIdx(snap.extra, idx, el); if (idx < 0) { _rerenderCardSoft(k); return; }
       snap.extra.splice(idx, 1);
       snap.client_updated_at = Date.now();
       noteData[k] = nd; saveNote(k, nd);
@@ -27055,11 +27175,19 @@ Esquema exacto a devolver (deja "" si el campo no está en el documento, false p
       if (labsEl) labsEl.outerHTML = renderLabSection(nd, k);
     }
 
-    function updateExtraLab(k, fecha, idx, field, value) {
+    function updateExtraLab(k, fecha, idx, field, value, el) {
       const nd = getNote(k);
       let snap = nd.labHistory.find(s => s.fecha === fecha);
-      if (!snap || !snap.extra || !snap.extra[idx]) return;
+      if (!snap) return;
+      if (!snap.extra) snap.extra = [];
+      idx = _extraIdx(snap.extra, idx, el);
+      const fila = el && el.closest(".lab-extra-row");
+      if (idx < 0) {   // otra persona lo quitó o cambió mientras aquí se escribía: lo escrito no se pierde
+        if (!fila || !toSafeString(value).trim()) { _rerenderCardSoft(k); return; }
+        const q = fila.querySelectorAll("input"); idx = snap.extra.push({ nombre: q[0] ? q[0].value : "", valor: q[1] ? q[1].value : "" }) - 1;
+      }
       snap.extra[idx][field] = value;
+      if (fila) fila.dataset.f = _firma(snap.extra[idx]);
       snap.client_updated_at = Date.now();
       noteData[k] = nd; saveNote(k, nd);
     }
