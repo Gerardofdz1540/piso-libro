@@ -13030,8 +13030,10 @@ function plExportBackup() {
         const v = toSafeString(cur[f]);
         out[f] = v.trim() ? v : bm[f];
       });
-      if (dirty.indexOf("labHistory") !== -1) out.labHistory = _labsDeCola(item.data, cur);
-      if (dirty.indexOf("imagenHistory") !== -1) out.imagenHistory = _imgDeCola(item, cur.imagenHistory) || out.imagenHistory;
+      // Labs e imagen: si siguen marcados aquí, la nota en memoria ya los trae mezclados; si no, lo del ítem sobre ella.
+      const _suc = _dirtyUnion(key), hB = item.hB || {};
+      if (dirty.indexOf("labHistory") !== -1) out.labHistory = _suc.has("labHistory") ? cur.labHistory : _labsUnir(item.data, hB.lab, cur);
+      if (dirty.indexOf("imagenHistory") !== -1 && (hB.img || _suc.has("imagenHistory"))) out.imagenHistory = _suc.has("imagenHistory") ? cur.imagenHistory : _imgUnir(item.data.imagenHistory, hB.img, cur.imagenHistory);
       // 21 oct 2026: un ítem sin 'checklist' ni ck_* en su lista (solo Guardia o diagramas) sube el checklist VIGENTE,
       // no su foto: _checklistMergeRemote tomaba como «cambiadas aquí» las casillas, signos, Cultivos o R1 que un colega
       // cambió después de encolar, y el reintento las regresaba en la base. buildChecklistForSync sigue armando el meta
@@ -13181,9 +13183,8 @@ function plExportBackup() {
         newItem.ckB = _ckUnion(newItem.key);
         Object.keys(newItem.ckB).forEach(function (c) { if (c === "pm_fecha" || PM_DIA.indexOf(c) !== -1) return; if (c !== "dispositivos" && c !== "cirugias") newItem.ckB[c] = ""; else if (newItem.ckB[c].length > 40000) newItem.ckB[c] = "x"; });
       }
-      if (newItem.type === "note" && Array.isArray(newItem.dirty) && newItem.dirty.indexOf("imagenHistory") !== -1) {
-        const _pi = _findPatientByKey(newItem.key), _bi = _pi && _pi._supa_id ? _noteBaseline[_pi._supa_id] : null;
-        if (_bi) newItem.imgB = _imgFirmas(_bi.imagen_history);   // ver _imgDeCola
+      if (newItem.type === "note" && Array.isArray(newItem.dirty) && newItem.hB === undefined && newItem.dirty.some(function (f) { return f === "labHistory" || f === "imagenHistory"; })) {
+        const _hb = _histBaseK(newItem.key); if (_hb) newItem.hB = _hb;   // ver _labsUnir / _imgUnir
       }
       // Deduplicar: reemplazar entrada existente del mismo tipo/clave
       const idx = q.findIndex(x => {
@@ -13206,7 +13207,7 @@ function plExportBackup() {
         if (newItem.type === "note" || newItem.type === "patient") {
           const a = q[idx].dirty, b = newItem.dirty;
           newItem.dirty = (Array.isArray(a) && Array.isArray(b)) ? Array.from(new Set(a.concat(b))) : null;
-          if (newItem.type === "note" && Array.isArray(a) && a.indexOf("imagenHistory") !== -1) newItem.imgB = q[idx].imgB;
+          if (newItem.type === "note" && newItem.hB === undefined && q[idx].hB) newItem.hB = q[idx].hB;
           if (newItem.type === "note") newItem.ckB = q[idx].ckB ? Object.assign({}, newItem.ckB, q[idx].ckB) : null;
         }
         q[idx] = newItem;
@@ -15212,7 +15213,9 @@ function plExportBackup() {
           }
           await _restoreStrippedLabSources(patientId, row.lab_history);
         }
+        const _hn = _histMande(patientId, row);
         const data = await _sUpsert("notes", row, "patient_id");
+        _histLlego(patientId, _hn);
         // Base = la checklist de ESTE dispositivo (no la mezcla): el próximo diff solo ve sus cambios nuevos y no toma
         // las llaves del colega que aquí aún no llegan como "cambios locales".
         // Un ítem de la cola (deCola) trae la foto de cuando se encoló: a la base solo pasan las llaves que llevó.
@@ -16024,6 +16027,7 @@ function plExportBackup() {
       const b = _noteBaseline[patientId] || {};
       NOTE_ROW_COLS.forEach(function (c) { if (row[c] !== undefined) b[c] = _baselineClone(row[c]); });
       _noteBaseline[patientId] = b;
+      if (row.lab_history || row.imagen_history) { const h = _histBase[patientId] || (_histBase[patientId] = {}); if (row.lab_history) h.lab = b.lab_history; if (row.imagen_history) h.img = b.imagen_history; }
     }
     // Campos que difieren de la última fila remota conocida, para guardados SIN campos marcados (imagen, labs, ✨ IA,
     // plantillas, ➕ Hoy, restaurar versión…). Sin esto el ítem del outbox iba sin lista ("fila completa"): al volver la
@@ -16137,6 +16141,8 @@ function plExportBackup() {
             // viaja con el ítem del outbox.
             const dirtySnapshot = _takePendingDirty(k);
             const pushStart = Date.now();
+            // Una carga o un evento pudo mezclar labs o imagen en la nota vigente después de programar este guardado.
+            if (dirtySnapshot && noteData[k] && noteData[k] !== d) ["labHistory", "imagenHistory"].forEach(function (f) { if (dirtySnapshot.has(f) && Array.isArray(noteData[k][f])) d[f] = noteData[k][f]; });
             const _enVuelo = _inflightDirty[k], _toque = _localFieldTouch[k] || {};
             _inflightDirty[k] = dirtySnapshot || new Set();
             // Casillas de este paciente que esperan en la cola: van en esta misma subida (sus valores ya están en `d`), porque al
@@ -16151,8 +16157,8 @@ function plExportBackup() {
               // Un evento de un colega pudo quitar de la memoria el lab o la imagen que aún espera en la cola: se vuelve a poner.
               // No si ese campo ya va en otra subida de aquí (la cola tiene una versión anterior).
               if (!dirtySnapshot.has(f) && x.data && !(_enVuelo && _enVuelo.has(f)) && !(_toque[f] > x.ts)) {
-                if (f === "labHistory") d.labHistory = _labsDeCola(x.data, d);
-                if (f === "imagenHistory") d.imagenHistory = _imgDeCola(x, d.imagenHistory) || d.imagenHistory;
+                if (f === "labHistory") d.labHistory = _labsUnir(x.data, x.hB && x.hB.lab, d);
+                if (f === "imagenHistory") d.imagenHistory = _imgUnir(x.data.imagenHistory, (x.hB && x.hB.img) || {}, d.imagenHistory);
                 if (noteData[k] && noteData[k] !== d && (f === "labHistory" || f === "imagenHistory")) noteData[k][f] = d[f];
               }
               if (NOTE_META_FIELDS.indexOf(f) === -1) dirtySnapshot.add(f); }); });   // textos y labs que esperan en la cola: van juntos
@@ -16250,8 +16256,8 @@ function plExportBackup() {
         dirty.forEach(function (f) {
           if (enRT && (sucios.has(f) || (RT_CAMPOS.indexOf(f) === -1 && f.indexOf("ck_") !== 0 && !(f === "checklist" && it.ckB)))) return;
           aplicado = true;
-          if (f === "labHistory") nd.labHistory = _labsDeCola(src, { labHistory: nd.labHistory, checklist: _ckNube });
-          else if (f === "imagenHistory") { if (Array.isArray(src.imagenHistory)) nd.imagenHistory = _imgDeCola(it, nd.imagenHistory) || (enRT ? nd.imagenHistory : src.imagenHistory); }
+          if (f === "labHistory") nd.labHistory = _labsUnir(src, it.hB && it.hB.lab, { labHistory: nd.labHistory, checklist: _ckNube });
+          else if (f === "imagenHistory") { if (Array.isArray(src.imagenHistory)) nd.imagenHistory = it.hB && it.hB.img ? _imgUnir(src.imagenHistory, it.hB.img, nd.imagenHistory) : enRT ? _imgUnir(src.imagenHistory, {}, nd.imagenHistory) : src.imagenHistory; }
           else if (f === "checklist") { nd.checklist = _ckAplicar(nd.checklist, src.checklist, _outboxCkToca(it)); }
           else if (f.indexOf("ck_") === 0) { const ck = f.slice(3); if (!nd.checklist) nd.checklist = {}; if (src.checklist && src.checklist[ck] !== undefined && dirty.indexOf("checklist") === -1) nd.checklist = _ckAplicar(nd.checklist, src.checklist, Object.assign({}, { [ck]: (it.ckB && it.ckB[ck]) || "" })); }
           else if (enRT && f === "entrega" && src.entrega !== undefined) nd.entrega = _guardiaConNuevos(src.entrega, nd.entrega, baseAntes);
@@ -16363,6 +16369,8 @@ function plExportBackup() {
       const prev = noteData;
       Object.keys(prev).forEach(function (k) { if (_ckVisto[k]) { try { _ckAnotar(k, prev[k]); } catch (_) {} } });
       noteData = loadedNotes || {};
+      const _cruda = {};   // labs e imagen tal como llegaron, antes de poner la cola
+      Object.keys(noteData).forEach(function (k) { const n = noteData[k]; if (isPlainObject(n)) _cruda[k] = { labHistory: n.labHistory, imagenHistory: n.imagenHistory, checklist: Object.assign({}, n.checklist) }; });
       try { _applyOutboxOverlay(noteData); } catch (e) { safeLog("_applyOutboxOverlay:", e); }
       // Preservar campos que el usuario está editando ahora mismo (_dirtyFields) Y los que ya
       // tienen un push programado/en vuelo (_pendingDirty): si el iPad vuelve del segundo plano
@@ -16383,11 +16391,17 @@ function plExportBackup() {
             // Solo lo que cambió aquí (antes la copia vieja entera tapaba lo recién bajado y luego se subía).
             const t = _ckUnion(k); dirty.forEach(function (f) { if (f.indexOf("ck_") === 0 && t[f.slice(3)] === undefined) t[f.slice(3)] = ""; });
             noteData[k].checklist = _ckAplicar(noteData[k].checklist, prevNd.checklist, t);
+          } else if ((field === "labHistory" || field === "imagenHistory") && _cruda[k]) {
+            // Lo que un compañero cambió mientras este equipo tenía lo suyo sin subir se conserva (antes ganaba la copia vieja entera).
+            const B = _histBaseK(k);
+            if (field === "labHistory") noteData[k].labHistory = _labsUnir(prevNd, B && B.lab, _cruda[k]);
+            else noteData[k].imagenHistory = B && B.img ? _imgUnir(prevNd.imagenHistory, B.img, _cruda[k].imagenHistory) : prevNd.imagenHistory;
           } else {
             noteData[k][field] = prevNd[field];
           }
         });
       });
+      Object.keys(_noteBaseline).forEach(_histFijar);
       _keepRecentLocal(prev, loadedNotes && loadedNotes.__loadStartTs);
       Object.keys(noteData).forEach(function (k) { if (isPlainObject(noteData[k])) { try { _ckTrasNube(k, _dirtyUnion(k)); } catch (_) {} } });
       try { const _pw = document.getElementById("plne-back"); if (_plneKey && noteData[_plneKey] && _pw && _pw.classList.contains("show")) _plnePmIgualar(noteData[_plneKey].checklist || {}); } catch (_) {}
@@ -16898,7 +16912,7 @@ function plExportBackup() {
             if (pendingPatient) _applyOutboxPatientFields(latest, pendingPatient);
             const latestKey = pid(latest);
             if (sn) {
-              _noteBaselineSet(newRow.id, sn);
+              _noteBaselineSet(newRow.id, sn); _histFijar(newRow.id);
               // Usar la identidad vigente: puede cambiar la cama/exp mientras se descarga la nota.
               const _one = {}; _one[latestKey] = _noteFromRemoteRow(sn, lsGetNote(latestKey));
               try { _applyOutboxOverlay(_one); } catch (e) { safeLog("[RT] cola sobre la nota nueva:", e); }
@@ -17265,38 +17279,89 @@ function plExportBackup() {
     // Merge de labHistory por fecha con resolución LWW (last-write-wins por client_updated_at).
     // Si hasLocalDirty=false el usuario no tiene ediciones pendientes → usar remote directamente.
     // Si hasLocalDirty=true: unión de fechas; para la misma fecha gana el timestamp más reciente.
-    // Lo que espera en la cola se pone sobre la nota `d` por diferencias, nunca la copia entera: así no regresa lo que un
-    // compañero borró o corrigió mientras tanto. Labs: una fecha borrada (__lab_deleted) no vuelve, y en la misma fecha solo
-    // gana la de la cola si es más nueva. Imagen: contra los estudios que había al encolar (it.imgB); sin ellos, null.
-    function _labsDeCola(src, d) {
+    // ── Labs e imagen: mezcla de tres vías (22 dic 2026) ──
+    // Con lo que había (base), lo de aquí y lo de la nube se sabe qué cambió cada quien; nunca se pone una copia entera sobre
+    // otra. Se usa en la carga, en los eventos en vivo, en la cola y en el guardado directo.
+    const _histBase = {};   // id → {lab, img}: última fila de la nube que ya está mezclada en la nota de este equipo
+    const _histDuda = {};   // id → subidas mandadas sin confirmar: pudieron llegar aunque no haya habido respuesta
+    let _histN = 0;
+    function _firma(v, omite) {   // corta y sin depender del orden de las llaves; vacío = ausente
+      const t = function (x) {
+        if (Array.isArray(x)) return x.length ? "[" + x.map(t).join(",") + "]" : "";
+        if (isPlainObject(x)) return Object.keys(x).sort().map(function (c) { if (omite && omite.indexOf(c) !== -1) return ""; const y = t(x[c]); return y ? c + ":" + y : ""; }).filter(Boolean).join("&");
+        return x === undefined || x === null || x === false || x === "" ? "" : JSON.stringify(String(x));
+      }, z = t(v);
+      let h = 0; for (let i = 0; i < z.length; i++) h = (h * 31 + z.charCodeAt(i)) | 0;
+      return z.length + "." + h;
+    }
+    const _LAB_OMITE = ["synced_at", "scraped_at", "client_updated_at", "source_file", "source_file_stripped", "wl_reps", "wl_toma", "wl_ts", "wl_id"];
+    function _labFirmas(l) { const o = {}; (Array.isArray(l) ? l : []).forEach(function (s) { if (s && s.fecha) o[s.fecha] = _firma(s, _LAB_OMITE); }); return o; }
+    function _imgCuenta(h) { const o = {}; (Array.isArray(h) ? h : []).forEach(function (e) { ((e && e.estudios) || []).forEach(function (s) { const f = e.fecha + "|" + _firma(s); o[f] = (o[f] || 0) + 1; }); }); return o; }
+    function _histFijar(id) { const b = _noteBaseline[id]; if (b) _histBase[id] = { lab: b.lab_history, img: b.imagen_history }; }
+    function _histMande(id, row) {
+      if (!row.lab_history && !row.imagen_history) return 0;
+      const n = ++_histN;
+      (_histDuda[id] = _histDuda[id] || []).push({ n: n, lab: row.lab_history ? _labFirmas(row.lab_history) : {}, img: row.imagen_history ? _imgCuenta(row.imagen_history) : {} });
+      return n;
+    }
+    function _histLlego(id, n) { if (n && _histDuda[id]) _histDuda[id] = _histDuda[id].filter(function (x) { return x.n > n; }); }
+    // {lab: fecha → [firma en la base ("" = no estaba), firmas mandadas…], img: {b: base, s: mandadas}}. Sin base conocida, null.
+    function _histBaseDe(id) {
+      const h = id && _histBase[id]; if (!h) return null;
+      const lab = {}, m = {}, b = _labFirmas(h.lab); Object.keys(b).forEach(function (f) { lab[f] = [b[f]]; });
+      (_histDuda[id] || []).forEach(function (d) {
+        Object.keys(d.lab).forEach(function (f) { (lab[f] = lab[f] || [""]); if (lab[f].indexOf(d.lab[f]) < 0) lab[f].push(d.lab[f]); });
+        Object.keys(d.img).forEach(function (f) { m[f] = Math.max(m[f] || 0, d.img[f]); });
+      });
+      return { lab: lab, img: { b: _imgCuenta(h.img), s: m } };
+    }
+    function _histBaseK(k) {
+      const p = _findPatientByKey(k), b = p && _histBaseDe(p._supa_id); if (b) return b;
+      let it = null; try { it = outboxLoad().find(function (x) { return x && x.type === "note" && x.key === k; }); } catch (_) {}
+      return (it && it.hB) || null;   // app abierta sin red: la base con que se encoló
+    }
+    // `mia` y `nube`: notas con labHistory y checklist (para __lab_deleted). B: _histBaseDe().lab o null.
+    function _labsUnir(mia, B, nube) {
       const marcas = function (n) { const x = n && n.checklist && n.checklist.__lab_deleted; return new Set(Array.isArray(x) ? x : []); };
-      const cola = (Array.isArray(src.labHistory) ? src.labHistory : []).filter(function (s) { return s && s.fecha; }), aqui = marcas(src), alla = marcas(d);
-      const out = (Array.isArray(d.labHistory) ? d.labHistory : []).filter(function (s) { return s && !(aqui.has(s.fecha) && !cola.some(function (x) { return x.fecha === s.fecha; })); });
-      cola.forEach(function (s) {
-        const i = out.findIndex(function (x) { return x.fecha === s.fecha; });
-        if (i < 0) { if (!alla.has(s.fecha) || aqui.has(s.fecha)) out.push(s); }
-        else if ((s.client_updated_at || 0) > (out[i].client_updated_at || 0)) out[i] = s;
+      const de = function (n) { return (Array.isArray(n.labHistory) ? n.labHistory : []).filter(function (s) { return s && s.fecha; }); };
+      const mios = de(mia), suyos = de(nube), mM = marcas(mia), mN = marcas(nube), out = [];
+      suyos.forEach(function (c) {
+        const f = c.fecha, m = mios.find(function (x) { return x.fecha === f; });
+        if (!m) { if (!(mM.has(f) && (!B || B[f]))) out.push(c); return; }   // borrada aquí; si no estaba en la base, la volvió a llenar otro
+        const fm = _firma(m, _LAB_OMITE), fc = _firma(c, _LAB_OMITE), tm = m.client_updated_at || 0, tc = c.client_updated_at || 0;
+        if (!B || fm === fc) { out.push(tm >= tc ? m : c); return; }
+        if (B[f] && fm === B[f][0]) { out.push(c); return; }            // aquí no cambió
+        if (B[f] && B[f].indexOf(fc) !== -1) { out.push(m); return; }   // solo cambió aquí
+        // Cambió en los dos: gana el más nuevo, con lo tecleado a mano en el otro que a este le falte.
+        const g = tm > tc ? m : c, o = g === m ? c : m, r = Object.assign({}, g, { labs: Object.assign({}, g.labs) }), mk = Array.isArray(g.manual_keys) ? g.manual_keys.slice() : [];
+        (Array.isArray(o.manual_keys) ? o.manual_keys : []).forEach(function (c2) {
+          if (toSafeString((o.labs || {})[c2]).trim() === "" || toSafeString(r.labs[c2]).trim() !== "") return;
+          r.labs[c2] = o.labs[c2]; if (mk.indexOf(c2) < 0) mk.push(c2);
+          if (isPlainObject(o.manual_by) && o.manual_by[c2]) r.manual_by = Object.assign({}, r.manual_by, { [c2]: o.manual_by[c2] });
+        });
+        if (mk.length) r.manual_keys = mk;
+        out.push(r);
+      });
+      mios.forEach(function (m) {
+        const f = m.fecha; if (suyos.some(function (x) { return x.fecha === f; })) return;
+        if (mN.has(f) && (!mM.has(f) || (B && B[f] && B[f][0] === _firma(m, _LAB_OMITE)))) return;   // la borró otro
+        out.push(m);
       });
       return out.sort(function (a, b) { return toSafeString(b.fecha).localeCompare(toSafeString(a.fecha)); });
     }
-    function _imgFirma(fecha, s) {   // corta y sin depender del orden de las llaves (la base las reordena)
-      const t = Object.keys(s || {}).sort().filter(function (c) { return s[c] !== "" && s[c] !== null && s[c] !== undefined; }).map(function (c) { return c + "=" + JSON.stringify(s[c]); }).join("&");
-      let h = 0; for (let i = 0; i < t.length; i++) h = (h * 31 + t.charCodeAt(i)) | 0;
-      return fecha + "|" + t.length + "|" + h;
-    }
-    function _imgFirmas(hist) { const o = []; (Array.isArray(hist) ? hist : []).forEach(function (e) { ((e && e.estudios) || []).forEach(function (s) { o.push(_imgFirma(e.fecha, s)); }); }); return o; }
-    function _imgDeCola(it, actual) {
-      const cola = it.data && it.data.imagenHistory; if (!Array.isArray(cola) || !Array.isArray(it.imgB)) return null;
-      const base = new Set(it.imgB), mia = new Set(_imgFirmas(cola)), out = [];
-      (Array.isArray(actual) ? actual : []).forEach(function (e) {
-        const l = (e && e.estudios) || [], q = l.filter(function (s) { const f = _imgFirma(e.fecha, s); return !base.has(f) || mia.has(f); });
+    // B: _histBaseDe().img. Se cuenta cuántas veces está cada estudio (puede haber dos iguales).
+    function _imgUnir(mia, B, nube) {
+      const cM = _imgCuenta(mia), cN = _imgCuenta(nube), b = B.b || {}, s = B.s || {}, van = {}, out = [];
+      // Menos los que se quitaron aquí; nunca por debajo de los que aquí quedan (mezclar dos veces da lo mismo).
+      const tope = function (f) { const m = cM[f] || 0; return Math.max(Math.min(cN[f], m), cN[f] - Math.max(0, Math.max(b[f] || 0, s[f] || 0) - m)); };
+      (Array.isArray(nube) ? nube : []).forEach(function (e) {
+        const l = (e && e.estudios) || [], q = l.filter(function (x) { const f = e.fecha + "|" + _firma(x); if ((van[f] || 0) >= tope(f)) return false; van[f] = (van[f] || 0) + 1; return true; });
         if (q.length || !l.length) out.push(Object.assign({}, e, { estudios: q }));
       });
-      const ya = new Set(_imgFirmas(out));
-      cola.forEach(function (e) {
-        const n = ((e && e.estudios) || []).filter(function (s) { const f = _imgFirma(e.fecha, s); return !base.has(f) && !ya.has(f); }); if (!n.length) return;
+      (Array.isArray(mia) ? mia : []).forEach(function (e) {
+        const n = ((e && e.estudios) || []).filter(function (x) { const f = e.fecha + "|" + _firma(x); if (cM[f] <= (b[f] || 0) || (van[f] || 0) >= cM[f]) return false; van[f] = (van[f] || 0) + 1; return true; });   // agregados aquí
         const y = out.find(function (x) { return x.fecha === e.fecha; });
-        if (y) y.estudios = y.estudios.concat(n); else out.push(Object.assign({}, e, { estudios: n }));
+        if (y) y.estudios = y.estudios.concat(n); else if (n.length || !((e && e.estudios) || []).length) out.push(Object.assign({}, e, { estudios: n }));
       });
       return out;
     }
@@ -17401,8 +17466,8 @@ function plExportBackup() {
       }
       const _guardiaBaseAntes = readNoteSyncMeta((_noteBaseline[newRow.patient_id] || {}).checklist).entrega;   // ver _applyOutboxOverlay
       _detectarConflictosCaja(newRow);   // antes de fijar la base nueva
+      const k = pid(p), _hB = _histBaseK(k);
       _noteBaselineSet(newRow.patient_id, newRow);
-      const k = pid(p);
       const existing = noteData[k] || lsGetNote(k) || defaultData();
       // Sucios = en edición + con push programado + push en vuelo: un evento remoto no debe
       // revertir un campo que este dispositivo está a punto de subir (o reintentar por outbox).
@@ -17454,19 +17519,18 @@ function plExportBackup() {
       // BUG-C2/C3 FIX: merge labHistory por fecha (LWW por client_updated_at).
       // Si no hay dirty local → usar remote directamente.
       // Si hay dirty → unión de fechas; para la misma fecha gana el client_updated_at más alto.
-      nd.labHistory = _mergeLabHistory(
-        existing.labHistory,
-        newRow.lab_history,
-        dirty.has("labHistory")
-      );
+      nd.labHistory = dirty.has("labHistory")
+        ? _labsUnir(existing, _hB && _hB.lab, { labHistory: newRow.lab_history, checklist: remoteChecklist })
+        : _mergeLabHistory(existing.labHistory, newRow.lab_history, false);
       if (!dirty.has("imagenHistory")) {
         // Un array remoto vacío también cuenta (borrar el último estudio en otro iPad debe verse aquí).
         nd.imagenHistory = Array.isArray(newRow.imagen_history)
           ? newRow.imagen_history
           : (existing.imagenHistory || []);
       } else {
-        nd.imagenHistory = existing.imagenHistory || [];
+        nd.imagenHistory = _hB && _hB.img && Array.isArray(newRow.imagen_history) ? _imgUnir(existing.imagenHistory, _hB.img, newRow.imagen_history) : (existing.imagenHistory || []);
       }
+      _histFijar(newRow.patient_id);
       // Lo que espera subir en la cola sigue en pantalla (21 oct 2026; ver _applyOutboxOverlay con soloClave).
       const _rtSobre = {}; _rtSobre[k] = nd;
       try { _applyOutboxOverlay(_rtSobre, k, _guardiaBaseAntes); } catch (e) { safeLog("[RT] _applyOutboxOverlay:", e); }
@@ -18285,7 +18349,7 @@ function plExportBackup() {
                     const _tc = _localFieldTouch[_fk] || {}, _despues = Object.keys(_tc).filter(function (f) { return _tc[f] >= _enviadoTs; });
                     _outboxQuitarNoteItem(_vivo);
                     if (Array.isArray(_vivo.dirty)) _touchLocalFields(_fk, _vivo.dirty);
-                    _settlePendingDirty(_fk, _vivo.data, _vivo.dirty, _outboxCkToca(_vivo));
+                    _settlePendingDirty(_fk, Object.assign({}, _vivo.data, { labHistory: _enviado.labHistory, imagenHistory: _enviado.imagenHistory }), _vivo.dirty, _outboxCkToca(_vivo));
                     _outboxAlignNoteAfterFlush(_fk, _vivo, _enviado, noteRes, _despues);
                     _outboxReponerTrasSubida(_fk, noteRes, _despues);
                     if (isPlainObject(noteRes)) _notaFilaVista(_fk, noteRes.updated_at);
@@ -26847,7 +26911,7 @@ Esquema exacto a devolver (deja "" si el campo no está en el documento, false p
       var nd = getNote(k);
       var snap = nd.labHistory.find(function(s){ return s.fecha === fecha; });
       if (!snap) return;
-      snap.incidencia = checked;
+      snap.incidencia = checked; snap.client_updated_at = Date.now();
       noteData[k] = nd;
       saveNote(k, nd);
       var labsEl = document.getElementById("labs-sec-" + k);

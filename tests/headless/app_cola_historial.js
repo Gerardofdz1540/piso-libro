@@ -139,6 +139,52 @@ const rutas = async (pg) => {
   ck(14).pm_ta = '120/80'; cloud[id(14)].updated_at = ts(); for (let i = 0; i < 3; i++) await regresar(14); await page.waitForTimeout(3500);
   check('C2 el compañero regresó la TA a una que yo mandé antes: Regresar no la borra', ck(14).pm_fecha === HOY && ck(14).pm_ta === '120/80', ck(14));
 
+  // ── F · La app NO se reabre: el iPad se queda abierto sin red y mientras un compañero cambia cosas ──
+  const T0 = Date.now() - 36e5, lt = (f, l, x) => Object.assign(lab(f, l), { client_updated_at: T0 }, x || {});
+  const tres = () => [lt(HOY, { hb: '10' }), lt(AYER, { hb: '11' }), lt(ANTIER, { hb: '6' })];
+  await page.close();
+  for (const n of [16, 17, 18, 27, 28, 29]) cloud[id(n)].lab_history = tres();
+  cloud[id(18)].lab_history.pop(); ck(18).__lab_deleted = [ANTIER];
+  for (const n of [19, 20, 21, 30]) cloud[id(n)].imagen_history = [{ fecha: HOY, estudios: [est('VIEJO')] }];
+  cloud[id(26)].imagen_history = [{ fecha: HOY, estudios: [est('IGUAL'), est('IGUAL')] }];
+  page = await abrir();
+  // La nube guardó (22, 23) o no (24) y la respuesta se perdió: luego, sin red, se corrige, se quita o se deja.
+  pierde = true; for (const n of [22, 23]) await masImg(n, 'PRIMERA'); const f0 = await encolado(22, 23); await page.waitForTimeout(500); pierde = false; sinRed = true;
+  await enNota(22, `updateEstudioDesc(k, '${HOY}', 0, 'CORREGIDA')`); await enNota(23, `removeEstudio(k, '${HOY}', 0)`); await masImg(24, 'PRIMERA'); await masImg(25, 'UNA'); await masImg(25, 'DOS');
+  for (const n of [16, 17, 18]) await masLab(n, AYER, { na: '141' });
+  for (const n of [19, 20]) await masImg(n, 'MIO'); await enNota(21, `updateEstudioTipo(k, '${HOY}', 0, 'TAC')`); await masImg(30, 'MIO');
+  await enNota(26, `removeEstudio(k, '${HOY}', 0)`); await enNota(27, `toggleLabIncidencia(k, '${HOY}', true)`); await masLab(28, HOY, { k: '5.9' }); await enNota(28, `(() => { const e = getNote(k).labHistory.find(x => x.fecha === '${HOY}'); e.manual_keys = ['k']; _saveNoteNow(k, getNote(k), 'labHistory'); })()`);
+  await enNota(29, `deleteLabDate(k, '${ANTIER}')`);
+  const f1 = await encolado(16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30); await page.waitForTimeout(1500);
+  // El compañero, mientras tanto
+  cloud[id(16)].lab_history = [lt(HOY, { hb: '6.5', k: '6.8' })].concat(cloud[id(16)].lab_history.slice(1));
+  cloud[id(17)].lab_history.pop(); ck(17).__lab_deleted = [ANTIER];
+  cloud[id(18)].lab_history.push(lt(ANTIER, { hb: '6', na: '150' }));
+  cloud[id(19)].imagen_history = [{ fecha: HOY, estudios: [est('VIEJO'), est('SUYO')] }]; cloud[id(20)].imagen_history = []; cloud[id(30)].imagen_history = [{ fecha: HOY, estudios: [est('VIEJO CORREGIDO')] }];
+  cloud[id(28)].lab_history = [lt(HOY, { hb: '10', na: '128' }, { client_updated_at: Date.now() + 2000, manual_keys: ['na'] })].concat(cloud[id(28)].lab_history.slice(1));
+  for (const n of [16, 17, 18, 19, 20, 28, 30]) cloud[id(n)].updated_at = ts();
+  const pend = [22, 23, 24, 25, 26, 27, 28, 29];
+  sinRed = false; for (const n of pend) puerta[id(n)] = 'nunca';   // estas esperan a la recarga de abajo
+  await page.evaluate(() => window.dispatchEvent(new Event('online'))); await vacia(16, 17, 18, 19, 20, 21, 30); await page.waitForTimeout(3000);
+  const ay = AYER + ' {"hb":"11","na":"141"}', an = ANTIER + ' {"hb":"6"}';
+  { const x = await son(16, '', L([HOY + ' {"hb":"6.5","k":"6.8"}', ay, an])); check('F1 sin reabrir: el control nuevo de hoy del compañero no se tapa con el viejo', f1 && x[0], x[1]); }
+  { const x = await son(17, '', L([HOY + ' {"hb":"10"}', ay])); check('F2 sin reabrir: la fecha que borró no regresa', x[0], x[1]); }
+  { const x = await son(18, '', L([HOY + ' {"hb":"10"}', ay, ANTIER + ' {"hb":"6","na":"150"}'])); check('F3 una fecha borrada hace días y vuelta a llenar se queda', x[0], x[1]); }
+  { const x = await son(19, 'MIO + SUYO + VIEJO', ''); check('F4 sin reabrir: su estudio y el mío quedan', x[0], x[1]); }
+  { const x = await son(20, 'MIO', ''); check('F5 sin reabrir: el estudio que borró no regresa', x[0], x[1]); }
+  { const x = await son(30, 'MIO + VIEJO CORREGIDO', ''); check('F6 sin reabrir: el estudio que corrigió no se duplica', x[0], x[1]); }
+  check('F7 cambiar el tipo de un estudio sin red llega, sin duplicarlo', imgs(cloud[id(21)].imagen_history) === 'VIEJO' && cloud[id(21)].imagen_history[0].estudios[0].tipo === 'TAC', cloud[id(21)].imagen_history);
+  await page.close(); for (const n of pend) delete puerta[id(n)];
+  page = await abrir(); await vacia(...pend); await page.waitForTimeout(3000);
+  { const x = await son(22, 'CORREGIDA', ''); check('F8 respuesta perdida y luego corregido: queda uno', f0 && x[0], x[1]); }
+  { const x = await son(23, '', ''); check('F9 respuesta perdida y luego quitado: no regresa', x[0], x[1]); }
+  { const x = await son(24, 'PRIMERA', ''); check('F10 estudio que nunca llegó a la nube: sí sube', x[0], x[1]); }
+  { const x = await son(25, 'DOS + UNA', ''); check('F11 dos estudios sin red: suben los dos', x[0], x[1]); }
+  { const x = await son(26, 'IGUAL', ''); check('F12 de dos estudios iguales se quita uno', x[0], x[1]); }
+  check('F13 «Incidencia» marcada sin red se guarda', cloud[id(27)].lab_history.find(x => x.fecha === HOY).incidencia === true, cloud[id(27)].lab_history);
+  { const x = await son(28, '', L([HOY + ' {"hb":"10","na":"128","k":"5.9"}', AYER + ' {"hb":"11"}', an])); check('F14 dos personas en el mismo control: quedan el K de aquí y el Na del compañero', x[0], x[1]); }
+  { const x = await son(29, '', L([HOY + ' {"hb":"10"}', AYER + ' {"hb":"11"}'])); check('F15 lab borrado sin red: no regresa', x[0], x[1]); }
+
   // ── D · Egreso con la baja colgada: lo ya archivado no se vuelve a archivar al reabrir ──
   sinRed = true; cuelga.add(id(15));
   await page.evaluate((s) => { const p = patients.find(x => x._supa_id === s); patients.splice(patients.indexOf(p), 1); outboxEnqueue({ type: 'archive', key: 'arc1', patient: p, note: {}, by: 'T' }); outboxEnqueue({ type: 'delete_patient', key: s, supa_id: s, exp: p.exp, cama: p.cama, nombre: p.nombre }); }, id(15));

@@ -2232,6 +2232,8 @@ Se revisó toda la app buscando datos que se perdieran o salieran mal. Lo que ca
     mano se queda. Si se corrige el motivo, regresan.
 - **Camas y Papelera:**
   - Una baja hecha sin internet se cumple al volver la red; antes el paciente podía reaparecer en el censo.
+  - Labs y estudios de imagen hechos sin internet: al volver la red se juntan con lo que otro equipo cambió mientras tanto. Lo que
+    alguien borró o corrigió no regresa, y un control más nuevo no se tapa con uno viejo.
   - No se puede mover ni agregar a alguien a una cama ocupada (tampoco UCI o UTI sin número).
   - Restaurar de la Papelera no duplica a quien ya está en el censo. Si hay alguien con el mismo nombre y otro expediente,
     pregunta si es otra persona.
