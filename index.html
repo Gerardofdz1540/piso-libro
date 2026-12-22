@@ -13893,8 +13893,32 @@ function plExportBackup() {
         const meta = isPlainObject(nd.checklist[NOTE_SYNC_META_KEY]) ? nd.checklist[NOTE_SYNC_META_KEY] : (nd.checklist[NOTE_SYNC_META_KEY] = {});
         if (!isPlainObject(meta.by)) meta.by = {};
         let name = ""; try { name = (localStorage.getItem("pl_user_name") || "").trim(); } catch (_) {}
-        meta.by[field] = { u: name.slice(0, 40), i: userInitials(), t: new Date().toISOString() };
+        meta.by[field] = { u: name.slice(0, 40), i: userInitials(), t: new Date(Math.max(Date.now(), (Date.parse(toSafeString((meta.by[field] || {}).t)) || 0) + 1)).toISOString() };   // nunca retrocede: otro equipo puede traer el reloj adelantado
       } catch (_) {}
+    }
+    // 🧱 Toda caja de texto cambiada en este equipo sale con sello nuevo, venga de donde venga el cambio (✓ de un pendiente, ventana de
+    // editar, 🕘 Restaurar, ↩ Regresar, teclear con pausa): sin él, el freno de la base la toma por copia vieja y junta los dos textos.
+    // «Cambiada aquí» = distinta de la copia guardada en este equipo Y de la nube; un texto viejo que nadie tocó no se sella.
+    const _SELLO_CK = ["pendientes_r1", "pendientes_mips", "pendientes_m", "interconsultas", "cultivos"];
+    function _sellarTextos(key, nd) {
+      try {
+        const p = _findPatientByKey(key), b = p && p._supa_id ? _noteBaseline[p._supa_id] : null; if (!b || !nd) return;
+        let ls = null; try { ls = JSON.parse(localStorage.getItem(NOTES_PREFIX + key) || "null"); } catch (_) {}
+        if (!ls) return;
+        const T = toSafeString, ck = function (n) { return (n && isPlainObject(n.checklist)) ? n.checklist : {}; };
+        const t = function (n, f) { return Date.parse(T((((ck(n)[NOTE_SYNC_META_KEY] || {}).by || {})[f] || {}).t)) || 0; };
+        const ver = function (f, a, l, q) {
+          if (T(a).trim() === T(q).trim()) return;
+          const m = Math.max(t(b, f), t(ls, f));
+          if (T(a).trim() !== T(l).trim() && t(nd, f) <= m) {
+            _touchBy(nd, f);
+            const y = ((nd.checklist[NOTE_SYNC_META_KEY] || {}).by || {})[f]; if (y && (Date.parse(y.t) || 0) <= m) y.t = new Date(m + 1).toISOString();
+          }
+          if (t(nd, f) > t(b, f) && _pendingDirty[key] && _pendingDirty[key].size) _pendingDirty[key].add("checklist");   // el sello viaja con el texto
+        };
+        _NOTA_TXT_COLS.forEach(function (f) { ver(f, nd[f], ls[f], b[f]); });
+        _SELLO_CK.forEach(function (f) { ver(f, ck(nd)[f], ck(ls)[f], ck(b)[f]); });
+      } catch (e) { safeLog("_sellarTextos:", e); }
     }
     function _byChip(nd, field) {
       try {
@@ -15016,6 +15040,7 @@ function plExportBackup() {
       });
       if (pm) _pmUnir(out, R, L, toca, aCiegas, id);
       if (Array.isArray(L._ptReminders) || Array.isArray(R._ptReminders)) out._ptReminders = _ptrMerge(L._ptReminders, R._ptReminders);
+      if (L.__cx_borradas || R.__cx_borradas) out.__cx_borradas = _cxMarcasUnir(L.__cx_borradas, R.__cx_borradas);
       const lb = isPlainObject(L[M]) ? L[M].by : null;
       if (isPlainObject(lb)) {   // autor por caja: el sello más reciente
         const om = Object.assign({}, isPlainObject(out[M]) ? out[M] : {}), ob = Object.assign({}, isPlainObject(om.by) ? om.by : {});
@@ -15918,6 +15943,7 @@ function plExportBackup() {
         const _marcarMeta = (_marcas && _marcas.size) ? NOTE_META_FIELDS.filter(function (f) { return !_marcas.has(f) && toSafeString(_actual[f]) !== toSafeString(restored && restored[f]); }) : [];
         _marcarMeta.forEach(function (f) { _marcas.add(f); });
         if (!(_marcas && _marcas.size)) ["body_diagram_ant", "body_diagram_post"].forEach(function (f) { const v = toSafeString(restored && restored[f]).trim(); if (v && v !== toSafeString(_actual[f]).trim()) (_pendingDirty[k] = _pendingDirty[k] || new Set()).add(f); });
+        _cxMarcasCambio(_actual, restored);
         noteData[k] = restored;
         saveNote(k, restored);
         _marcarMeta.forEach(function (f) { _marcas.delete(f); });
@@ -16147,6 +16173,7 @@ function plExportBackup() {
         _touchLocalFields(key, _dirtyFields[key]);
       }
       _pendingPush.add(key);
+      _sellarTextos(key, data);
       const safeData = migrateNote(data);
       try { _undoCerrar(key, safeData); } catch (e) { safeLog("_undoCerrar:", e); }
       try { _ckAnotar(key, safeData); } catch (e) { safeLog("_ckAnotar:", e); }   // antes de escribir la copia local
@@ -17685,6 +17712,7 @@ function plExportBackup() {
       const localChecklist = existing.checklist || {};
       const remoteMeta = readNoteSyncMeta(remoteChecklist);
       nd.checklist = { ...localChecklist, ...remoteChecklist };
+      if (localChecklist.__cx_borradas) nd.checklist.__cx_borradas = _cxMarcasUnir(localChecklist.__cx_borradas, remoteChecklist.__cx_borradas);
       if (dirty.has("ck_pendientes_mips")) nd.checklist.pendientes_mips = localChecklist.pendientes_mips || "";
       if (dirty.has("ck_pendientes_r1")) nd.checklist.pendientes_r1 = localChecklist.pendientes_r1 || "";
       if (dirty.has("ck_interconsultas")) nd.checklist.interconsultas = localChecklist.interconsultas || "";
@@ -19068,6 +19096,7 @@ function plExportBackup() {
       // Marcar dirty para que handleNoteChange no sobreescriba mientras el modal está abierto
       if (!_dirtyFields[_modalCurrentEditKey]) _dirtyFields[_modalCurrentEditKey] = new Set();
       _dirtyFields[_modalCurrentEditKey].add(field);
+      _sellarTextos(_modalCurrentEditKey, noteData[_modalCurrentEditKey]);   // antes de escribir la copia local
       try { lsSaveNote(_modalCurrentEditKey, noteData[_modalCurrentEditKey]); } catch (_) {}
     }
 
@@ -26614,6 +26643,7 @@ Esquema exacto a devolver (deja "" si el campo no está en el documento, false p
           if (f === "labHistory" && Array.isArray(next.labHistory)) next.labHistory.forEach(function (sn) { if (sn && _labSnapCambia(sn, cur.labHistory)) sn.client_updated_at = Date.now(); });
         });
         if (fields.indexOf("ck:pm_fecha") !== -1) _pmMarca(next);
+        _cxMarcasCambio(cur, next);
         noteData[k] = next;
         if (!_dirtyFields[k]) _dirtyFields[k] = new Set();
         dirtyF.forEach(function (f) { _dirtyFields[k].add(f); });
@@ -26635,6 +26665,7 @@ Esquema exacto a devolver (deja "" si el campo no está en el documento, false p
       if (JSON.stringify(cur.imagenHistory || []) !== JSON.stringify(prev.imagenHistory || [])) dirty.add("imagenHistory");
       (prev.labHistory || []).forEach(function (s) { if (s && _labSnapCambia(s, cur.labHistory)) s.client_updated_at = Date.now(); });
       _pmMarca(prev);
+      _cxMarcasCambio(cur, prev);
       noteData[k] = prev;
       if (!_dirtyFields[k]) _dirtyFields[k] = new Set();
       dirty.forEach(function (f) { _dirtyFields[k].add(f); });
@@ -34206,7 +34237,7 @@ Esquema exacto a devolver (deja "" si el campo no está en el documento, false p
     // que volvió— se actualiza sola (_plVersionAutoActualizar); si algo no se alcanza a subir, no recarga y queda la barra.
     // Sin red o si version.json falla, nada. En pruebas automatizadas (navigator.webdriver) y en copias
     // locales (localhost, file://) no se revisa nada, salvo con window.__PL_BUILD_TEST__ (tests/headless/app_hotfix_carga.js).
-    const PL_BUILD = "2026.12.22-1";
+    const PL_BUILD = "2026.12.22-2";
     const PL_VER_PRIMERA_MS = 15000, PL_VER_CADA_MS = 3 * 60000, PL_VER_MIN_MS = 60000, PL_VER_SUBIR_MS = 8000;
     // «Actualizar»: espera máxima a que el SW nuevo tome el control y, si la recarga no ocurre, cuándo la barra se rescata.
     const PL_VER_SW_MS = 8000, PL_VER_RESCATE_MS = 15000;
@@ -34837,7 +34868,28 @@ Esquema exacto a devolver (deja "" si el campo no está en el documento, false p
     }
     // Balance hídrico: vive en el pase (pm_balance); el texto anterior nd.balance sigue siendo respaldo.
     function balanceTexto(nd) { const ck = (nd && nd.checklist) || {}; return toSafeString(ck.pm_balance).trim() || toSafeString(nd && nd.balance).trim(); }
+    // 🧱 La base (trigger pl_a_copia_vieja) no deja que la copia vieja de un equipo quite o reviva cirugías de otros. Quitar una a
+    // propósito lleva su marca en checklist.__cx_borradas {id: hora}; regresarla (↩, 🕘 versión anterior), «hora|R». Gana la más nueva.
+    function _cxMarca(m, id, regresada) {
+      const t = Math.max(Date.now(), (Date.parse(toSafeString(m[id]).slice(0, 24)) || 0) + 1);
+      m[id] = new Date(t).toISOString() + (regresada ? "|R" : "");
+    }
+    function _cxMarcasUnir(a, b) {
+      const m = Object.assign({}, isPlainObject(a) ? a : {});
+      if (isPlainObject(b)) Object.keys(b).forEach(function (id) { if (toSafeString(b[id]) > toSafeString(m[id])) m[id] = b[id]; });
+      return m;
+    }
+    function _cxMarcasCambio(cur, next) {
+      if (!next || !next.checklist) return;
+      const ids = function (n) { const l = (n.checklist || {}).cirugias; return new Set((Array.isArray(l) ? l : []).filter(function (c) { return c && c.id; }).map(function (c) { return String(c.id); })); };
+      const A = ids(cur || {}), B = ids(next), m = _cxMarcasUnir((next.checklist || {}).__cx_borradas, ((cur || {}).checklist || {}).__cx_borradas); let cambio = false;
+      A.forEach(function (id) { if (!B.has(id)) { _cxMarca(m, id); cambio = true; } });
+      B.forEach(function (id) { if (!A.has(id)) { cambio = true; if (m[id] && !/\|R$/.test(m[id])) _cxMarca(m, id, true); } });
+      if (Object.keys(m).length) next.checklist.__cx_borradas = m;
+      if (cambio || !_sameJson((cur.checklist || {}).cirugias || [], next.checklist.cirugias || [])) _touchBy(next, "cirugias");
+    }
     function _saveCirugias(k, nd) {
+      _touchBy(nd, "cirugias");
       // La fecha POP (qx_fecha) sigue a la cirugía más reciente para que "POP dN", cruce, etc. no cambien.
       const u = ultimaCirugia(nd.checklist);
       nd.checklist.qx_fecha = (u && /^\d{4}-\d{2}-\d{2}$/.test(u.fecha || "")) ? u.fecha : (nd.checklist.cirugias.length ? "" : (nd.checklist.qx_fecha || ""));
@@ -34880,6 +34932,7 @@ Esquema exacto a devolver (deja "" si el campo no está en el documento, false p
       if ((toSafeString(c.procedimiento).trim() || toSafeString(c.hallazgos).trim()) && !confirm("¿Quitar esta cirugía de la lista?\n" + (c.fecha ? c.fecha + " · " : "") + toSafeString(c.procedimiento).trim() + "\n\n(Se puede regresar con el botón ↩ Regresar de la tarjeta.)")) return;
       _undoPush(k, "quitar cirugía " + (toSafeString(c.procedimiento).trim().slice(0, 30) || c.fecha || ""));
       list.splice(i, 1);
+      _cxMarca(nd.checklist.__cx_borradas = Object.assign({}, nd.checklist.__cx_borradas), c.id);
       _saveCirugias(k, nd); _rerenderCard(k);
     }
     // ═══ 🔎 CIRUGÍA MARCADA EN OTRA CAJA (28 oct 2026) ═══════════════════════════════════════════════════════════════
