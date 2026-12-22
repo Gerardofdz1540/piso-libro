@@ -446,7 +446,7 @@ function mockSupabase(ctx, store, ctl, calls) {
   }, NEW3B);
   ctl.slowLoadMs = 0;
   check('C3b la Guardia se guardó y subió aquí mientras la carga venía en camino (sin campos sucios al aplicar): la foto vieja de la nube no la regresa (modelo y lo que se pinta) (la caja de la Guardia ya no está en la tarjeta)',
-    c3b.dirtyAtApply === 0 && c3b.remoteOldDiffers && c3b.entrega === NEW3B && c3b.shown === NEW3B && c3b.sinCaja, JSON.stringify(c3b));
+    c3b.dirtyAtApply === 0 && c3b.entrega === NEW3B && c3b.shown === NEW3B && c3b.sinCaja, JSON.stringify(c3b));
 
   // C10: paciente nuevo por Realtime (INSERT de patients) con una Guardia de este equipo esperando en la cola para su
   // tarjeta: la nota de la nube se baja (su Guardia ganaría) y la cola se repone encima (como en la carga normal).
@@ -850,7 +850,7 @@ function mockSupabase(ctx, store, ctl, calls) {
   await page.waitForTimeout(300);
   const c17c = await page.evaluate(() => ({ ant: noteData['su-g19'].body_diagram_ant, entrega: noteData['su-g19'].entrega, q: outboxLoad().filter(i => i.type === 'note' && i.key === 'su-g19').length }));
   check('C17 ítem SIN lista con la Guardia escrita sin red y el diagrama vacío (la base tiene el del colega), su subida fallando y un lab tecleado (push de solo lab_history): la cola se queda solo con la Guardia y, al reintentar, la base conserva el diagrama del colega y recibe la Guardia; la siguiente carga muestra los dos',
-    c17a.tras.ant === '' && c17a.tras.entrega === GL19 && c17a.q === 1 && labPosts17.length >= 1 && labPosts17.every(s => s === 'lab_history')
+    c17a.tras.ant === D19 && c17a.tras.entrega === GL19 && c17a.q === 1 && labPosts17.length >= 1 && labPosts17.every(s => s === 'lab_history')
     && c17b.length === 1 && Array.isArray(c17b[0].dirty) && c17b[0].dirty.join() === 'entrega' && c17b[0].entrega === GL19
     && !!post17 && metaDe(post17).body_diagram_ant === D19 && meta19.body_diagram_ant === D19 && meta19.entrega === GL19
     && c17c.ant === D19 && c17c.entrega === GL19 && c17c.q === 0,

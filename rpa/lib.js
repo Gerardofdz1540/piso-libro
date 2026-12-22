@@ -165,6 +165,65 @@ export function mergeReportesPreservingValores(reportes, parsedMap) {
   }
   return { reportes: out, reused };
 }
+// ── Reportes del día que salieron de la página 1 de WinLab (21 dic 2026) ──
+// El upsert reemplaza la fila de HOY con lo que WinLab lista AHORA (20 por página): un cultivo positivo guardado a las
+// 10:30 desapareció a las 12:30 porque otros homónimos llenaron la página. Devuelve los renglones (encabezado + reportes
+// __target) de la fila de hoy que ya no vienen en la lista. Solo:
+//   · si la lista tiene más páginas (con una sola página, lo que falta es porque WinLab lo quitó o lo cambió);
+//   · del mismo registro: mismo encabezado, o misma fecha de nacimiento y sexo, que uno identificado en esta corrida
+//     (si se cambió el nombre en WinLab, lo de la persona equivocada no se arrastra);
+//   · si la misma muestra no viene ya con TODOS sus estudios (revalidada: vale la versión de la lista).
+// Encabezado en español, italiano o inglés, como en el resto del robot (WinLab ya cambió de idioma una vez).
+const _esEncabezadoPac = (r) => !!extractHeaderName((r && r.__cells) || []);
+const _identEncabezado = (r) => {
+  const cel = (r && r.__cells) || [], i = findSexIdx(cel), sx = i >= 0 ? sexoClave(cel[i]) : "", f = extractHeaderBirthDate(cel);
+  return { todo: cel.map(N).filter(Boolean).join("|"), nac: f && sx && !/^01\/01/.test(f) ? f + "|" + sx : "" };
+};
+function _bloquesObjetivo(reportes) {
+  const out = []; let b = null;
+  for (const r of reportes || []) {
+    if (_esEncabezadoPac(r)) { b = { hdr: r, reps: [] }; out.push(b); }
+    else if (b && r && r.__target === true) b.reps.push(r);
+  }
+  return out.filter((x) => x.reps.length);
+}
+// Páginas de cada registro cuando se juntan dos búsquedas (encabezado → páginas): el tamaño de una lista no dice nada de la otra.
+export function juntarPaginas(a, b) {
+  const out = {};
+  for (const x of [a, b]) {
+    if (!x) continue;
+    const suyas = x.paginasPorEnc || {};
+    for (const r of x.rows || []) if (_esEncabezadoPac(r)) { const k = _identEncabezado(r).todo; out[k] = Math.max(out[k] || 1, suyas[k] || x.paginas || 1); }
+  }
+  return out;
+}
+export function reportesFueraDeLista(nuevos, previos, paginas, paginasPorEnc) {
+  if (!(previos || []).length) return [];
+  const ahora = _bloquesObjetivo(nuevos); if (!ahora.length) return [];
+  const ids = ahora.map((b) => _identEncabezado(b.hdr));
+  const ya = new Set(), porOrden = new Map();
+  // Orden + hora de la muestra (igual que _wloRid en la app): otra toma de la misma orden es otra muestra.
+  const orden = (r) => { const c = (r && r.__cells) || [], o = String(c[2] || "").trim(); return o ? o + "|" + String(c[3] || "").trim() : ""; };
+  const estudios = (r) => [].concat((r && r.valores) || [], (r && r.antigenos) || []).map((v) => { const n = N(v && (v.estudio || v.nombre)); return n && N(v.seccion) + "|" + n; }).filter(Boolean);
+  for (const b of ahora) for (const r of b.reps) { ya.add(reportKey(r)); const o = orden(r); if (o) porOrden.set(o, (porOrden.get(o) || []).concat([r])); }
+  const out = [];
+  for (const b of _bloquesObjetivo(previos)) {
+    const id = _identEncabezado(b.hdr);
+    if (!ids.some((x) => x.todo === id.todo || (id.nac && x.nac === id.nac))) continue;
+    const pag = (paginasPorEnc && paginasPorEnc[id.todo]) || paginas;
+    if (!(pag > 1) && ids.some((x) => x.todo === id.todo)) continue;
+    const faltan = b.reps.filter((r) => {
+      if (ya.has(reportKey(r))) return false;
+      if (!((r.valores || []).length || r.cultivo || r.cultivo_texto || r.reporte_texto || (r.antigenos || []).length)) return false;
+      const hoy = porOrden.get(orden(r)) || []; if (!hoy.length) return true;
+      if (r.cultivo && !hoy.some((x) => x.cultivo)) return true;   // solo el citoquímico no reemplaza al cultivo
+      const mios = estudios(r), lista = new Set(hoy.flatMap(estudios));
+      return mios.length ? !mios.every((n) => lista.has(n)) : !r.cultivo;
+    });
+    if (faltan.length) out.push(b.hdr, ...faltan);
+  }
+  return out;
+}
 // Dos entradas del mismo reporte en filas distintas (loadParsedByExp): ¿`a` es mejor que `b` para reutilizar?
 // Con valores > sin valores; cultivo terminado > cultivo «en proceso» (PENDIENTE).
 export function parsedEsMejor(a, b) {
@@ -1088,5 +1147,9 @@ export function parseObjetivo(texto) {
 // todos los iPads («🧪 Labs WinLab actualizados») y un repintado, aunque nada hubiera cambiado.
 export function firmaFilaLabs(data) {
   const d = data || {};
-  return JSON.stringify({ cama: d.cama || null, esp: d.esp || null, reportes: d.reportes || [] });
+  // 21 dic 2026: jsonb devuelve las llaves en otro orden y `valores_src` cambia entre corridas sin ser dato clínico; con
+  // eso la firma nunca coincidía («sin cambios: 0» en todas las corridas). Llaves ordenadas y sin marcas de la corrida.
+  const orden = (x) => Array.isArray(x) ? x.map(orden)
+    : x && typeof x === "object" ? Object.keys(x).filter((k) => k !== "valores_src" && !/^__row/.test(k) && x[k] !== undefined).sort().reduce((o, k) => { o[k] = orden(x[k]); return o; }, {}) : x;
+  return JSON.stringify({ cama: d.cama || null, esp: d.esp || null, reportes: orden(d.reportes || []) });
 }

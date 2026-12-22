@@ -2204,5 +2204,28 @@ const missingOld = (ids) => ({ PL_MISSING_SINCE: JSON.stringify(Object.fromEntri
   }
 }
 
+{
+  // Texto suelto en una fila no cambia el nombre de la sección (21 dic 2026; datos ficticios).
+  const sb = makeSandbox({ cur: [] }).sb;
+  const H = ['CAMA', 'EXPEDIENTE', 'NOMBRE', 'EDAD', 'ESPECIALIDAD'];
+  const pr = (c, e, n, esp) => [c, e, n, '40', esp || 'CG'];
+  const f = (t) => [t, '', '', '', ''];
+  const L = (rows) => sb.parseCenso_([H].concat(rows)).map((p) => p.cama + ':' + p.seccion).join(' ');
+  const a = L([pr('3-101', '26-10001', 'UNO FICTICIO'), f('PERSONA FICTICIA SUELTA'), pr('3-102', '26-10002', 'DOS FICTICIO'), f('#REF!'), pr('3-103', '26-10003', 'TRES FICTICIO'),
+    f('UCIA'), pr('UCI 1', '26-10004', 'CUATRO FICTICIO'), f('ESTABLE'), pr('UCI 2', '26-10005', 'CINCO FICTICIO'), f('QUIROFANO / RECUPERACION'), pr('RECU 1', '26-10006', 'SEIS FICTICIO')]);
+  check('T-SEC1 un nombre, «#REF!» o «ESTABLE» en una celda suelta no se vuelve la sección; las reales sí', a === '3-101:PISO 3-102:PISO 3-103:PISO UCI 1:UCIA UCI 2:UCIA RECU 1:QUIROFANO / RECUPERACION', a);
+  const b = L([f('ONCOLOGIA / GINECOLOGIA'), pr('2-010', '26-10007', 'SIETE FICTICIO', 'GO'), pr('2-011', '26-10008', 'OCHO FICTICIO'), f('ALTAS'), pr('3-104', '26-10009', 'NUEVE FICTICIO'), f('TORRE NUEVA'), pr('3-105', '26-10010', 'DIEZ FICTICIO')]);
+  check('T-SEC2 quién entra no cambia: otra sala solo nuestros pacientes, ALTAS fuera, y tras un encabezado desconocido los pacientes siguen entrando', b === '2-011:ONCOLOGIA / GINECOLOGIA 3-105:ONCOLOGIA / GINECOLOGIA', b);
+  // 22 dic 2026: encabezados reales con otras palabras no heredan el nombre de la sección anterior.
+  const malas = ['SEGUNDO PISO', 'TERCER PISO', 'PISO 2°', 'PISO 3ER', 'UNIDAD DE CUIDADOS INTENSIVOS', 'UNIDAD CORONARIA', 'CIRUGIA PEDIATRICA', 'Observación', 'CUIDADOS INTENSIVOS NEONATALES', 'CAMAS CENSABLES', 'CAMAS NO CENSABLES', 'PACIENTES EN URGENCIAS', 'CAMAS EXTRA', 'NEFROLOGIA / HEMODIALISIS']
+    .map((t) => [t, L([f('UCIA'), pr('UCI 1', '26-10011', 'ONCE FICTICIO'), f(t), pr('2-101', '26-10012', 'DOCE FICTICIO')])])
+    .filter(([t, r]) => r !== 'UCI 1:UCIA 2-101:' + sb.norm_(t));
+  check('T-SEC3 «SEGUNDO PISO», «UNIDAD DE CUIDADOS INTENSIVOS», «CIRUGIA PEDIATRICA», «OBSERVACION»… sí son sección', malas.length === 0, JSON.stringify(malas));
+  const sueltas = ['DE LA', 'Y', '12', 'PEDIR UNIDAD DE SANGRE', 'SEGUNDO TIEMPO QUIRURGICO', 'PASA A PISO', 'EN OBSERVACION POR FIEBRE'].filter((t) => L([f('UCIA'), f(t), pr('UCI 1', '26-10011', 'ONCE FICTICIO')]) !== 'UCI 1:UCIA');
+  check('T-SEC4 las palabras nuevas dentro de una frase suelta no la vuelven sección', sueltas.length === 0, JSON.stringify(sueltas));
+  const g = L([f('UCIA'), pr('UCI 1', '26-10015', 'QUINCE FICTICIO'), f('TORRE NUEVA'), pr('3-106', '26-10016', 'DIECISEIS FICTICIO'), pr('UCI 2', '26-10017', 'DIECISIETE FICTICIO')]);
+  check('T-SEC5 una cama de piso bajo un título desconocido no hereda la terapia intensiva de arriba', g === 'UCI 1:UCIA 3-106:PISO UCI 2:UCIA', g);
+}
+
 console.log("RESULT CENSO-SYNC: " + pass + " passed, " + fail + " failed");
 process.exit(fail ? 1 : 0);

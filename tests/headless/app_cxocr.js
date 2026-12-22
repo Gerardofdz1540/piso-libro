@@ -27,6 +27,7 @@ const MOCK = `(() => {
   const browser = await launch(); const context = await browser.newContext({ viewport: { width: 1300, height: 1400 } }); const page = await context.newPage();
   const errors = []; page.on('pageerror', e => errors.push(String((e && e.stack) || e).slice(0, 300)));
   let aiCalls = []; let aiMode = 'ok';
+  const nube = [{ patient_id: 'a1', app: '', pa: 'PA Y', pendientes: '', lab_history: [], imagen_history: [], checklist: { cultivos: '', recibo: '', cirugias: [{ id: 'c1', fecha: '', procedimiento: 'LAPE', hallazgos: '', sangrado: '', cirujano: '' }] } }];
   await page.route('**/*', async (route) => {
     const req = route.request(); const url = req.url();
     if (url.startsWith('http://app.local/')) {
@@ -56,8 +57,10 @@ const MOCK = `(() => {
       const json = (status, obj) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(obj) });
       if (u.startsWith('/rest/v1/patients')) { if (m === 'GET') return json(200, [{ id: 'a1', cama: '3-101', exp: '1', nombre: 'PACIENTE UNO', esp: 'CG', dx: 'DX PRUEBA' }]); return json(200, [{ id: 'a1' }]); }
       if (u.startsWith('/rest/v1/notes')) {
-        if (m === 'GET') return json(200, [{ patient_id: 'a1', app: '', pa: 'PA Y', pendientes: '', lab_history: [], imagen_history: [], checklist: { cultivos: '', recibo: '', cirugias: [{ id: 'c1', fecha: '', procedimiento: 'LAPE', hallazgos: '', sangrado: '', cirujano: '' }] } }]);
-        return json(201, [{ patient_id: 'a1' }]);
+        // La nube guarda lo que recibe (21 dic 2026): si siempre contesta lo del principio, parece que un colega borró la foto.
+        if (m === 'GET') return json(200, nube);
+        [].concat(JSON.parse(req.postData() || '{}')).forEach(r => Object.assign(nube[0], r));
+        return json(201, nube);
       }
       return json(200, []);
     }

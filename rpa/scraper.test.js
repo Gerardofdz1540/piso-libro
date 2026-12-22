@@ -1,6 +1,7 @@
 // Test offline de la logica pura del scraper.
 // Corre con: `node rpa/scraper.test.js` — no usa red ni Playwright.
 
+import { reportesFueraDeLista } from "./lib.js";
 import {
   dedupRecords, isAllowedEsp, esServicioSinRobot, formatDate,
   isMenuTableText, isFormTableText, isNoResultsText, isIrrelevantTable,
@@ -936,6 +937,57 @@ assert(buildSearchCandidates(null).length === 0, "cand: null -> []");
   assert(a === b && a !== c && a !== d, "firmaFilaLabs: misma fila sin cambios aunque cambien run_id, contadores y encabezados; un valor o la cama nuevos sí cambian la firma");
 }
 
+// ── Firma con el orden de llaves de jsonb, reportes fuera de la página 1 y avisos sin labs (21 dic 2026; datos ficticios) ──
+{
+  const jsonb = (x) => Array.isArray(x) ? x.map(jsonb) : x && typeof x === "object" ? Object.keys(x).sort((a, b) => a.length - b.length || (a < b ? -1 : 1)).reduce((o, k) => { o[k] = jsonb(x[k]); return o; }, {}) : x;
+  const rep = { __target: true, __cells: ["", "", "91", "21/12/2026 06:00"], valores: [{ valor: "12.1", estudio: "HEMOGLOBINA", unidad: "g/dL" }], __rowIdxInTable: 4 };
+  const a = { cama: "3-301", esp: "CG", reportes: [rep] };
+  assert(firmaFilaLabs(a) === firmaFilaLabs(jsonb({ ...a, reportes: [{ ...rep, valores_src: "prev", __rowIdxInTable: 9 }] })), "firmaFilaLabs: igual tras pasar por jsonb y con las marcas de la corrida");
+  assert(firmaFilaLabs(a) !== firmaFilaLabs({ ...a, reportes: [{ ...rep, valores: [{ valor: "9.1", estudio: "HEMOGLOBINA", unidad: "g/dL" }] }] }), "firmaFilaLabs: un valor distinto cambia la firma");
+
+  const hdr = (ap, no, fnac, sx = "FEMENINO") => ({ __cells: ["", "", "", ap, no, sx, fnac] });
+  const r = (o, valida, extra) => ({ __cells: ["", "", o, "21/12/2026 06:00", valida], __target: true, ...extra });
+  const cult = { cultivo: { resultado: "POSITIVO", germen: "ENTEROCOCCUS FAECALIS" }, cultivo_texto: "x" };
+  const v = (e, n) => ({ valores: [{ estudio: e, valor: n }] });
+  const H = hdr("PRUEBA FICTICIA", "ANA", "04/09/1966");
+  const prev = [H, r("90", "A", cult), r("91", "A", v("GLUCOSA", "100"))];
+  const nums = (l) => l.filter((x) => x.__target).map((x) => x.__cells[2]).join();
+  assert(nums(reportesFueraDeLista([H, r("91", "A", v("GLUCOSA", "100"))], prev, 58)) === "90", "fuera de la página 1: el cultivo positivo de la mañana se conserva con su encabezado");
+  assert(reportesFueraDeLista([H, r("91", "A", v("GLUCOSA", "100"))], prev, 58)[0] === H, "fuera de la página 1: va con el encabezado del paciente (la app lo identifica por él)");
+  assert(!reportesFueraDeLista([H, r("91", "A")], prev, 1).length, "una sola página: lo que ya no está lo quitó WinLab, no se arrastra");
+  assert(!reportesFueraDeLista([hdr("OTRA PERSONA", "ANA", "01/02/1990"), r("95", "A")], prev, 58).length, "otra persona identificada (se corrigió el nombre en WinLab): no se arrastra nada");
+  assert(!reportesFueraDeLista([hdr("OTRA PERSONA", "ANA", "01/01/1966"), r("95", "A")], [hdr("PRUEBA FICTICIA", "EVA", "01/01/1966"), r("90", "A", cult)], 58).length, "fecha comodín 01/01 no identifica");
+  assert(nums(reportesFueraDeLista([H, r("91", "B", v("GLUCOSA", "300"))], prev, 58)) === "90", "orden revalidada con el mismo estudio: vale la versión de la lista");
+  assert(nums(reportesFueraDeLista([H, r("91", "B")], prev, 58)) === "90,91", "orden revalidada todavía sin leer: se conserva lo anterior");
+  assert(!reportesFueraDeLista([], prev, 58).length && !reportesFueraDeLista([H, r("91", "A")], [H, r("92", "A")], 58).length, "sin objetivo en esta corrida, o reporte sin contenido: nada que conservar");
+}
+{
+  // scrapeForCenso REAL con WinLab y Supabase simulados.
+  const src = fs.readFileSync(new URL("./scraper.js", import.meta.url), "utf8");
+  const ini = src.indexOf("async function scrapeForCenso("), fin = src.indexOf("// Resultado de la búsqueda por paciente → winlab_match (clave: exp).");
+  const H = { __cells: ["", "", "", "PRUEBA FICTICIA", "ANA", "FEMENINO", "04/09/1966"] };
+  const g = { match: [], labs: [], fallas: 0 };
+  const lib = await import("./lib.js");
+  const previos = new Map(); previos.firmaHoy = new Map(); previos.reportesHoy = new Map([["1", { paciente: "ANA", reportes: [H, { __cells: ["", "", "90"], __target: true, cultivo: { resultado: "POSITIVO" } }] }]]);
+  const deps = { ...lib, loadParsedByExp: async () => previos, abrirPestana: async () => ({ setDefaultNavigationTimeout() {}, setDefaultTimeout() {}, close: async () => {} }),
+    searchAndScrapeOne: async (_a, _b, p) => (p.labs ? { rows: [H, { __cells: ["", "", "91"], __target: true }], headers: ["A"], tableCount: 1, tried: [], seenNames: [], paginas: 58 }
+      : { rows: [], headers: [], tableCount: 1, noResults: true, noTarget: !!p.otros, listaIncompleta: p.otros === 2, tried: ["A"], seenNames: [] }),
+    upsert: async (_s, b) => { g.labs.push(...b); return b.length; },
+    upsertMatch: async (_s, b) => { if (g.fallas-- > 0) throw new Error("red"); g.match.push(...b.map((r) => r.exp + ":" + r.status)); },
+    ENV: (_k, d) => d, SUPABASE_CONFLICT: "exp,fecha", WL_FLUSH_EVERY: 5, WL_FLUSH_TOPE_MS: 5000, WL_PAGE_OP_MS: 5000, SEL_TIMEOUT_MS: 1000, WL_MAX_REINICIOS: 2, WL_REINICIO_TOPE_MS: 1000, WL_INTER_PATIENT_DELAY_MS: 0 };
+  const f = new Function(...Object.keys(deps), src.slice(ini, fin) + ";return scrapeForCenso;")(...Object.values(deps));
+  const corre = async (censo, fallas = 0) => {
+    g.match = []; g.labs = []; g.fallas = fallas; const l = console.log, e = console.error; console.log = console.error = () => {};
+    try { return await f({ context: () => ({}) }, "u", censo, {}); } finally { console.log = l; console.error = e; }
+  };
+  await corre([{ exp: "9", nombre: "UNO", cama: "1" }]);
+  assert(g.match.join() === "9:sin_registro", "«Buscar ahora» sin resultado: el robot sí guarda que no lo encontró (" + g.match.join() + ")");
+  await corre([{ exp: "9", nombre: "UNO", otros: 1 }, { exp: "8", nombre: "DOS", otros: 2 }], 1);
+  assert(g.match.join() === "9:homonimos,8:lista_incompleta", "si falla guardar el resultado se reintenta; con más páginas dice «lista_incompleta» (" + g.match.join() + ")");
+  const res = await corre([{ exp: "1", nombre: "ANA", labs: 1 }]);
+  assert(g.labs[0].data.reportes.filter((x) => x.__target).map((x) => x.__cells[2]).join() === "91,90" && !res.aborted, "la fila del día conserva el cultivo que salió de la página 1");
+}
+
 // ── Mismo paciente, nombre de pila distinto en WinLab (1 dic 2026, cama 3-152; datos ficticios) ──
 {
   const TODAY = new Date(2026, 10, 30);   // 30 nov 2026
@@ -1099,7 +1151,7 @@ assert(buildSearchCandidates(null).length === 0, "cand: null -> []");
   const MAX = 200, MARGEN = 15000;
   const silencio = { log() {}, error() {} };
   const mk = (doSingleSearch) => new Function("L", "doSingleSearch", "WL_VARIANTE", "WL_VARIANTE_MAX_MS", "console",
-    "const { parseCensusAge, hayReportesRecientes, variantesApellidos, apellidosEquivalentes, extractApellidos, iniciales, filasDelObjetivo } = L;\n"
+    "const { parseCensusAge, hayReportesRecientes, variantesApellidos, apellidosEquivalentes, extractApellidos, iniciales, filasDelObjetivo, juntarPaginas } = L;\n"
     + fnSrc + "\nreturn buscarVarianteApellido;")(L, doSingleSearch, 1, MAX, silencio);
   const dmyHace = (n) => { const d = new Date(); d.setDate(d.getDate() - n); return `${String(d.getDate()).padStart(2, "0")}/${String(d.getMonth() + 1).padStart(2, "0")}/${d.getFullYear()}`; };
   const repo = (orden, toma) => ({ __cells: ["", "", orden, toma + " 08:00", toma + " 09:00", "CG"], __hasLink: true, __target: true });

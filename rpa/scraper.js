@@ -15,7 +15,7 @@ import ws from "ws";
 import { N, todayISO, isAllowedEsp, esServicioSinRobot, formatDate as _formatDate, daysAgo, dedupRecords,
          isMenuTableText, isFormTableText, isNoResultsText, isIrrelevantTable,
          isMeaningfulReportRow, extractApellidos, buildSearchCandidates, buildSearchCandidatesWithAlias, normExp,
-         selectTargetRows, reportKey, indexParsedReportes, mergeReportesPreservingValores, parsedEsMejor, looksLikeCultureReport,
+         selectTargetRows, reportKey, indexParsedReportes, mergeReportesPreservingValores, reportesFueraDeLista, juntarPaginas, parsedEsMejor, looksLikeCultureReport,
          conTope, esNavegacionPasajera, esNavegadorCaido, iniciales, expOculto, instalarLogSeguro, parseObjetivo, firmaFilaLabs,
          variantesApellidos, apellidosEquivalentes, filasDelObjetivo, hayReportesRecientes, parseCensusAge } from "./lib.js";
 import { parsePdfToReport, findPdfFrameUrl, extractCultureFromText, extractLabValuesFromText, extractLabReportFromText, CULTURE_PARSER_VERSION } from "./pdf-extract.js";
@@ -387,7 +387,7 @@ async function searchAndScrapeOne(page, searchUrl, paciente, deadlineTs, opts = 
   // Diagnóstico para la app (winlab_match): qué se buscó y qué nombres parecidos devolvió WinLab.
   const tried = [], seen = new Set();
   const noteSearch = (res) => { if (res && Array.isArray(res.seenNames)) for (const n of res.seenNames) seen.add(n); };
-  let huboHomonimos = false;   // algún intento trajo a otras personas (para el estado «homonimos» vs «sin_registro»)
+  let huboHomonimos = false, listaIncompleta = false;   // algún intento trajo a otras personas (para el estado «homonimos» vs «sin_registro»)
   // Identidad de los registros identificados POR NOMBRE en cualquier intento (anclas de la búsqueda con variante).
   let anclas = [];
   const noteAnclas = (res) => { if (!anclas.length && res && Array.isArray(res.anclas) && res.anclas.length) anclas = res.anclas; };
@@ -414,7 +414,7 @@ async function searchAndScrapeOne(page, searchUrl, paciente, deadlineTs, opts = 
     }, deadlineTs);
     noteSearch(last);
     noteAnclas(last);
-    if (last && last.noTarget) huboHomonimos = true;
+    if (last && last.noTarget) { huboHomonimos = true; if (last.paginas > 1) listaIncompleta = true; }
     last.tried = tried.slice(); last.seenNames = Array.from(seen).slice(0, 8);
     if (!last.noResults) {
       // Variante literal del mismo nombre abreviado (ej. "MA ELISA" además de "MARIA ELISA"): WinLab
@@ -435,7 +435,8 @@ async function searchAndScrapeOne(page, searchUrl, paciente, deadlineTs, opts = 
             const seen = new Set(last.rows.map(sig));
             const add = extra.rows.filter((r) => !seen.has(sig(r)));
             if (add.length) {
-              last.rows = last.rows.concat(add);
+              last.paginasPorEnc = juntarPaginas(last, extra);
+              last.rows = last.rows.concat(add); last.paginas = Math.max(last.paginas || 1, extra.paginas || 1);
               last.reusedValores = (last.reusedValores || 0) + (extra.reusedValores || 0);
               console.log(`       [variante literal] +${add.length} fila(s) del otro registro`);
             }
@@ -446,7 +447,7 @@ async function searchAndScrapeOne(page, searchUrl, paciente, deadlineTs, opts = 
     }
   }
   if (last) {
-    last.tried = tried.slice(); last.seenNames = Array.from(seen).slice(0, 8); last.noTarget = huboHomonimos;
+    last.tried = tried.slice(); last.seenNames = Array.from(seen).slice(0, 8); last.noTarget = huboHomonimos; last.listaIncompleta = listaIncompleta;
     // Registro identificado por nombre pero SIN reportes (todo quedó en el registro con el apellido tecleado distinto).
     if (anclas.length) return await buscarVarianteApellido(page, searchUrl, paciente, last, anclas, tried, deadlineTs, opts);
     return last;
@@ -533,7 +534,8 @@ async function buscarVarianteApellido(page, searchUrl, paciente, last, anclas, t
       out.rows.push({ "": "", "CODIGO PACIENTE": "", "APELLIDOS COMPLETOS": a0.apellidos, NOMBRE: a0.nombrePila, SEXO: sx, "FECHA DE NAC.": a0.fnac,
         __cells: ["", "", "", a0.apellidos, a0.nombrePila, sx, a0.fnac], __hasLink: false, __anclaSinReportes: true });
     }
-    out.rows = (out.rows || []).concat(add);
+    out.paginasPorEnc = juntarPaginas(out, extra);
+    out.rows = (out.rows || []).concat(add); out.paginas = Math.max(out.paginas || 1, extra.paginas || 1);
     out.reusedValores = (out.reusedValores || 0) + (extra.reusedValores || 0);
     if (!out.encontradoComo && extra.encontradoComo) out.encontradoComo = extra.encontradoComo;
     if (out.bestTableIdx == null || out.bestTableIdx < 0) { out.bestTableIdx = extra.bestTableIdx; out.headers = extra.headers || out.headers; out.tableCount = extra.tableCount; }
@@ -553,16 +555,19 @@ async function buscarVarianteApellido(page, searchUrl, paciente, last, anclas, t
 // (frecuente en cascada de busquedas seguidas).
 async function doSingleSearch(page, searchUrl, paciente, params, deadlineTs) {
   let lastErr = null;
-  for (let attempt = 0; attempt < 2; attempt++) {
+  for (let attempt = 0; attempt < 3; attempt++) {
     try {
       return await doSingleSearchInner(page, searchUrl, paciente, params, deadlineTs);
     } catch (e) {
       lastErr = e;
       const msg = e?.message || "";
-      if (attempt === 0 && esNavegacionPasajera(msg)) {
+      if (attempt < 2 && esNavegacionPasajera(msg) && (attempt === 0 || !deadlineTs || Date.now() < deadlineTs - 20000)) {
         console.log(`       (retry tras: ${msg.split("\n")[0]})`);
         // Pequena pausa explicita para dejar que la navegacion termine.
         await page.waitForLoadState("domcontentloaded", { timeout: 5000 }).catch(() => {});
+        // Pausa real (21 dic 2026): si la página anterior ya estaba cargada, lo de arriba vuelve enseguida y el reintento
+        // chocaba con la misma navegación.
+        await new Promise((r) => setTimeout(r, 1500));
         continue;
       }
       throw e;
@@ -852,6 +857,7 @@ async function doSingleSearchInner(page, searchUrl, paciente, params, deadlineTs
       }
     }
     if (pie.length) result.pieLista = Array.from(new Set(pie)).join(" · ");
+    result.paginas = Math.max(1, ...pie.map((t) => +((/^página \d+ de (\d+)$/.exec(t) || [])[1] || 1)));
   } catch (_) {}
 
   // Filtrar reportes basura: filas que solo tengan COL_X/__hasLink/etc
@@ -1504,15 +1510,18 @@ async function loadParsedByExp(supa, censo, fechaToday) {
     const exps = Array.from(new Set(censo.map((p) => String(p.exp || "").trim()).filter(Boolean)));
     if (!exps.length) return byExp;
     const ayer = new Date(new Date(fechaToday + "T12:00:00Z").getTime() - 86400000).toISOString().slice(0, 10);
-    const { data, error } = await supa.from(SUPABASE_TABLE).select("exp,fecha,data").in("exp", exps).gte("fecha", ayer);
+    const { data, error } = await supa.from(SUPABASE_TABLE).select("exp,paciente,fecha,data").in("exp", exps).gte("fecha", ayer);
     if (error) throw new Error(error.message);
     const runId = process.env.GITHUB_RUN_ID || "";
-    const doneThisRun = new Set(), firmaHoy = new Map();
+    const doneThisRun = new Set(), firmaHoy = new Map(), reportesHoy = new Map();
     // La fila MÁS RECIENTE gana (la consulta no trae orden); de otra fila solo entra lo que es mejor (con valores frente
     // a solo texto, cultivo terminado frente a «en proceso»): una entrada de ayer «en proceso» no tapa el resultado de hoy.
     const filas = (data || []).slice().sort((a, b) => String(b.fecha || "").localeCompare(String(a.fecha || "")));
     for (const row of filas) {
-      if (row.fecha === fechaToday && row.data) firmaHoy.set(String(row.exp || "").trim(), firmaFilaLabs(row.data));
+      if (row.fecha === fechaToday && row.data) {
+        firmaHoy.set(String(row.exp || "").trim(), firmaFilaLabs(row.data));
+        reportesHoy.set(String(row.exp || "").trim(), { paciente: row.paciente, reportes: Array.isArray(row.data.reportes) ? row.data.reportes : [] });
+      }
       const m = byExp.get(row.exp) || new Map();
       for (const [k, v] of indexParsedReportes([row])) if (!m.has(k) || parsedEsMejor(v, m.get(k))) m.set(k, v);
       byExp.set(row.exp, m);
@@ -1520,8 +1529,14 @@ async function loadParsedByExp(supa, censo, fechaToday) {
       // capturado; el reintento lo manda al final de la cola para llegar a los que faltan.
       if (runId && row.fecha === fechaToday && row.data && String(row.data.run_id || "") === runId) doneThisRun.add(String(row.exp || "").trim());
     }
+    // Los que este mismo job ya revisó sin cambios no reescriben su fila: se saben por su registro en winlab_match.
+    if (runId) try {
+      const { data: vistos } = await supa.from(SUPABASE_MATCH_TABLE).select("exp").in("exp", exps).eq("run_id", runId).eq("status", "ok");
+      for (const m of vistos || []) doneThisRun.add(String(m.exp || "").trim());
+    } catch (e) { console.log(`       (sin registro de este job en ${SUPABASE_MATCH_TABLE}: ${e.message})`); }
     byExp.doneThisRun = doneThisRun;
     byExp.firmaHoy = firmaHoy;
+    byExp.reportesHoy = reportesHoy;
     const total = Array.from(byExp.values()).reduce((n, m) => n + m.size, 0);
     console.log(`       Valores previos reutilizables: ${total} referto(s) en ${byExp.size} paciente(s) (fecha ≥ ${ayer})${doneThisRun.size ? ` · ${doneThisRun.size} ya guardados por este job` : ""}`);
   } catch (e) {
@@ -1564,15 +1579,16 @@ async function scrapeForCenso(page, searchUrl, censo, supa, opts = {}) {
   const flush = (why) => {
     if (flushing) return flushing;
     const keys = new Set(pendingExps); pendingExps.clear();
-    const matchBatch = pendingMatch; pendingMatch = [];
+    let matchBatch = pendingMatch; pendingMatch = [];
     if (!keys.size && !matchBatch.length) return Promise.resolve();
     // Las filas iguales a las que ya están en la base no se reescriben (ver firmaFilaLabs).
-    const batch = dedupRecords(records, SUPABASE_CONFLICT).filter((r) => keys.has(r.exp) && !r.__sinCambios).map((r) => { const { __sinCambios, ...fila } = r; return fila; });
+    const conCambios = new Set(records.filter((r) => !r.__sinCambios).map((r) => r.exp));
+    const batch = dedupRecords(records, SUPABASE_CONFLICT).filter((r) => keys.has(r.exp) && conCambios.has(r.exp)).map((r) => { const { __sinCambios, ...fila } = r; return fila; });
     flushing = (async () => {
       try { if (batch.length) flushed += await upsert(supa, batch, why); }
-      catch (e) { console.error(`       [flush] fallo (${why}): ${e.message}`); for (const k of keys) pendingExps.add(k); }
+      catch (e) { console.error(`       [flush] fallo (${why}): ${e.message}`); for (const k of keys) pendingExps.add(k); pendingMatch = matchBatch.filter((m) => keys.has(m.exp)).concat(pendingMatch); matchBatch = matchBatch.filter((m) => !keys.has(m.exp)); }
       try { if (matchBatch.length) await upsertMatch(supa, matchBatch, why); }
-      catch (e) { console.error(`       [flush] winlab_match fallo (${why}): ${e.message}`); }
+      catch (e) { console.error(`       [flush] winlab_match fallo (${why}): ${e.message}`); pendingMatch = matchBatch.concat(pendingMatch); }
       flushing = null;
     })();
     return flushing;
@@ -1626,7 +1642,8 @@ async function scrapeForCenso(page, searchUrl, censo, supa, opts = {}) {
       else if (!matched && (res.seenNames || []).length) console.log(`       [parecidos] WinLab listó: ${res.seenNames.slice(0, 5).map(iniciales).join(" | ")}`);
       const mrec = {
         exp: String(p.exp).slice(0, 64), cama: p.cama || null, nombre_censo: p.nombre || null, alias: p.alias || null,
-        status: matched > 0 ? "ok" : (res.noTarget ? "homonimos" : "sin_registro"),
+        // «lista_incompleta» (21 dic 2026): WinLab tenía más páginas y solo se lee la primera; no se sabe si está en otra.
+        status: matched > 0 ? "ok" : (res.noTarget ? (res.listaIncompleta ? "lista_incompleta" : "homonimos") : "sin_registro"),
         buscado: res.tried || [], candidatos: (res.seenNames || []).slice(0, 8), encontrado_como: res.encontradoComo || null,
         reportes: matched, detalle: [res.edadNoCuadra, res.partialMatch ? "coincidencia parcial: WinLab lista menos nombres de pila que el censo" : "",
           res.nombreDistinto ? "mismo paciente, nombre distinto en WinLab (mismos apellidos y fecha de nacimiento)" : "",
@@ -1670,6 +1687,13 @@ async function scrapeForCenso(page, searchUrl, censo, supa, opts = {}) {
       }
 
       if (matched > 0) {
+        // Lo capturado hoy que ya salió de la página 1 se conserva (la fila se reemplaza completa).
+        const _hoy = parsedByExp && parsedByExp.reportesHoy ? parsedByExp.reportesHoy.get(String(p.exp).slice(0, 64).trim()) : null;
+        const _fuera = _hoy ? reportesFueraDeLista(res.rows, _hoy.reportes, res.paginas, res.paginasPorEnc) : [];
+        if (_fuera.length) {
+          res.rows = res.rows.concat(_fuera);
+          console.log(`       [conserva] ${_fuera.filter((r) => r.__target === true).length} reporte(s) de hoy que ya no salen en la página 1 de WinLab se conservan`);
+        }
         const _firmaPrevia = parsedByExp && parsedByExp.firmaHoy ? parsedByExp.firmaHoy.get(String(p.exp).slice(0, 64).trim()) : null;
         records.push({
           exp: String(p.exp).slice(0, 64),
@@ -1687,7 +1711,8 @@ async function scrapeForCenso(page, searchUrl, censo, supa, opts = {}) {
           scraped_at,
         });
         const _rec = records[records.length - 1];
-        if (_firmaPrevia && _firmaPrevia === firmaFilaLabs(_rec.data)) { _rec.__sinCambios = true; sinCambios++; }
+        // Con otro nombre en el censo la fila se reescribe aunque no haya reportes nuevos: la app compara ese nombre.
+        if (_firmaPrevia && _hoy && String(_hoy.paciente || "") === String(p.nombre || "") && _firmaPrevia === firmaFilaLabs(_rec.data)) { _rec.__sinCambios = true; sinCambios++; }
         pendingExps.add(String(p.exp).slice(0, 64));
         if (pendingExps.size >= WL_FLUSH_EVERY) {
           await conTope(flush(`cada ${WL_FLUSH_EVERY} pacientes`), WL_FLUSH_TOPE_MS, "guardar en Supabase")
@@ -1747,7 +1772,8 @@ async function scrapeForCenso(page, searchUrl, censo, supa, opts = {}) {
   }
   // Flush final acotado: si Supabase no responde, cada intento re-encola; sin tope sería un
   // bucle infinito. Lo que no se pudo guardar cuenta como corrida abortada (salida ≠ 0).
-  for (let attempt = 0; pendingExps.size && attempt < 3; attempt++) await flush("final");
+  // También con solo resultados de búsqueda por guardar (21 dic 2026): «🔎 Buscar ahora» sin resultado nunca avisaba.
+  for (let attempt = 0; (pendingExps.size || pendingMatch.length) && attempt < 3; attempt++) await flush("final");
   if (pendingExps.size) {
     console.error(`       [flush] ${pendingExps.size} paciente(s) NO guardados tras reintentos: ${Array.from(pendingExps).map(expOculto).join(", ")}`);
     aborted = true;
