@@ -17,7 +17,7 @@ const MOCK = `(() => {
 const id = (n) => '7e100000-0000-4000-8000-0000000000' + String(n).padStart(2, '0');
 const dia = (d) => { const x = new Date(Date.now() - d * 864e5); return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Mexico_City' }).format(x); };
 const HOY = dia(0), AYER = dia(1), ANTIER = dia(2);
-const NUM = ['UNO', 'DOS', 'TRES', 'CUATRO', 'CINCO', 'SEIS', 'SIETE', 'OCHO', 'NUEVE', 'DIEZ', 'ONCE', 'DOCE'];
+const NUM = ['UNO', 'DOS', 'TRES', 'CUATRO', 'CINCO', 'SEIS', 'SIETE', 'OCHO', 'NUEVE', 'DIEZ', 'ONCE', 'DOCE', 'TRECE', 'CATORCE', 'QUINCE', 'DIECISEIS', 'DIECISIETE', 'DIECIOCHO', 'DIECINUEVE', 'VEINTE', 'VEINTIUNO', 'VEINTIDOS', 'VEINTITRES', 'VEINTICUATRO', 'VEINTICINCO', 'VEINTISEIS', 'VEINTISIETE', 'VEINTIOCHO', 'VEINTINUEVE', 'TREINTA'];
 const N = NUM.length;
 const PTS = NUM.map((x, i) => ({ id: id(i + 1), cama: '3-4' + String(i + 1).padStart(2, '0'), exp: '26-9' + String(7100 + i + 1), nombre: 'FICTICIO ' + x, esp: 'CG', estado: 'ESTABLE', dx: 'DX', edad: '40', ingreso: '2026-12-01', seccion: 'PISO' }));
 const clon = (x) => JSON.parse(JSON.stringify(x));
@@ -25,12 +25,12 @@ const deAyer = () => ({ pm_fecha: AYER, pm_fc: '111', pm_ta: '90/50', pm_temp: '
   dispositivos: [{ id: 'd1', tipo: 'Saratoga', gasto: '200' }], cirugias: [{ id: 'c1', texto: 'LAPE' }] });
 const deHoy = () => Object.assign(deAyer(), { pm_fecha: HOY, pm_fc: '80', pm_ta: '120/80', pm_temp: '36.5', pm_uresis: '900', pm_hist: [{ fecha: ANTIER, fc: '70', ta: '110/70' }, { fecha: AYER, fc: '111', ta: '90/50', temp: '38.5', uresis: '400' }] });
 // Nube simulada: guarda lo que recibe. `puerta[id] = casilla`: solo deja pasar la subida que ya trae esa casilla (la edición
-// nueva); así la cola, que se encoló antes, nunca llega primero. `subidas` = lo recibido y aceptado, en orden.
-const cloud = {}, puerta = {}, subidas = []; let seq = 0;
+// nueva); así la cola, que se encoló antes, nunca llega primero. Repone las llaves que falten (pl_checklist_sin_perdidas). `subidas` = lo recibido y aceptado, en orden.
+const cloud = {}, puerta = {}, subidas = [], bajaFalla = new Set(); let seq = 0, altas = 0;
 const ts = () => new Date(Date.now() + (seq++)).toISOString();
 const poner = (n, ck) => { cloud[id(n)] = Object.assign(cloud[id(n)] || { patient_id: id(n), app: '', pendientes: '', lab_history: [], imagen_history: [] }, { checklist: clon(ck), updated_at: ts() }); };
 for (let i = 1; i <= N; i++) poner(i, deAyer());
-let sinRed = false, falla500 = false;
+let sinRed = false, falla500 = false, tarda = 0, pierde = false; const cuelga = new Set();
 const errors = [];
 const rutas = async (pg) => {
   await pg.route('**/vendor/supabase*', r => r.abort());
@@ -39,13 +39,22 @@ const rutas = async (pg) => {
     const req = route.request(), url = req.url().replace(/^https?:\/\/[^/]+/, ''), m = req.method();
     let body = null; try { body = JSON.parse(req.postData() || 'null'); } catch (_) {}
     const json = (status, obj) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(obj) });
-    if (url.startsWith('/rest/v1/patients')) return json(m === 'GET' ? 200 : 201, m === 'GET' ? PTS : [{ id: PTS[0].id }]);
+    if (url.startsWith('/rest/v1/patients')) {
+      const q = (c) => { const x = new RegExp('[?&]' + c + '=eq\\.([^&]+)').exec(url); return x ? decodeURIComponent(x[1]) : null; };
+      const sel = PTS.filter(p => ['id', 'exp', 'cama'].every(c => q(c) === null || q(c) === p[c]));
+      if (m === 'GET') return json(200, clon(sel));
+      if (m === 'DELETE') { if (sel.some(p => cuelga.has(p.id))) await new Promise(() => {}); if (sel.some(p => bajaFalla.has(p.id))) return json(500, { message: 'boom' }); await new Promise(r => setTimeout(r, 600)); sel.forEach(p => { if (PTS.includes(p)) PTS.splice(PTS.indexOf(p), 1); delete cloud[p.id]; }); return json(200, clon(sel)); }
+      if (m === 'PATCH') { sel.forEach(p => Object.assign(p, body)); return json(200, clon(sel)); }
+      return json(201, [].concat(body).map(b => { let f = PTS.find(p => p.exp === b.exp && p.cama === b.cama); if (f) Object.assign(f, b); else PTS.push(f = Object.assign({}, b, { id: id(80 + (altas++)) })); return clon(f); }));
+    }
     if (url.startsWith('/rest/v1/notes')) {
       if (m === 'GET') { const mm = /patient_id=eq\.([^&]+)/.exec(url); return json(200, clon(mm ? [cloud[decodeURIComponent(mm[1])]].filter(Boolean) : Object.values(cloud))); }
       const arr = [].concat(body);
       if (falla500 || arr.some(r => puerta[r.patient_id] && !(r.checklist && r.checklist[puerta[r.patient_id]]))) return json(500, { message: 'boom' });
-      arr.forEach(r => { delete puerta[r.patient_id]; subidas.push(clon(r)); cloud[r.patient_id] = Object.assign(cloud[r.patient_id] || {}, clon(r), { updated_at: ts() }); });
-      return json(201, arr.map(r => cloud[r.patient_id]));
+      arr.forEach(r => { delete puerta[r.patient_id]; subidas.push(clon(r)); if (r.checklist) r.checklist = Object.assign({}, (cloud[r.patient_id] || {}).checklist, r.checklist); cloud[r.patient_id] = Object.assign(cloud[r.patient_id] || {}, clon(r), { updated_at: ts() }); });
+      const resp = arr.map(r => clon(cloud[r.patient_id]));   // la nube ya guardó: la respuesta puede tardar o perderse
+      if (pierde) return route.abort('connectionreset'); if (tarda) await new Promise(r => setTimeout(r, tarda));
+      return json(201, resp);
     }
     return json(200, []);
   });
@@ -136,6 +145,96 @@ const rutas = async (pg) => {
   await conRed(); await vacia(11, 12); await page.waitForTimeout(800);
   { const c = ck(11), h = hist(c, AYER); check('D1 el historial de ayer guarda la FC corregida por el compañero, no la copia vieja', c.pm_fecha === HOY && c.pm_fc === '88' && h.fc === '99' && h.dxtx === '300' && h.ta === '90/50', c); }
   { const c = ck(12), h = hist(c, AYER); check('D2 lo que aquí sí se corrigió de ayer se conserva, junto con lo del compañero', c.pm_fecha === HOY && c.pm_fc === '88' && h.ta === '95/55' && h.fc === '99' && h.dxtx === '300', c); }
+
+  // ── F · Lo que faltaba de A, C y D ──
+  // F1/F2 textos y labs en la cola + casilla directa; F3 drenaje en la cola y dos cambios del compañero (el segundo no llegó aquí);
+  // F4 sube '66', sin red se cambia a 67 y Regresar; F5 Rehacer sin red con el pase de hoy de un compañero; F6 teclear y Regresar
+  // sin red con ayer corregido por el compañero; F7 ayer corregido aquí y los dos equipos ya en hoy; F8/F9 lo mismo con red, enseguida.
+  await signo(16, 'pm_fc', '66'); await signo(17, 'pm_fc', '66'); await espera(() => ck(16).pm_fc === '66' && ck(17).pm_fc === '66'); await vacia(16, 17);
+  await regresar(17); await espera(() => ck(17).pm_fecha === AYER); await page.waitForTimeout(500);
+  sinRed = true;
+  await page.evaluate(([a, b, c]) => { const kk = (s) => pid(patients.find(p => p._supa_id === s));
+    updateField(kk(a), 'pendientes', 'PENDIENTE FICTICIO'); const nb = getNote(kk(b)); nb.labHistory = [{ fecha: todayStr(), source: 'manual', labs: { hb: '7.1' }, client_updated_at: Date.now() }]; _saveNoteNow(kk(b), nb, 'labHistory');
+    const nc = getNote(kk(c)); nc.checklist.dispositivos = nc.checklist.dispositivos.concat([{ id: 'd2', tipo: 'Penrose', gasto: '15' }]); _saveNoteNow(kk(c), nc); }, [id(13), id(14), id(15)]);
+  await signo(16, 'pm_fc', '67'); await regresar(16); await rehacer(17);
+  await signo(18, 'pm_fc', '66'); await regresar(18);
+  await casilla(19, 'pm_fc', '115'); await signo(19, 'pm_temp', '37');
+  await encolado(13, 14, 15, 16, 17, 18, 19); await page.waitForTimeout(800); await page.close();
+  poner(17, deHoy()); poner(19, deHoy());
+  { const c = deAyer(); c.pm_fc = '99'; c.pm_dxtx = '300'; poner(18, c); }
+  { const c = deAyer(); c.dispositivos[0].gasto = '30'; poner(15, c); }
+  for (const n of [13, 14, 15]) puerta[id(n)] = 'pm_peso';
+  sinRed = false; page = await abrir();
+  { const c = clon(ck(15)); c.dispositivos[0].gasto = '50'; poner(15, c); }
+  for (const n of [13, 14, 15]) await casilla(n, 'pm_peso', '70');
+  await vacia(13, 14, 15, 16, 17, 18, 19); await page.waitForTimeout(1200);
+  const hb = (l) => ((l || [])[0] || { labs: {} }).labs.hb;
+  { const c = cloud[id(13)]; check('F1 texto en la cola + peso directo: llegan los dos', c.pendientes === 'PENDIENTE FICTICIO' && ck(13).pm_peso === '70', c); }
+  { const c = cloud[id(14)]; check('F2 lab en la cola + peso directo: llegan los dos', hb(c.lab_history) === '7.1' && ck(14).pm_peso === '70', c); }
+  { const d = ck(15).dispositivos, g = (i) => (d.find(x => x.id === i) || {}).gasto; check('F3 drenaje nuevo en la cola: no regresa el gasto que el compañero cambió después', d.length === 2 && g('d1') === '50' && g('d2') === '15', d); }
+  check('F4 Regresar sin red tras cambiar un signo ya subido: vuelve a los de ayer', vuelta(ck(16)), ck(16));
+  { const c = ck(17); check('F5 Rehacer sin red no borra el pase de hoy de un compañero', c.pm_fecha === HOY && c.pm_ta === '120/80' && c.pm_uresis === '900' && c.pm_temp === '36.5' && hist(c, AYER).fc === '111', c); }
+  { const c = ck(18); check('F6 teclear y Regresar sin red no toca lo que el compañero corrigió de ayer', c.pm_fecha === AYER && c.pm_fc === '99' && c.pm_dxtx === '300' && c.pm_ta === '90/50', c); }
+  { const c = ck(19); check('F7 lo corregido aquí de ayer queda en el historial aunque los dos equipos ya estén en hoy', c.pm_fecha === HOY && hist(c, AYER).fc === '115' && c.pm_fc === '80' && c.pm_ta === '120/80' && c.pm_temp === '37', c); }
+  await signo(20, 'pm_fc', '6'); await espera(() => ck(20).pm_fc === '6'); await espera(() => page.evaluate(() => pendingSyncs === 0)); await page.waitForTimeout(300); await signo(20, 'pm_fc', '67'); await regresar(20);
+  { const c = deAyer(); c.pm_fc = '99'; c.pm_dxtx = '300'; poner(21, c); }
+  await signo(21, 'pm_fc', '66'); await regresar(21);
+  await espera(() => ck(20).pm_fecha === AYER, 6000); await page.waitForTimeout(2500);
+  check('F8 con red: Regresar enseguida de teclear vuelve a los signos de ayer', vuelta(ck(20)), ck(20));
+  { const c = ck(21); check('F9 con red: teclear y Regresar enseguida no toca lo que el compañero corrigió de ayer', c.pm_fecha === AYER && c.pm_fc === '99' && c.pm_dxtx === '300', c); }
+  await page.close(); page = await abrir();
+  { const l = await page.evaluate(([a, b]) => [a, b].map(s => { const x = noteData[pid(patients.find(p => p._supa_id === s))]; return [x.pendientes, ((x.labHistory || [])[0] || { labs: {} }).labs.hb]; }), [id(13), id(14)]); check('F10 tras recargar siguen en pantalla el texto y el lab', l[0][0] === 'PENDIENTE FICTICIO' && l[1][1] === '7.1', l); }
+
+  // ── H · La nube guardó pero la respuesta tarda o se pierde (un solo equipo) ──
+  const mandado = async (n, campo, val) => { const n0 = subidas.length; await signo(n, campo, val); return espera(() => subidas.slice(n0).some(r => r.patient_id === id(n) && r.checklist && r.checklist[campo] === val)); };
+  const quieta = async (n) => { await page.waitForTimeout(5000); await vacia(n); await page.waitForTimeout(1200); };
+  for (const n of [24, 25, 27]) await signo(n, 'pm_fc', '66');
+  await espera(() => [24, 25, 27].every(n => ck(n).pm_fc === '66')); await espera(() => page.evaluate(() => pendingSyncs === 0)); await page.waitForTimeout(500);
+  const h0 = []; tarda = 1500;
+  h0.push(await mandado(23, 'pm_fc', '6')); await signo(23, 'pm_fc', '67'); await regresar(23); await quieta(23);
+  h0.push(await mandado(24, 'pm_fc', '86')); await signo(24, 'pm_fc', '66'); await quieta(24);
+  h0.push(await mandado(27, 'pm_ta', '1')); await signo(27, 'pm_ta', '120/80'); await regresar(27); await quieta(27);
+  tarda = 0; pierde = true;
+  h0.push(await mandado(25, 'pm_fc', '86')); await page.waitForTimeout(1000); pierde = false; await signo(25, 'pm_fc', '66'); await quieta(25);
+  pierde = true; h0.push(await mandado(26, 'pm_fc', '6')); await page.waitForTimeout(1000); pierde = false; await signo(26, 'pm_fc', '67'); await regresar(26); await quieta(26);
+  check('H0 cada primer envío sí llegó a la nube', h0.every(Boolean), h0);
+  check('H1 respuesta lenta: Regresar vuelve a los signos de ayer', vuelta(ck(23)), ck(23));
+  check('H2 respuesta lenta: corregir al valor anterior llega a la nube', ck(24).pm_fc === '66', ck(24));
+  check('H3 respuesta perdida: corregir al valor anterior llega a la nube', ck(25).pm_fc === '66', ck(25));
+  check('H4 respuesta perdida: Regresar vuelve a los signos de ayer', vuelta(ck(26)), ck(26));
+  check('H5 otro signo a medio subir: Regresar vuelve a los signos de ayer', vuelta(ck(27)), ck(27));
+
+  // H6/H7: lab o estudio en la cola, la app se reabre, llega un cambio en vivo del compañero y luego se edita el peso.
+  sinRed = true;
+  await page.evaluate(([a, b]) => { const k = (s) => pid(patients.find(p => p._supa_id === s));
+    const x = getNote(k(a)); x.labHistory = [{ fecha: todayStr(), source: 'manual', labs: { hb: '7.1' }, manual_keys: ['hb'], client_updated_at: Date.now() }]; _saveNoteNow(k(a), x, 'labHistory');
+    const y = getNote(k(b)); y.imagenHistory = [{ fecha: todayStr(), estudios: [{ id: 'e1', tipo: 'TAC', descripcion: 'TAC FICTICIA' }] }]; _saveNoteNow(k(b), y, 'imagenHistory'); }, [id(28), id(29)]);
+  await encolado(28, 29); await page.waitForTimeout(800); await page.close();
+  for (const n of [28, 29]) puerta[id(n)] = 'pm_peso';
+  sinRed = false; page = await abrir();
+  cloud[id(29)].imagen_history = [{ fecha: HOY, estudios: [{ id: 'e2', tipo: 'USG', descripcion: 'USG DEL COMPAÑERO' }] }];
+  for (const n of [28, 29]) { const c = clon(ck(n)); c.pm_talla = '170'; poner(n, c); await page.evaluate((row) => { _suppressRealtimeKeys.clear(); handleNoteChange({ eventType: 'UPDATE', new: row }); }, clon(cloud[id(n)])); }
+  await page.waitForTimeout(1500);
+  for (const n of [28, 29]) await casilla(n, 'pm_peso', '70');
+  await vacia(28, 29); await page.waitForTimeout(1500);
+  check('H6 lab en la cola + cambio en vivo del compañero + peso: el lab llega', hb(cloud[id(28)].lab_history) === '7.1' && ck(28).pm_peso === '70', cloud[id(28)]);
+  { const t = JSON.stringify(cloud[id(29)].imagen_history); check('H7 igual con un estudio de imagen: quedan el mío y el del compañero', /TAC FICTICIA/.test(t) && /USG DEL COMPAÑERO/.test(t) && ck(29).pm_peso === '70', t); }
+
+  // ── G · Bajas en la cola ── La 22 se egresa sin red y vuelve a entrar en la misma cama (mismo expediente, sin id). La baja de la
+  // 21 falla siempre: no detiene a los demás.
+  bajaFalla.add(id(21)); sinRed = true;
+  await page.evaluate(([a, b]) => { [a, b].forEach(s => { const p = patients.find(x => x._supa_id === s); patients.splice(patients.indexOf(p), 1); _deletePatientRemote(p, 'prueba'); if (s !== a) return;
+    const q = Object.assign({}, p); delete q._supa_id; delete q.id; patients.push(q); outboxEnqueue({ type: 'patient', patient: q, dirty: null }); }); }, [id(22), id(21)]);
+  await casilla(1, 'pm_talla', '170'); await encolado(1);
+  const g0 = await espera(() => page.evaluate(() => outboxLoad().filter(x => x.type === 'delete_patient').length === 2)); sinRed = false;
+  const subida = page.evaluate(() => flushOutbox()); await espera(() => ck(1).pm_talla === '170' && PTS.some(p => p.exp === '26-97122' && p.id !== id(22))); await subida; await page.waitForTimeout(500);
+  check('G1 egreso y reingreso sin red en la misma cama: el paciente queda en la nube', g0 && PTS.filter(p => p.exp === '26-97122').length === 1 && !PTS.some(p => p.id === id(22)), PTS.filter(p => p.exp === '26-97122'));
+  check('G2 una baja que falla sigue en la cola y no detiene a los demás', ck(1).pm_talla === '170' && PTS.some(p => p.id === id(21)) && (await page.evaluate(() => outboxLoad().map(x => x.type).join())) === 'delete_patient', await page.evaluate(() => outboxLoad().map(x => x.type)));
+
+  // G3: una baja que no contesta no detiene lo de los demás.
+  cuelga.add(id(30)); await page.evaluate((s) => { const p = patients.find(x => x._supa_id === s); patients.splice(patients.indexOf(p), 1); outboxEnqueue({ type: 'delete_patient', key: s, supa_id: s, exp: p.exp, cama: p.cama, nombre: p.nombre }); }, id(30));
+  sinRed = true; await casilla(2, 'pm_talla', '171'); await encolado(2); sinRed = false; page.evaluate(() => flushOutbox()).catch(() => {});
+  check('G3 una baja que no contesta no detiene a los demás', await espera(() => ck(2).pm_talla === '171', 10000), ck(2));
 
   check('E1 sin errores de página', errors.length === 0, errors);
   console.log(`\nRESULT APP-COLA-CASILLAS: ${pass} passed, ${fail} failed`);

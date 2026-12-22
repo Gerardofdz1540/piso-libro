@@ -344,12 +344,12 @@ var SECCION_PALABRAS = ['PISO', 'RECUPERACION', 'PEDIATRIA', 'MEDICINA', 'INTERN
   'QUIROFANO', 'TRAUMATOLOGIA', 'ORTOPEDIA', 'TRAUMA', 'CHOQUE', 'CORTA', 'ESTANCIA', 'HOSPITALIZACION', 'AISLADOS', 'AISLAMIENTO', 'QUEMADOS', 'NEONATOS', 'CARDIOLOGIA', 'NEUROCIRUGIA', 'UROLOGIA',
   'TRASPLANTES', 'UNIDAD', 'PEDIATRICA', 'PEDIATRICO', 'PEDIATRICOS', 'PRIMER', 'PRIMERO', 'SEGUNDO', 'TERCER', 'TERCERO', 'CUARTO', 'QUINTO', 'CENSABLES', 'OBSERVACION', 'CORONARIA', 'CORONARIOS',
   'NEONATAL', 'NEONATALES', 'NEFROLOGIA', 'HEMODIALISIS', 'GASTROENTEROLOGIA', 'NEUROLOGIA', 'INFECTOLOGIA', 'EXTRA', 'EXTRAS', 'NORTE', 'SUR', 'CUNERO', 'CUNEROS',
-  'CARDIOVASCULAR', 'VASCULAR', 'TORAX', 'PLASTICA', 'TOCOCIRUGIA', 'CG', 'CT', 'DE', 'DEL', 'LA', 'EN', 'Y'];
+  'CARDIOVASCULAR', 'VASCULAR', 'TORAX', 'PLASTICA', 'TOCOCIRUGIA', 'CG', 'CT', 'NO', 'FORANEOS', 'CRITICA', 'QX', 'PACIENTES', 'DE', 'DEL', 'LA', 'EN', 'Y'];
 function seccionReconocida_(texto) {
   var s = norm_(texto);
   if (!s || s.length > 60 || sectionExcludedAlways_(s)) return false;
   var pal = s.split(/[\s\/,.\-:()]+/).filter(Boolean);
-  return pal.some(function (w) { return w.length > 2 && SECCION_PALABRAS.indexOf(w) !== -1; })
+  return pal.some(function (w) { return w.length > 2 && w !== 'PACIENTES' && SECCION_PALABRAS.indexOf(w) !== -1; })
     && pal.every(function (w) { return SECCION_PALABRAS.indexOf(w) !== -1 || /^\d{1,3}(ER|DO|TO|RO|O|°|º)?$/.test(w); });
 }
 

@@ -2217,7 +2217,7 @@ const missingOld = (ids) => ({ PL_MISSING_SINCE: JSON.stringify(Object.fromEntri
   const b = L([f('ONCOLOGIA / GINECOLOGIA'), pr('2-010', '26-10007', 'SIETE FICTICIO', 'GO'), pr('2-011', '26-10008', 'OCHO FICTICIO'), f('ALTAS'), pr('3-104', '26-10009', 'NUEVE FICTICIO'), f('TORRE NUEVA'), pr('3-105', '26-10010', 'DIEZ FICTICIO')]);
   check('T-SEC2 quién entra no cambia: otra sala solo nuestros pacientes, ALTAS fuera, y tras un encabezado desconocido los pacientes siguen entrando', b === '2-011:ONCOLOGIA / GINECOLOGIA 3-105:ONCOLOGIA / GINECOLOGIA', b);
   // 22 dic 2026: encabezados reales con otras palabras no heredan el nombre de la sección anterior.
-  const malas = ['SEGUNDO PISO', 'TERCER PISO', 'PISO 2°', 'PISO 3ER', 'UNIDAD DE CUIDADOS INTENSIVOS', 'UNIDAD CORONARIA', 'CIRUGIA PEDIATRICA', 'Observación', 'CUIDADOS INTENSIVOS NEONATALES', 'CAMAS CENSABLES', 'NEFROLOGIA / HEMODIALISIS']
+  const malas = ['SEGUNDO PISO', 'TERCER PISO', 'PISO 2°', 'PISO 3ER', 'UNIDAD DE CUIDADOS INTENSIVOS', 'UNIDAD CORONARIA', 'CIRUGIA PEDIATRICA', 'Observación', 'CUIDADOS INTENSIVOS NEONATALES', 'CAMAS CENSABLES', 'CAMAS NO CENSABLES', 'PACIENTES EN URGENCIAS', 'CAMAS EXTRA', 'NEFROLOGIA / HEMODIALISIS']
     .map((t) => [t, L([f('UCIA'), pr('UCI 1', '26-10011', 'ONCE FICTICIO'), f(t), pr('2-101', '26-10012', 'DOCE FICTICIO')])])
     .filter(([t, r]) => r !== 'UCI 1:UCIA 2-101:' + sb.norm_(t));
   check('T-SEC3 «SEGUNDO PISO», «UNIDAD DE CUIDADOS INTENSIVOS», «CIRUGIA PEDIATRICA», «OBSERVACION»… sí son sección', malas.length === 0, JSON.stringify(malas));
