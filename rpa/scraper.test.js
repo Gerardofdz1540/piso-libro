@@ -1151,7 +1151,7 @@ assert(buildSearchCandidates(null).length === 0, "cand: null -> []");
   const MAX = 200, MARGEN = 15000;
   const silencio = { log() {}, error() {} };
   const mk = (doSingleSearch) => new Function("L", "doSingleSearch", "WL_VARIANTE", "WL_VARIANTE_MAX_MS", "console",
-    "const { parseCensusAge, hayReportesRecientes, variantesApellidos, apellidosEquivalentes, extractApellidos, iniciales, filasDelObjetivo } = L;\n"
+    "const { parseCensusAge, hayReportesRecientes, variantesApellidos, apellidosEquivalentes, extractApellidos, iniciales, filasDelObjetivo, juntarPaginas } = L;\n"
     + fnSrc + "\nreturn buscarVarianteApellido;")(L, doSingleSearch, 1, MAX, silencio);
   const dmyHace = (n) => { const d = new Date(); d.setDate(d.getDate() - n); return `${String(d.getDate()).padStart(2, "0")}/${String(d.getMonth() + 1).padStart(2, "0")}/${d.getFullYear()}`; };
   const repo = (orden, toma) => ({ __cells: ["", "", orden, toma + " 08:00", toma + " 09:00", "CG"], __hasLink: true, __target: true });

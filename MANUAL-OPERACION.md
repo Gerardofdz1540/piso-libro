@@ -2223,7 +2223,7 @@ Se revisó toda la app buscando datos que se perdieran o salieran mal. Lo que ca
     no tapa un resultado posterior de WinLab.
   - Un crítico de los últimos 3 días sigue avisando hasta que se reconozca o se repita ese estudio.
   - **Al corregir un «Nombre en WinLab» ya fijado**, la app pregunta si los labs recientes eran de otra persona.
-    «Aceptar» los quita; «Cancelar» los deja. ↩ Regresar los devuelve.
+    «Aceptar» los quita (lo escrito a mano o leído de una foto se queda); «Cancelar» los deja. ↩ Regresar los devuelve.
   - 🤖 «lista incompleta»: WinLab no terminó de mostrar la lista; el robot reintenta en la siguiente corrida.
 - **Ficha:**
   - «Curación realizada» vale solo el día en que se marca. Las marcas anteriores a esta versión salen como pendientes.
@@ -2231,6 +2231,7 @@ Se revisó toda la app buscando datos que se perdieran o salieran mal. Lo que ca
   - En la nota de alta por **DEFUNCIÓN** se vacían medicamentos, pendientes y recomendaciones que puso la app; lo escrito a
     mano se queda. Si se corrige el motivo, regresan.
 - **Camas y Papelera:**
+  - Una baja hecha sin internet se cumple al volver la red; antes el paciente podía reaparecer en el censo.
   - No se puede mover ni agregar a alguien a una cama ocupada (tampoco UCI o UTI sin número).
   - Restaurar de la Papelera no duplica a quien ya está en el censo. Si hay alguien con el mismo nombre y otro expediente,
     pregunta si es otra persona.

@@ -22,6 +22,8 @@ begin
   if coalesce(n->>'__pm_regreso', '') > coalesce(o->>'__pm_regreso', '') then return new; end if;
   r := n; fo := coalesce(o->>'pm_fecha', ''); fn := coalesce(n->>'pm_fecha', '');
   if fn !~ re then fn := ''; end if;
+  -- La marca de Regresar tampoco retrocede: una copia vieja la bajaba y otra copia vieja pasaba después como si fuera nueva.
+  if coalesce(n->>'__pm_regreso', '') < coalesce(o->>'__pm_regreso', '') then r := r || jsonb_build_object('__pm_regreso', o->'__pm_regreso'); end if;
   if fo ~ re and fo <= to_char((now() at time zone 'America/Mexico_City') + interval '1 day', 'YYYY-MM-DD') and fn < fo then
     atras := true;
     foreach k in array dia loop

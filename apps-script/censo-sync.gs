@@ -249,6 +249,7 @@ function parseCenso_(rows) {
 
   var out = [], section = 'PISO';   // primer bloque es PISO (implicito)
   var etiqueta = 'PISO';            // última sección de pacientes RECONOCIDA (ver seccionReconocida_)
+  var sueltaTras = false;           // hubo un encabezado o celda suelta que no se reconoce después de `etiqueta`
   var egresos = [];                 // filas de ALTAS / DEFUNCIONES (ver egresoTipoSeccion_)
   Object.defineProperty(out, '_egresos', { value: egresos });   // no enumerable: la lista de pacientes no cambia
   // Sección PROCEDIMIENTOS (25 nov 2026, v2): las cirugías y procedimientos del día, para el seguimiento de los operados
@@ -303,7 +304,8 @@ function parseCenso_(rows) {
         _invalidIngreso: String(row[col.ingreso] == null ? '' : row[col.ingreso]).trim() !== '' && !toISODate_(row[col.ingreso]),
         dias:      toInt_(cell_(row, col.dias)),
         estado:    cell_(row, col.estado),
-        seccion:   etiqueta,
+        // Una cama de piso («3-181») debajo de un título desconocido no hereda la terapia intensiva de arriba.
+        seccion:   sueltaTras && /^(UCI|UTI)/.test(etiqueta) && /^\d+\s*-\s*\d+/.test(cell_(row, col.cama)) ? 'PISO' : etiqueta,
         azul:      filaAzul_(bg && bg[i], col)
       });
     } else if (!exp) {
@@ -317,7 +319,7 @@ function parseCenso_(rows) {
         section = norm_(nonEmpty[0]);
         // 21 dic 2026: una celda suelta (un nombre, un diagnóstico, «ESTABLE», «#REF!») quedaba como la sección de todos los
         // de abajo. Quién entra y quién no se decide igual que antes; solo cambia el nombre de sección que se guarda.
-        if (seccionReconocida_(section)) etiqueta = section;
+        if (seccionReconocida_(section)) { etiqueta = section; sueltaTras = false; } else sueltaTras = true;
       }
       // 25 nov 2026 (revisión): un encabezado administrativo con contador o fecha al lado («INGRESOS | 5 | 25/11/2026»,
       // 3+ celdas) cierra la sección PROCEDIMIENTOS; antes sus pacientes entraban como operados. Solo al salir de
@@ -341,7 +343,8 @@ var SECCION_PALABRAS = ['PISO', 'RECUPERACION', 'PEDIATRIA', 'MEDICINA', 'INTERN
   'INTENSIVA', 'INTERMEDIA', 'INTERMEDIOS', 'CUIDADOS', 'INTENSIVOS', 'OTRAS', 'OTROS', 'CAMAS', 'INHABILITADAS', 'AREA', 'MANTENIMIENTO', 'SALA', 'UCIA', 'UCI', 'UTI', 'UCIN', 'UCIP', 'UCIPE', 'ADULTOS',
   'QUIROFANO', 'TRAUMATOLOGIA', 'ORTOPEDIA', 'TRAUMA', 'CHOQUE', 'CORTA', 'ESTANCIA', 'HOSPITALIZACION', 'AISLADOS', 'AISLAMIENTO', 'QUEMADOS', 'NEONATOS', 'CARDIOLOGIA', 'NEUROCIRUGIA', 'UROLOGIA',
   'TRASPLANTES', 'UNIDAD', 'PEDIATRICA', 'PEDIATRICO', 'PEDIATRICOS', 'PRIMER', 'PRIMERO', 'SEGUNDO', 'TERCER', 'TERCERO', 'CUARTO', 'QUINTO', 'CENSABLES', 'OBSERVACION', 'CORONARIA', 'CORONARIOS',
-  'NEONATAL', 'NEONATALES', 'NEFROLOGIA', 'HEMODIALISIS', 'GASTROENTEROLOGIA', 'NEUROLOGIA', 'INFECTOLOGIA', 'DE', 'DEL', 'LA', 'EN', 'Y'];
+  'NEONATAL', 'NEONATALES', 'NEFROLOGIA', 'HEMODIALISIS', 'GASTROENTEROLOGIA', 'NEUROLOGIA', 'INFECTOLOGIA', 'EXTRA', 'EXTRAS', 'NORTE', 'SUR', 'CUNERO', 'CUNEROS',
+  'CARDIOVASCULAR', 'VASCULAR', 'TORAX', 'PLASTICA', 'TOCOCIRUGIA', 'CG', 'CT', 'DE', 'DEL', 'LA', 'EN', 'Y'];
 function seccionReconocida_(texto) {
   var s = norm_(texto);
   if (!s || s.length > 60 || sectionExcludedAlways_(s)) return false;

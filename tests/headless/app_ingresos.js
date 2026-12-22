@@ -208,7 +208,8 @@ const TEMPORIZADORES = `(() => {
   check('N7 repintado completo: las mismas camas marcadas en la tira y en el riel', igual(n7.tira, ESPERADAS) && igual(n7.riel, ESPERADAS), JSON.stringify(n7));
 
   // ── N8: egresar desde la app y restaurar de la Papelera: la marca de la hoja no revive (la fila nueva nace sin ella) ──
-  await page.exposeFunction('__baja', (c) => { const i = PTS.findIndex(x => x.cama === c); if (i >= 0) PTS.splice(i, 1); });
+  let baja = null;   // fila dada de baja en la nube simulada y su lugar
+  await page.exposeFunction('__baja', (c) => { const i = PTS.findIndex(x => x.cama === c); if (i >= 0) baja = { i, fila: PTS.splice(i, 1)[0] }; });
   const n8 = await page.evaluate(async () => {
     const r = {};
     try {
@@ -231,6 +232,8 @@ const TEMPORIZADORES = `(() => {
   });
   check('N8 Papelera: la copia archivada no guarda la marca de ingreso y al restaurar (aun una copia vieja que la traiga) la cama no sale azul',
     !n8.err && n8.antes && n8.papelera && n8.restaurado && n8.sinMarca && n8.sinColor, JSON.stringify(n8));
+
+  if (baja) PTS.splice(baja.i, 0, baja.fila);   // N9 abre otra vez la app con el censo completo (los 10 de siempre)
 
   // ── N9: el caso real (guardia del 11 al 12 de noviembre): abrir la app a la 1:45 de la madrugada, con el reloj de la
   //    página en esa hora. Los ingresos de ayer salen en azul desde la carga; y el refresco automático (al volver a la

@@ -46,6 +46,20 @@ check("A12 el mismo renglón que sigue en la lista no se duplica; uno sin conten
   check("A13 un reporte que no era del paciente (sin __target) no se arrastra", fuera([H, quim], [H, ajeno]).length === 0); }
 check("A14 otra persona identificada hoy: lo guardado de la anterior no se arrastra", fuera([hdr("OTRA FICTICIA", "DOS", "01/02/1990"), quim], [H, cultQ]).length === 0);
 
+// 22 dic 2026: qué cuenta como «todos sus estudios».
+const uno = (vieja, nueva) => ids(fuera([H, rep("90", "06:00", "11:00", nueva)], [H, rep("90", "06:00", "08:00", vieja)]));
+const PANEL = { antigenos: [{ estudio: "GERMEN FICTICIO", valor: "DETECTADO", seccion: "IDENTIFICACION HEMOCULTIVO" }] };
+{ const l = uno({ ...PEND, ...vals({ GLUCOSA: 100, POTASIO: 6.8 }) }, POS);
+  check("A15 cultivo + potasio 6.8 y luego solo el cultivo: el potasio se conserva", l === "90@08:00", l); }
+{ const l = [uno({ ...PANEL, ...vals({ GLUCOSA: 100 }) }, vals({ GLUCOSA: 100 })), uno({ ...PEND, ...PANEL }, PEND)];
+  check("A16 el germen detectado por el panel rápido se conserva si la versión nueva no trae el panel", l.every((x) => x === "90@08:00"), l); }
+check("A17 el panel que vuelve revalidado (ahora NO DETECTADO) sí reemplaza al anterior", uno({ ...PEND, ...PANEL }, { ...PEND, antigenos: [{ ...PANEL.antigenos[0], valor: "NO DETECTADO" }] }) === "");
+{ const liq = { valores: [{ estudio: "GLUCOSA", valor: "300", seccion: "LIQUIDO PERITONEAL" }] }, l = [uno(vals({ GLUCOSA: 45 }), liq), uno(liq, vals({ GLUCOSA: 45 })), uno(liq, liq)];
+  check("A18 la glucosa de un líquido no reemplaza a la de sangre (ni al revés); la del mismo líquido sí", l[0] === "90@08:00" && l[1] === "90@08:00" && l[2] === "", l); }
+{ const HB = hdr("FICTISIA PRUEBA", "UNO", "04/09/1966"), nuevo = rep("97", "06:00", "11:00", vals({ SODIO: 140 }));
+  const l = [ids(fuera([H, nuevo], [H, quim, HB, cultQ], 1)), ids(fuera([H, nuevo, HB, rep("98", "06:00", "11:00", vals({ CLORO: 100 }))], [H, quim, HB, cultQ], 1))];
+  check("A19 con una página, el segundo registro de la misma persona se conserva si no salió en esta corrida; si salió, vale la lista", l[0] === "90@08:00" && l[1] === "", l); }
+
 // ── B. Encabezado en español, italiano o inglés ──
 const otra = rep("97", "06:00", "11:00", vals({ SODIO: 140 }));   // otra orden: aquí solo cuenta el encabezado
 for (const [f, m] of [["FEMMINA", "MASCHIO"], ["FEMALE", "MALE"], ["FEMENINO", "MASCULINO"]]) {
@@ -123,6 +137,18 @@ check("D2 la corrida siguiente, ya sin cambios, no reescribe", nube.escritas.len
 await corrida([{ ...P1, nombre: "UNO FICTICIA PRUEVA", cama: "3-902" }], () => lista([H, cultQ], 1));
 check("D3 un cambio de cama sí reescribe la fila", nube.escritas.length === 1 && fila(P1.exp).data.cama === "3-902");
 
+limpia();
+await corrida([P1], () => lista([H, cultQ], 58));
+await corrida([{ ...P1, nombre: "UNO FICTICIA PRUEVA" }], () => lista([H, otra], 58));
+check("D4 nombre corregido cuando el cultivo ya salió de la página 1: se conserva", ids(fila(P1.exp).data.reportes) === "97@11:00 90@08:00" && fila(P1.exp).paciente === "UNO FICTICIA PRUEVA", ids(fila(P1.exp).data.reportes));
+await corrida([P1], () => lista([hdr("OTRA FICTICIA", "DOS", "01/02/1990"), otra], 58));
+check("D5 nombre corregido a OTRA persona: lo de la anterior no se arrastra", ids(fila(P1.exp).data.reportes) === "97@11:00", ids(fila(P1.exp).data.reportes));
+{ // Mismo expediente en dos pacientes del censo: el primero sin cambios, el segundo con potasio nuevo.
+  const P2 = { ...P1, nombre: "DOS FICTICIO PRUEBA", cama: "3-950" }, k = rep("60", "07:00", "08:00", vals({ POTASIO: 6.8 }));
+  limpia(); await corrida([P1], () => lista([H, otra], 1));
+  await corrida([P1, P2], (p) => (p.cama === P1.cama ? lista([H, otra], 1) : lista([hdr("FICTICIO PRUEBA", "DOS", "01/02/1950", "MASCULINO"), k], 1)));
+  check("D6 expediente repetido: «sin cambios» del primero no impide guardar los labs del segundo", ids(fila(P1.exp).data.reportes) === "97@11:00 60@08:00", ids(fila(P1.exp).data.reportes)); }
+
 // ── E. Reintentos tras un error pasajero de navegación ──
 const PASAJERO = "page.evaluate: Execution context was destroyed, most likely because of a navigation";
 const intentos = async (fallas, deadline, msg = PASAJERO) => { let n = 0; buscar = () => { if (n++ < fallas) throw new Error(msg); return lista([H, cultQ], 1); };
@@ -139,6 +165,26 @@ const intentos = async (fallas, deadline, msg = PASAJERO) => { let n = 0; buscar
   const last = lista([HA, viejo], 1);
   const r = await robot.buscarVarianteApellido(pagina, "u", { nombre: "UNO VILLARREAL FICTICIA", edad: "86" }, last, [{ apellidos: "VILLARREAL FICTICIA", nombrePila: "UNO", sexo: "F", fnac: "14/03/1940" }], [], Date.now() + 75000, {});
   check("E5 apellido con otra captura: un error pasajero no deja fuera los reportes del segundo registro", ids(r.rows) === "80@08:00 81@08:00", ids(r.rows)); }
+
+{ // Corridas completas con el registro partido (la variante solo se busca si el primero no trae nada reciente).
+  const dia = (n) => { const x = new Date(Date.now() - n * 864e5); return String(x.getDate()).padStart(2, "0") + "/" + String(x.getMonth() + 1).padStart(2, "0") + "/" + x.getFullYear(); };
+  const rr = (o, d, e) => ({ ...rep(o, "06:00", "08:00", e), __cells: ["", "", o, dia(d) + " 06:00", dia(d) + " 08:00", "CIRUGIA GENERAL"] });
+  const HA = hdr("VILLARREAL FICTICIA", "UNO", "14/03/1940"), HV = hdr("VILLAREAL FICTICIA", "UNO", "14/03/1940"), PV = { ...P1, nombre: "UNO VILLARREAL FICTICIA", edad: "86" };
+  const viejo = rr("80", 9, vals({ SODIO: 140 })), nuevo = rr("82", 0, vals({ SODIO: 141 })), l = []; let conVariante = 0;
+  const wl = (rs, falla) => (_p, params) => {
+    if (!params.anclasVariante) return { ...lista([HA, ...rs], 1), anclas: [{ apellidos: "VILLARREAL FICTICIA", nombrePila: "UNO", sexo: "F", fnac: "14/03/1940" }] };
+    conVariante++; if (falla) throw new Error("goto timeout");
+    return lista([HV, rr("81", 0, { ...POS, ...vals({ POTASIO: 6.8 }) })], 1);
+  };
+  for (const [rs, falla] of [[[nuevo, viejo], false], [[viejo], true]]) {
+    limpia(); await corrida([PV], wl([viejo])); await corrida([PV], wl(rs, falla));
+    l.push(ids(fila(PV.exp).data.reportes)); }
+  check("E6 registro partido: lo del segundo sigue si esta vez no se buscó (lab nuevo en el primero) o si la búsqueda falló", conVariante >= 3 && l[0] === "82@08:00 80@08:00 81@08:00" && l[1] === "80@08:00 81@08:00", [conVariante, l]); }
+{ // «MA ELISA» y «MARIA ELISA» son dos registros: el segundo tiene 58 páginas.
+  const PM = { ...P1, nombre: "MA ELISA FICTICIA PRUEBA" }, HM = hdr("FICTICIA PRUEBA", "MA ELISA", "04/09/1966"), HN = hdr("FICTICIA PRUEBA", "MARIA ELISA", "04/09/1966");
+  let n = 0; const wl = (seg) => () => (n++ % 2 === 0 ? lista([HM, otra], 1) : lista([HN, seg], 58));
+  limpia(); await corrida([PM], wl(cultQ)); n = 0; await corrida([PM], wl(rep("99", "06:00", "09:00", vals({ CLORO: 100 }))));
+  check("E7 MA/MARIA: cuentan las páginas de la segunda búsqueda y su cultivo se conserva", ids(fila(PM.exp).data.reportes) === "97@11:00 99@09:00 90@08:00", ids(fila(PM.exp).data.reportes)); }
 
 // ── F. Segundo intento del mismo job ──
 const C = [1, 2, 3].map((n) => ({ exp: "26-9001" + n, cama: "3-91" + n, nombre: ["DOS", "TRES", "CUATRO"][n - 1] + " FICTICIO PRUEBA", esp: "CG", edad: "50" }));
@@ -157,6 +203,16 @@ process.env.GITHUB_RUN_ID = "job-3";
 nube.caidaMatch = true;
 { const m = await robot.loadParsedByExp(supa, C, HOY); check("F5 si winlab_match no responde, lo ya leído se sigue reutilizando", m.size === 3 && m.reportesHoy && m.reportesHoy.size === 3 && m.doneThisRun.size === 0, m.size); }
 
+nube.caidaMatch = false;
+{ // No se pudieron guardar los labs, pero winlab_match sí respondía (esperas del guardado acortadas).
+  const espera = globalThis.setTimeout; globalThis.setTimeout = (f, ms) => espera(f, [1000, 3000, 7000].includes(ms) ? 1 : ms);
+  limpia(); nube.fallaLabs = 99; await corrida([C[0]], suLista, "job-4");
+  const sinMarca = !nube.match[C[0].exp];
+  nube.fallaLabs = 0; await corrida(C.slice(0, 2), suLista, "job-4");
+  check("F6 el paciente cuyos labs no se guardaron no cuenta como hecho y va primero en el segundo intento", sinMarca && orden[0] === C[0].exp, { sinMarca, orden });
+  limpia(); nube.fallaLabs = 4; await corrida([C[0]], suLista, "job-5"); globalThis.setTimeout = espera;
+  check("F7 si el guardado se recupera en la misma corrida, quedan los labs y su registro", !!fila(C[0].exp) && nube.match[C[0].exp]?.status === "ok", nube.match); }
+
 // ── G. Aviso cuando no se encontró ──
 limpia();
 const nada = (paginas, noTarget) => ({ rows: [], headers: [], tableCount: 1, noResults: true, noTarget, seenNames: [], anclas: [], paginas });
@@ -166,6 +222,34 @@ check("G1 un solo paciente sin resultado: se guarda aunque el primer intento de 
 await corrida(C.slice(1), (p) => nada(p.exp === C[1].exp ? 3 : 1, true));
 check("G2 con más páginas sin leer dice «lista_incompleta»; con una sola, «homonimos»", nube.match[C[1].exp]?.status === "lista_incompleta" && nube.match[C[2].exp]?.status === "homonimos", nube.match);
 check("G3 no encontrarlo no toca la fila de labs", nube.escritas.length === 0 && Object.keys(nube.labs).length === 0);
+
+// ── H. Casos vecinos (22 dic 2026) ──
+{ const nueva = rep("90", "06:00", "11:00", { ...POS, ...PANEL, ...vals({ GLUCOSA: 90 }) });
+  limpia(); await corrida([P1], () => lista([H, rep("90", "06:00", "08:00", { ...PEND, ...PANEL, ...vals({ GLUCOSA: 100 }) })], 58)); await corrida([P1], () => lista([H, nueva], 58));
+  check("H1 la versión final con el mismo cultivo, panel y química sí reemplaza a la anterior", ids(fila(P1.exp).data.reportes) === "90@11:00", ids(fila(P1.exp).data.reportes)); }
+{ // Dos registros de la misma persona: la variante falla una vez y luego vuelve a listarse completa (una página).
+  const dia = (n) => { const x = new Date(Date.now() - n * 864e5); return String(x.getDate()).padStart(2, "0") + "/" + String(x.getMonth() + 1).padStart(2, "0") + "/" + x.getFullYear(); };
+  const rr = (o, n, e) => ({ ...rep(o, "06:00", "08:00", e), __cells: ["", "", o, dia(n) + " 06:00", dia(n) + " 08:00", "CIRUGIA GENERAL"] });
+  const HA = hdr("VILLARREAL FICTICIA", "UNO", "14/03/1940"), HV = hdr("VILLAREAL FICTICIA", "UNO", "14/03/1940"), PV = { ...P1, nombre: "UNO VILLARREAL FICTICIA", edad: String(new Date().getFullYear() - 1940) };
+  const anclas = [{ apellidos: "VILLARREAL FICTICIA", nombrePila: "UNO", sexo: "F", fnac: "14/03/1940" }], viejo = rr("80", 9, vals({ SODIO: 140 }));
+  const wl = (seg) => (_p, q) => { if (!q.anclasVariante) return { ...lista([HA, viejo], 1), anclas }; if (!seg) throw new Error("goto timeout"); return lista([HV, seg], 1); };
+  limpia(); await corrida([PV], wl(rr("81", 0, vals({ POTASIO: 6.8 })))); await corrida([PV], wl(null)); const medio = ids(fila(P1.exp).data.reportes);
+  await corrida([PV], wl(rr("83", 0, vals({ SODIO: 139 }))));
+  check("H2 lo del segundo registro sigue si su búsqueda falla, y sale si WinLab lo quitó al volver a listarlo", medio === "80@08:00 81@08:00" && ids(fila(P1.exp).data.reportes) === "80@08:00 83@08:00", [medio, ids(fila(P1.exp).data.reportes)]); }
+{ // Mismo expediente en dos pacientes; el que no cambió va en segundo lugar.
+  const P2 = { ...P1, nombre: "DOS FICTICIO PRUEBA", cama: "3-950" }, k = lista([hdr("FICTICIO PRUEBA", "DOS", "01/02/1950", "MASCULINO"), rep("60", "07:00", "08:00", vals({ POTASIO: 6.8 }))], 1);
+  limpia(); await corrida([P1], () => lista([H, otra], 1)); await corrida([P2, P1], (p) => (p.cama === P1.cama ? lista([H, otra], 1) : clon(k)));
+  check("H3 expediente repetido, con el que no cambió en segundo lugar: se guardan los labs de los dos", ids(fila(P1.exp).data.reportes) === "60@08:00 97@11:00", ids(fila(P1.exp).data.reportes)); }
+
+{ // Registro 1 con una página y registro 2 (apellido con otra letra) con 58: lo que WinLab quita del primero sí se va.
+  const rr = (o, n, e) => { const x = new Date(Date.now() - n * 864e5), d = String(x.getDate()).padStart(2, "0") + "/" + String(x.getMonth() + 1).padStart(2, "0") + "/" + x.getFullYear(); return { ...rep(o, "06:00", "08:00", e), __cells: ["", "", o, d + " 06:00", d + " 08:00", "CIRUGIA GENERAL"] }; };
+  const HA = hdr("VILLARREAL FICTICIA", "UNO", "14/03/1940"), HV = hdr("VILLAREAL FICTICIA", "UNO", "14/03/1940"), PV = { ...P1, nombre: "UNO VILLARREAL FICTICIA", edad: String(new Date().getFullYear() - 1940) };
+  const anclas = [{ apellidos: "VILLARREAL FICTICIA", nombrePila: "UNO", sexo: "F", fnac: "14/03/1940" }], viejo = rr("80", 9, vals({ SODIO: 140 })), malo = rr("70", 0, vals({ POTASIO: 9 }));
+  const wl = (uno, dos) => (_p, q) => q.anclasVariante ? lista([HV, ...dos], 58) : { ...lista([HA, viejo, ...uno], 1), anclas };
+  const a = rr("81", 0, vals({ POTASIO: 4 })), b = rr("82", 0, vals({ SODIO: 139 }));
+  limpia(); await corrida([PV], wl([malo], [])); const antes = ids(fila(P1.exp).data.reportes); await corrida([PV], wl([], [a])); await corrida([PV], wl([], [b]));   // con lo de hoy en el primero no se busca el segundo
+  const luego = ids(fila(P1.exp).data.reportes);
+  check("H4 dos registros: lo retirado del que tiene una página se va; lo que salió de la página 1 del otro se queda", /70@/.test(antes) && !/70@/.test(luego) && /81@/.test(luego) && /82@/.test(luego), [antes, luego]); }
 
 console.log(`\nRESULT LISTA-INCOMPLETA: ${pass} pass · ${fail} fail`);
 process.exit(fail ? 1 : 0);

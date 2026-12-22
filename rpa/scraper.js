@@ -15,7 +15,7 @@ import ws from "ws";
 import { N, todayISO, isAllowedEsp, esServicioSinRobot, formatDate as _formatDate, daysAgo, dedupRecords,
          isMenuTableText, isFormTableText, isNoResultsText, isIrrelevantTable,
          isMeaningfulReportRow, extractApellidos, buildSearchCandidates, buildSearchCandidatesWithAlias, normExp,
-         selectTargetRows, reportKey, indexParsedReportes, mergeReportesPreservingValores, reportesFueraDeLista, parsedEsMejor, looksLikeCultureReport,
+         selectTargetRows, reportKey, indexParsedReportes, mergeReportesPreservingValores, reportesFueraDeLista, juntarPaginas, parsedEsMejor, looksLikeCultureReport,
          conTope, esNavegacionPasajera, esNavegadorCaido, iniciales, expOculto, instalarLogSeguro, parseObjetivo, firmaFilaLabs,
          variantesApellidos, apellidosEquivalentes, filasDelObjetivo, hayReportesRecientes, parseCensusAge } from "./lib.js";
 import { parsePdfToReport, findPdfFrameUrl, extractCultureFromText, extractLabValuesFromText, extractLabReportFromText, CULTURE_PARSER_VERSION } from "./pdf-extract.js";
@@ -435,6 +435,7 @@ async function searchAndScrapeOne(page, searchUrl, paciente, deadlineTs, opts = 
             const seen = new Set(last.rows.map(sig));
             const add = extra.rows.filter((r) => !seen.has(sig(r)));
             if (add.length) {
+              last.paginasPorEnc = juntarPaginas(last, extra);
               last.rows = last.rows.concat(add); last.paginas = Math.max(last.paginas || 1, extra.paginas || 1);
               last.reusedValores = (last.reusedValores || 0) + (extra.reusedValores || 0);
               console.log(`       [variante literal] +${add.length} fila(s) del otro registro`);
@@ -533,6 +534,7 @@ async function buscarVarianteApellido(page, searchUrl, paciente, last, anclas, t
       out.rows.push({ "": "", "CODIGO PACIENTE": "", "APELLIDOS COMPLETOS": a0.apellidos, NOMBRE: a0.nombrePila, SEXO: sx, "FECHA DE NAC.": a0.fnac,
         __cells: ["", "", "", a0.apellidos, a0.nombrePila, sx, a0.fnac], __hasLink: false, __anclaSinReportes: true });
     }
+    out.paginasPorEnc = juntarPaginas(out, extra);
     out.rows = (out.rows || []).concat(add); out.paginas = Math.max(out.paginas || 1, extra.paginas || 1);
     out.reusedValores = (out.reusedValores || 0) + (extra.reusedValores || 0);
     if (!out.encontradoComo && extra.encontradoComo) out.encontradoComo = extra.encontradoComo;
@@ -1687,7 +1689,7 @@ async function scrapeForCenso(page, searchUrl, censo, supa, opts = {}) {
       if (matched > 0) {
         // Lo capturado hoy que ya salió de la página 1 se conserva (la fila se reemplaza completa).
         const _hoy = parsedByExp && parsedByExp.reportesHoy ? parsedByExp.reportesHoy.get(String(p.exp).slice(0, 64).trim()) : null;
-        const _fuera = _hoy ? reportesFueraDeLista(res.rows, _hoy.reportes, res.paginas) : [];
+        const _fuera = _hoy ? reportesFueraDeLista(res.rows, _hoy.reportes, res.paginas, res.paginasPorEnc) : [];
         if (_fuera.length) {
           res.rows = res.rows.concat(_fuera);
           console.log(`       [conserva] ${_fuera.filter((r) => r.__target === true).length} reporte(s) de hoy que ya no salen en la página 1 de WinLab se conservan`);

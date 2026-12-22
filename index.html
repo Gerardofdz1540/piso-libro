@@ -6480,7 +6480,7 @@ const PLIndicaciones = (function() {
   function _nombresChocan(a, b) {
     try {
       // Palabras que el Doc pone junto al nombre y no son del nombre (RN, HIJO y DESCONOCIDO sí distinguen: se quedan).
-      const limpia = function (n) { return String(n || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase().replace(/\b(?:(?:MASCULIN[OA]|FEMENIN[OA]|MASC|FEM)(?:\s+DE)?|PACIENTE|NOMBRE|SRA?|DRA?|AISLAD[OA])\b\.?/g, " "); };
+      const limpia = function (n) { return String(n || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase().replace(/\b(?:(?:MASCULIN[OA]|FEMENIN[OA]|MASC|FEM|HOMBRE|MUJER)(?:\s+DE)?|PACIENTE|NOMBRE|SRA?|DRA?|AISLAD[OA])\b\.?/g, " "); };
       a = limpia(a); b = limpia(b);
       // Otros rótulos (HOMBRE, DATOS, IDENTIFICADO…), si del otro lado sí hay un nombre.
       if (typeof _PL_NAME_PLACEHOLDER_RE !== "undefined") {
@@ -10497,7 +10497,7 @@ function plExportBackup() {
       const hCaidos = new Set((caidos || []).map(function (x) { const t = extractReportTomaTs({ __cells: ["", "", "", String(x).split("|")[1] || ""] }); return isFinite(t) ? t : 0; }));
       Object.keys(ex.labs || {}).forEach(function (c) {
         if (txt(ex.labs[c]) === "") return;
-        if (viejos && !ia.has(c) && !hCaidos.has(_wlTomaDe(ex, c))) return;
+        if (viejos && !ia.has(c) && !hCaidos.has(0) && !hCaidos.has(_wlTomaDe(ex, c))) return;   // 0: reporte sin hora de toma
         if (labs[c] === undefined) { pone(ex, c); return; }
         const rx = labEsRechazada(ex.labs[c]), rs = labEsRechazada(labs[c]);
         if (rx && !rs) return;
@@ -10660,7 +10660,7 @@ function plExportBackup() {
       // nombre nuevo puede ser otro registro del mismo paciente): lo decide quien corrige. ↩ Regresar los devuelve.
       const _d4 = new Date(); _d4.setDate(_d4.getDate() - 4);
       const _desde = _d4.getFullYear() + "-" + String(_d4.getMonth() + 1).padStart(2, "0") + "-" + String(_d4.getDate()).padStart(2, "0");
-      const _prev = cur ? (nd.labHistory || []).filter(function (s) { return s && s.source === "winlab" && s.fecha >= _desde && Object.keys(s.labs || {}).some(function (c) { return toSafeString(s.labs[c]).trim(); }); }) : [];
+      const _prev = cur ? (nd.labHistory || []).filter(function (s) { return s && (s.source === "winlab" || isPlainObject(s.wl_keys)) && s.fecha >= _desde && Object.keys(s.labs || {}).some(function (c) { return toSafeString(s.labs[c]).trim(); }); }) : [];
       const _quitar = _prev.length > 0 && confirm("¿Los labs de WinLab de estas fechas eran de OTRA persona?\n" + _prev.map(function (s) { return fmtDateChip(s.fecha); }).join(", ") +
         "\n\nAceptar: se quitan (lo escrito a mano o leído de una foto se queda).\nCancelar: se conservan (es el mismo paciente con otro nombre en WinLab).");
       _undoPush(k, v ? "nombre en WinLab «" + v + "»" : "quitar nombre en WinLab");
@@ -10670,11 +10670,13 @@ function plExportBackup() {
         const del = Array.isArray(nd.checklist.__lab_deleted) ? nd.checklist.__lab_deleted.slice() : [], dl = Object.assign({}, isPlainObject(nd.checklist.__lab_deleted_labs) ? nd.checklist.__lab_deleted_labs : {});
         _prev.forEach(function (s) {
           const mios = new Set([].concat(Array.isArray(s.manual_keys) ? s.manual_keys : [], Array.isArray(s.ia_keys) ? s.ia_keys : [])), quedan = {};
-          Object.keys(s.labs).forEach(function (c) { if (mios.has(c) && toSafeString(s.labs[c]).trim()) quedan[c] = s.labs[c]; });
+          const delRobot = function (c) { return s.source === "winlab" || toSafeString(s.wl_keys[c]).trim() === toSafeString(s.labs[c]).trim(); };
+          Object.keys(s.labs).forEach(function (c) { if ((mios.has(c) || !delRobot(c)) && toSafeString(s.labs[c]).trim()) quedan[c] = s.labs[c]; });
+          const esEse = function (x) { return !!x && x.fecha === s.fecha && x.source === s.source; };   // por fecha: _undoPush rehace los objetos
           if (Object.keys(quedan).length || s.source_file || s.source_storage_path) {
-            nd.labHistory = nd.labHistory.map(function (x) { if (x !== s) return x; const y = Object.assign({}, s, { labs: quedan, client_updated_at: Date.now() }); ["wl_reps", "wl_toma", "wl_ts", "wl_id"].forEach(function (f) { delete y[f]; }); return y; });
+            nd.labHistory = nd.labHistory.map(function (x) { if (!esEse(x)) return x; const y = Object.assign({}, x, { labs: quedan, client_updated_at: Date.now() }); ["wl_reps", "wl_toma", "wl_ts", "wl_id", "wl_keys"].forEach(function (f) { delete y[f]; }); return y; });
           } else {   // igual que 🗑 Eliminar labs: el robot no repone los mismos valores, sí los del paciente
-            nd.labHistory = nd.labHistory.filter(function (x) { return x !== s; });
+            nd.labHistory = nd.labHistory.filter(function (x) { return !esEse(x); });
             _labBorradoLocalTs[k + "|" + s.fecha] = Date.now();
             if (del.indexOf(s.fecha) < 0) del.push(s.fecha);
             dl[s.fecha] = Object.assign({}, s.labs);
@@ -10684,6 +10686,12 @@ function plExportBackup() {
         Object.keys(dl).forEach(function (f) { if (nd.checklist.__lab_deleted.indexOf(f) < 0) delete dl[f]; });
         nd.checklist.__lab_deleted_labs = dl;
         activeLabDate[k] = null; delete labAnalysisCache[k];
+        _saveNoteFlags(k, nd, ["labHistory", "checklist"]);
+        try { renderLabNewsBanner(); _labNewsRefreshRail(); } catch (_) {}   // ya no se anuncian como «labs nuevos»
+      } else if (_prev.length) {   // «es el mismo paciente»: los controles quedan a su nombre nuevo y la siguiente corrida no los suelta
+        noteData[k] = nd;
+        const _p = _findPatientByKey(k), _f = _wlIdFirma(_p, _wlIdent(_p)), _fs = _prev.map(function (s) { return s.fecha; });
+        nd.labHistory = nd.labHistory.map(function (x) { return x && x.source === "winlab" && _fs.indexOf(x.fecha) >= 0 ? Object.assign({}, x, { wl_id: _f }) : x; });
         _saveNoteFlags(k, nd, ["labHistory", "checklist"]);
       } else _saveNoteNow(k, nd, "checklist");
       _rerenderCard(k);
@@ -11262,17 +11270,18 @@ function plExportBackup() {
               if (isManual) {
                 // Snapshot manual: hacer merge no destructivo (preserva edición manual).
                 // Solo rellena keys vacíos con el sync de winlab.
-                const newLabs = { ...exLabs };
+                const newLabs = { ...exLabs }, _wlk = Object.assign({}, isPlainObject(ex.wl_keys) ? ex.wl_keys : {});   // celdas que llenó el robot, con su valor
                 const _borrados = isPlainObject(ex.manual_by) ? ex.manual_by : {};   // ✏️ Corregir: vaciado a propósito
                 for (const [labKey, labVal] of Object.entries(snap.labs)) {
                   const curVal = exLabs[labKey];
                   if (curVal === undefined || curVal === null || String(curVal).trim() === "") {
                     if (_borrados[labKey]) continue;
                     newLabs[labKey] = labVal;
+                    if (toSafeString(labVal).trim()) _wlk[labKey] = toSafeString(labVal);
                   }
                 }
                 hist[existingIdx] = {
-                  ...ex, labs: newLabs,
+                  ...ex, labs: newLabs, wl_keys: Object.keys(_wlk).length ? _wlk : undefined,
                   synced_at: snap.synced_at, scraped_at: snap.scraped_at,
                   source: ex.source || "manual",
                 };
@@ -11814,6 +11823,7 @@ function plExportBackup() {
             source_file_stripped: s.source_file_stripped === true && !toSafeString(s.source_file).trim() ? true : undefined,
             // Analitos capturados/corregidos a mano sobre un snapshot de WinLab: el reemplazo total
             // del siguiente sync los conserva (antes el Lac/gaso tecleado desaparecía en el siguiente sync).
+            wl_keys: isPlainObject(s.wl_keys) && Object.keys(s.wl_keys).length ? Object.keys(s.wl_keys).reduce(function (o, c) { o[c] = toSafeString(s.wl_keys[c]); return o; }, {}) : undefined,   // control a mano: lo que llenó el robot
             manual_keys: Array.isArray(s.manual_keys) && s.manual_keys.length ? s.manual_keys.map(function (x) { return toSafeString(x); }).filter(Boolean) : undefined,
             // Celdas leídas por la IA (🤖) y reportes de WinLab que formaron este control (ver _wlUnirControl).
             ia_keys: Array.isArray(s.ia_keys) && s.ia_keys.length ? s.ia_keys.map(function (x) { return toSafeString(x); }).filter(Boolean) : undefined,
@@ -16292,6 +16302,10 @@ function plExportBackup() {
       if (!Array.isArray(list)) return list;
       let q = [];
       try { q = outboxLoad(); } catch (_) { return list; }
+      // Bajas hechas sin red que aún van en la cola: la nube todavía trae esas filas. Si volvían a la lista, la cola las
+      // tomaba por «restauradas» y cancelaba la baja, o lo restaurado se subía sobre la fila que se iba a borrar.
+      const bajas = new Set(q.filter(function (it) { return it && it.type === "delete_patient" && it.supa_id; }).map(function (it) { return it.supa_id; }));
+      if (bajas.size) list = list.filter(function (x) { return !(x && bajas.has(x._supa_id)); });
       q.forEach(function (it) {
         if (!it || it.type !== "patient" || !it.patient) return;
         const k = pid(it.patient);
@@ -17055,7 +17069,10 @@ function plExportBackup() {
       const n = _labNewsLoad()[k];
       if (!n || !n.ts) return null;
       if (Date.now() - n.ts > 24 * 3600e3) return null;
-      return n;
+      // Un control que se quitó (🗑, o era de otra persona) deja de anunciarse.
+      const nd = noteData[k]; if (!nd || !Array.isArray(nd.labHistory)) return n;
+      const sigue = (n.items || []).filter(function (it) { const s = nd.labHistory.find(function (x) { return x && x.fecha === it.fecha; }); return !!s && toSafeString((s.labs || {})[it.key]).trim() !== ""; });
+      return sigue.length === (n.items || []).length ? n : (sigue.length ? { ts: n.ts, items: sigue } : null);
     }
     function _labNewsAgo(ts) {
       const m = Math.max(0, Math.round((Date.now() - ts) / 60000));

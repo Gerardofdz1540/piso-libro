@@ -17,7 +17,7 @@ const MOCK = `(() => {
 const id = (n) => '7f000000-0000-4000-8000-0000000000' + String(n).padStart(2, '0');
 const dia = (d) => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Mexico_City' }).format(new Date(Date.now() - d * 864e5));
 const HOY = dia(0), AYER = dia(1), punto = (f) => f.split('-').reverse().join('.'), barra = (f) => f.split('-').reverse().join('/');
-const N = 14, L = 'ABCDEFGHIJKLMN';
+const N = 18, L = 'ABCDEFGHIJKLMNOPQR';
 const PTS = Array.from({ length: N }, (_, i) => ({ id: id(i + 1), cama: '3-4' + String(i + 1).padStart(2, '0'), exp: '26-91' + String(i + 1).padStart(3, '0'), nombre: 'FICTICIO ' + L[i] + ' PRUEBA', esp: 'CG', estado: 'ESTABLE', dx: 'COLECISTITIS', edad: '40', ingreso: '2026-12-01', seccion: 'PISO', adscrito: 'FICTICIO', residente: 'FICTICIO' }));
 const clon = (x) => JSON.parse(JSON.stringify(x));
 const cloud = {}; let seq = 0;
@@ -30,6 +30,9 @@ poner(1, viejoEp()); poner(2, viejoEp());
 [3, 4, 5, 6].forEach(i => poner(i, deAyer()));
 poner(7, { cur_necesita: true, cur_realizada: true, cur_realizada_fecha: AYER, cur_realizada_hora: '08:00', dispositivos: [], cirugias: [] });
 poner(8, { cirugias: [{ id: 'c1', fecha: dia(4), procedimiento: 'LAPE' }, { id: 'c0', fecha: dia(9), procedimiento: 'APENDICECTOMIA' }], qx_fecha: dia(4), dispositivos: [] });
+[15, 16].forEach(i => poner(i, deAyer()));
+poner(17, { cirugias: [{ id: 'c1', fecha: dia(4), procedimiento: 'LAPE' }], qx_fecha: dia(4), dispositivos: [] });
+poner(18, { npo: false, atb: false, npt: false, npo_inicio: dia(20), atb_inicio: dia(20), npt_inicio: dia(20), atb_nombre: 'FICTIMICINA', dispositivos: [], cirugias: [] });   // apagados con la versión anterior: sin _fin
 poner(13, { pm_fecha: HOY, pm_fc: '88', pm_ta: '118/70', pm_hist: [], dispositivos: [], cirugias: [] });
 const errors = [];
 (async () => {
@@ -94,6 +97,17 @@ const errors = [];
     const t2 = await texto(2); check('F2e con fecha de inicio la nota dice el día', /AYUNO \(DÍA 5\)/.test(t2) && /50 % \(DÍA 5\)/.test(t2) && !/FECHA DE INICIO/.test(t2), t2.slice(-600));
   });
 
+  await bloque('F2g', async () => {
+    await tarjeta(18); const e = K[18].replace(/[^a-zA-Z0-9]/g, '_'), r = [];
+    for (const x of ['npo', 'atb', 'npt']) {
+      const lee = () => page.evaluate(([k, x]) => { const c = noteData[k].checklist; return { on: c[x], ini: c[x + '_inicio'], d: _ckDia(c, x) }; }, [K[18], x]), toca = () => page.click('#ck-' + e + '-' + x);
+      await toca(); const a = await lee(); await page.evaluate((k) => undoLast(k), K[18]); const u = await lee(); await toca();
+      const f = page.locator('#card-' + K[18] + ' [data-testid="inicio-' + x + '"]').first(); await f.fill(dia(2)); await f.dispatchEvent('change'); await toca(); await toca(); r.push({ x, a, u, b: await lee() });
+    }
+    check('F2g apagado con la versión anterior (sin fecha de fin): al encender no sigue la cuenta vieja; Regresar la devuelve', r.every(z => z.a.on === true && z.a.d === '' && z.u.on === false && z.u.ini === dia(20)), r);
+    check('F2h la fecha de inicio escrita ahí se queda aunque se apague y encienda el mismo día', r.every(z => z.b.on === true && z.b.ini === dia(2) && z.b.d === '3') && await espera(() => ['npo', 'atb', 'npt'].every(x => ck(18)[x] === true && ck(18)[x + '_inicio'] === dia(2))), { r, n: ck(18) });
+  });
+
   // ── Signos de ayer: aviso con fecha, historial y lo que captura un compañero ──
   await bloque('F3', async () => {
     await abreNota(3); const w = await ventana(); const t = await texto(3);
@@ -133,6 +147,26 @@ const errors = [];
     check('F7 escribir otra caja de la nota no regresa un signo que el compañero quitó', c.nota_s === 'NIEGA DOLOR' && c.pm_fc === '' && c.pm_ta === '120/80' && c.pm_fecha === HOY, c);
   });
 
+  await bloque('F7b', async () => {
+    // Vuelve la red con la ventana abierta: la recarga completa también pone al día las cajas de signos.
+    await abreNota(15); await page.fill('#plne-s', 'TEXTO A MEDIAS'); await espera(() => ck(15).nota_s === 'TEXTO A MEDIAS'); await page.waitForTimeout(800); poner(15, Object.assign(colega(), { nota_s: 'TEXTO A MEDIAS' })); await page.evaluate(() => window.dispatchEvent(new Event('online')));
+    for (let i = 0; i < 60 && (await ventana()).fc !== '85'; i++) await page.waitForTimeout(200);
+    const a = await ventana(), s = await page.inputValue('#plne-s');
+    check('F7b tras recargar con la ventana abierta se ven los signos de hoy del compañero, sin aviso, y lo escrito sigue', a.fc === '85' && a.ta === '120/80' && a.aviso === '' && s === 'TEXTO A MEDIAS', { a, s });
+    await page.fill('#plne-fr', '20'); await cierraNota(); await espera(() => ck(15).pm_fr === '20'); const c = ck(15);
+    check('F7c y al guardar no se pierden', c.pm_fecha === HOY && c.pm_fc === '85' && c.pm_ta === '120/80' && c.pm_fr === '20' && c.nota_s === 'TEXTO A MEDIAS', c);
+  });
+  await bloque('F7d', async () => {
+    // La tarjeta de atrás se repinta al cerrar la ventana; lo que se acababa de escribir en ella no se pierde.
+    await tarjeta(16); const T = '#card-' + K[16] + ' ', caja = (f) => page.evaluate(([k, f]) => { const c = document.getElementById('card-' + k), e = c.querySelector('.pm-input[data-field="' + f + '"]'); return e ? e.value : null; }, [K[16], f]);
+    await page.locator(T + 'textarea[data-field="app"]').first().click(); await page.keyboard.type('APP RECIEN ESCRITO');
+    await abreNota(16); await page.fill('#plne-fr', '18'); await page.click('.plne-x');
+    const a = { fr: await caja('pm_fr'), fc: await caja('pm_fc'), ta: await caja('pm_ta'), chip: await page.locator(T + '.pm-date').first().textContent(), app: await page.locator(T + 'textarea[data-field="app"]').first().inputValue() };
+    check('F7d al cerrar la nota la tarjeta enseña los signos de hoy, no los de ayer como de hoy', a.fr === '18' && a.fc === '' && a.ta === '' && /hoy/i.test(a.chip), a);
+    await espera(() => cloud[id(16)].app === 'APP RECIEN ESCRITO' && ck(16).pm_fr === '18');
+    check('F7e y el texto recién escrito en la tarjeta sigue ahí y sube', a.app === 'APP RECIEN ESCRITO' && cloud[id(16)].app === 'APP RECIEN ESCRITO', { a, n: cloud[id(16)].app });
+  });
+
   // ── Curación ──
   await bloque('F8', async () => {
     await tarjeta(7);
@@ -157,6 +191,15 @@ const errors = [];
     const c = await qx(9, dia(3), true); await espera(() => (ck(9).cirugias || []).length === 1);
     check('F9d sin cirugías se crea la entrada, sin preguntar', c.preg === 0 && c.cx.length === 1 && c.cx[0].fecha === dia(3) && c.qx === dia(3) && c.pop === 3 && ck(9).qx_fecha === dia(3), c);
     const d = await qx(9, '', true); check('F9e vacío quita la fecha y el día POP', d.preg === 1 && d.cx[0].fecha === '' && d.qx === '' && d.pop === null, d);
+  });
+
+  await bloque('F9f', async () => {
+    const pide = (v) => page.evaluate(([k, v]) => { const p0 = window.prompt; window.prompt = () => v; setQxFecha(k); window.prompt = p0; }, [K[17], v]);
+    await pide(dia(3)); await espera(() => ck(17).cirugias[0].fecha === dia(3)); await page.waitForTimeout(500);
+    poner(17, Object.assign({}, ck(17), { cirugias: ck(17).cirugias.concat([{ id: 'c9', fecha: HOY, procedimiento: 'REINTERVENCION' }]), qx_fecha: HOY })); await enVivo(17);
+    await page.evaluate((k) => undoLast(k), K[17]); await espera(() => (ck(17).cirugias.find(c => c.id === 'c1') || {}).fecha === dia(4)); await page.waitForTimeout(800);
+    const c = ck(17).cirugias, m = (await mem(17)).cirugias, ok = (l) => l.length === 2 && l.some(x => x.id === 'c1' && x.fecha === dia(4)) && l.some(x => x.id === 'c9' && x.fecha === HOY);
+    check('F9f Regresar la fecha de cirugía no quita la que un compañero agregó después (aquí y en la nube); el POP sale de esa', ok(c) && ok(m) && await page.evaluate((k) => popDays(noteData[k]), K[17]) === 0, { c, m });
   });
 
   // ── Nota de alta por defunción ──

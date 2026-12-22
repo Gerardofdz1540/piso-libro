@@ -77,9 +77,10 @@ const deBaja = (n, p, nota) => ({ id: n, archived_at: '2026-12-20T10:00:00Z', pa
   const censo = (pg) => pg.evaluate(() => patients.map(p => p.cama + '|' + p.exp + '|' + p.nombre).sort());
   const cola = (pg) => pg.evaluate(() => outboxLoad().map(x => x.type + ':' + (x.key || (x.patient && x.patient.cama))));
   const correr = async (nombre, fn) => { try { await fn(); } catch (e) { check(nombre + ' (el bloque terminó)', false, String(e).slice(0, 300)); } };
+  const bloques = {};   // cada uno con su nube y su página; al final corren en tres filas a la vez
 
   // ── C1 · indicaciones: palabras que el Doc pone junto al nombre
-  await correr('C1', async () => {
+  bloques.C1 = () => correr('C1', async () => {
     const N = nube([P(1, '3-401', 'GARCIA FICTICIO JUAN CARLOS'), P(2, '3-402', 'MORA FICTICIO JUAN'), P(3, '3-403', 'FICTICIO NEUTRO UNO')]);
     const pg = await abrir(N);
     const doc = (cama, nom, dieta, f) => ['INDICACIONES MÉDICAS CIRUGÍA GENERAL', nom + ' | EXP 26-90001 | CAMA ' + cama, 'FECHA ' + f, '', 'DIETA:', dieta, ''].join('\n');
@@ -90,20 +91,23 @@ const deBaja = (n, p, nota) => ({ id: n, archived_at: '2026-12-20T10:00:00Z', pa
       return { n: PLIndicaciones.loadBlocks().length, dieta: b && JSON.stringify(b.DIETA), aviso: b && b._matchWarn, metodo: b && b._matchMethod, nombre: b && b.nombre, visible: !!c && c.style.display !== 'none' ? c.textContent : '' };
     }, [n, bloques.join('\n')]);
     const viejo = doc('3-401', 'GARCIA FICTICIO JUAN CARLOS', 'AYUNO VIEJO', '20/12/2026'), mal = [];
-    for (const nom of ['GARCIA FICTICIO JUAN CARLOS MASCULINO DE 54 AÑOS', 'GARCIA FICTICIO JUAN CARLOS MASCULINO | 54 AÑOS', 'PACIENTE GARCIA FICTICIO JUAN CARLOS']) {
+    for (const nom of ['GARCIA FICTICIO JUAN CARLOS MASCULINO DE 54 AÑOS', 'GARCIA FICTICIO JUAN CARLOS MASCULINO | 54 AÑOS', 'PACIENTE GARCIA FICTICIO JUAN CARLOS',
+      'GARCIA FICTICIO JUAN CARLOS HOMBRE DE 54 AÑOS', 'HOMBRE GARCIA FICTICIO JUAN CARLOS', 'DATOS GARCIA FICTICIO JUAN CARLOS', 'GARCIA FICTICIO JUAN CARLOS IDENTIFICADO']) {
       const dos = await ver(1, [doc('3-401', nom, 'BLANDA NUEVA', '21/12/2026'), viejo]), uno = await ver(1, [doc('3-401', nom, 'BLANDA NUEVA', '21/12/2026')]);
       if (dos.n !== 2 || dos.aviso || !/BLANDA NUEVA/.test(dos.visible) || uno.aviso || !/BLANDA NUEVA/.test(uno.visible)) mal.push({ nom, dos, uno });
     }
-    check('C1 con «MASCULINO…» o «PACIENTE» junto al nombre sale el bloque de HOY (no el de ayer) y, si es el único, se ve sin aviso', !mal.length, mal);
-    const sr = [await ver(1, [doc('3-401', 'JUAN GARCIA FICTICIO (AISLADO)', 'BLANDA', '21/12/2026')]), await ver(1, [doc('3-401', 'SR. JUAN GARCIA FICTICIO', 'BLANDA', '21/12/2026')])];
-    check('C1b «(AISLADO)» o «SR.» con un nombre de pila menos: el único bloque se ve', sr.every(x => !x.aviso && /BLANDA/.test(x.visible)), sr);
+    check('C1 con «MASCULINO…», «PACIENTE», «HOMBRE…», «DATOS» o «IDENTIFICADO» junto al nombre sale el bloque de HOY (no el de ayer) y, si es el único, se ve sin aviso', !mal.length, mal);
+    const sr = [await ver(1, [doc('3-401', 'JUAN GARCIA FICTICIO (AISLADO)', 'BLANDA', '21/12/2026')]), await ver(1, [doc('3-401', 'SR. JUAN GARCIA FICTICIO', 'BLANDA', '21/12/2026')]), await ver(1, [doc('3-401', 'GARCIA FICTICIO JUAN HOMBRE DE 54 AÑOS', 'BLANDA', '21/12/2026')])];
+    check('C1b «(AISLADO)», «SR.» u «HOMBRE DE…» con un nombre de pila menos: el único bloque se ve', sr.every(x => !x.aviso && /BLANDA/.test(x.visible)), sr);
     const otra = [await ver(2, [doc('3-402', 'MORA FICTICIO MARIA', 'AJENA', '21/12/2026')]), await ver(2, [doc('3-402', 'MORA FICTICIO MARIA FEMENINO DE 30 AÑOS', 'AJENA', '21/12/2026')])];
     check('C1c mismos apellidos y otro nombre de pila: sigue oculto y con aviso', otra.every(x => x.aviso === true && !/AJENA/.test(x.visible)), otra);
+    const rn = []; for (const n of ['RN DE MORA FICTICIO JUAN', 'HIJO DE MORA FICTICIO JUAN', 'RECIEN NACIDO MORA FICTICIO JUAN HOMBRE', 'DESCONOCIDO MORA FICTICIO HOMBRE', 'MORA FICTICIO PEDRO HOMBRE DE 30 AÑOS']) rn.push(await ver(2, [doc('3-402', n, 'AJENA', '21/12/2026')]));
+    check('C1d RN, HIJO, DESCONOCIDO u otro nombre de pila con «HOMBRE»: siguen siendo otra persona', rn.every(x => x.aviso === true && !/AJENA/.test(x.visible)), rn);
     await pg.context().close();
   });
 
   // ── C2 · Papelera
-  await correr('C2', async () => {
+  bloques.C2 = () => correr('C2', async () => {
     const D1 = P(1, '3-411', 'DESCONOCIDO MASCULINO', { edad: '30' }), H1 = P(2, '3-412', 'FICTICIO JUAN GARCIA', { edad: '25' }), X1 = P(3, '3-413', 'FICTICIO REPETIDO TRES'), O1 = P(4, '3-414', 'FICTICIO OCUPANTE CUATRO');
     const N = nube([D1, H1, X1, O1], [
       deBaja(601, P(21, '3-421', 'DESCONOCIDO MASCULINO', { edad: '70' }), { pendientes: 'PEND DEL DESCONOCIDO' }),
@@ -144,7 +148,7 @@ const deBaja = (n, p, nota) => ({ id: n, archived_at: '2026-12-20T10:00:00Z', pa
   });
 
   // ── C10 · ✏️ Editar y ＋ Agregar en una cama ocupada
-  await correr('C10', async () => {
+  bloques.C10 = () => correr('C10', async () => {
     const N = nube([P(1, '3-441', 'FICTICIO MODAL UNO'), P(2, 'UCI AIS', 'FICTICIO MODAL DOS'), P(3, '3-443', 'FICTICIO MODAL TRES'), P(4, 'EXT (26-90004)', 'FICTICIO MODAL CUATRO')]);
     const pg = await abrir(N);
     const editar = async (exp, campos) => { await limpia(pg); await pg.evaluate(([e, c]) => { openEditModal(pid(patients.find(p => p.exp === e))); Object.keys(c).forEach(k => { document.getElementById('mf-' + k).value = c[k]; }); document.getElementById('modal-save-btn').click(); }, [exp, campos]); await pg.waitForTimeout(1200); const v = await avisos(pg); await pg.evaluate(() => closeModal()); return v; };
@@ -158,17 +162,22 @@ const deBaja = (n, p, nota) => ({ id: n, archived_at: '2026-12-20T10:00:00Z', pa
     check('C11b el ocupante de «UCI AIS» sí se puede editar sin cambiar de cama', !v.a.length && N.fila('UCI AIS')[0].dx === 'DX CORREGIDO', { v });
     v = await agregar({ cama: '3-441', exp: '26-90031', nombre: 'FICTICIO NUEVO OCHO' });
     check('C12 ＋ Agregar en una cama ocupada no crea la tarjeta', v.a.some(a => /MODAL UNO/.test(a)) && !(await camaDe('26-90031')) && !(await cola(pg)).length, { v });
+    v = await agregar({ cama: 'UCI AIS', exp: '26-90033', nombre: 'FICTICIO NUEVO DIEZ' });
+    check('C12b ＋ Agregar en «UCI AIS» ocupada: también avisa y no crea la tarjeta', v.a.some(a => /MODAL DOS/.test(a)) && !(await camaDe('26-90033')) && !(await cola(pg)).length && N.fila('UCI AIS').length === 1, { v, q: await cola(pg) });
     v = await agregar({ cama: 'UCI AIS', exp: '26-90003', nombre: 'FICTICIO MODAL TRES' });
     check('C13 ＋ Agregar con el expediente de alguien del censo y «UCI AIS» ocupada: no ofrece moverlo ahí', v.a.some(a => /MODAL DOS/.test(a)) && !v.c.some(c => /Moverlo/.test(c)) && await camaDe('26-90003') === '3-443', { v });
     v = await agregar({ cama: 'EXT', exp: '26-90032', nombre: 'FICTICIO NUEVO NUEVE' }); await esperar(() => N.fila('EXT (26-90032)').length === 1);
     check('C14 en EXT caben varios: se agrega y sube', !v.a.length && N.fila('EXT (26-90032)').length === 1 && N.fila('EXT (26-90004)').length === 1, { v, p: N.pts.map(p => p.cama) });
+    const varios = []; for (const c of [{ cama: 'PASILLO', exp: '26-90034' }, { cama: 'PASILLO', exp: '26-90035' }, { cama: '', exp: '26-90036' }, { cama: 'UCI B', exp: '26-90037' }]) varios.push((await agregar(Object.assign({ nombre: 'FICTICIO VARIOS ' + c.exp.slice(-2) }, c))).a.length);
+    const pone = ['PASILLO (26-90034)', 'PASILLO (26-90035)', 'SIN CAMA (26-90036)', 'UCI B'];
+    check('C14a dos en PASILLO, uno sin cama y una UCI libre: se agregan sin aviso y suben', await esperar(() => pone.every(c => N.fila(c).length === 1)) && varios.every(n => !n), { varios, p: N.pts.map(p => p.cama) });
     v = await editar('26-90003', { cama: 'EXT' }); await esperar(() => N.fila('EXT (26-90003)').length === 1);
     check('C14b y ✏️ Editar a EXT o a una cama libre sigue funcionando', !v.a.length && N.fila('EXT (26-90003)').length === 1 && !!(await editar('26-90003', { cama: '3-443' })) && await esperar(() => N.fila('3-443').length === 1), { v, p: N.pts.map(p => p.cama) });
     await pg.context().close();
   });
 
   // ── C20 · quitar duplicados
-  await correr('C20', async () => {
+  bloques.C20 = () => correr('C20', async () => {
     const N = nube([P(1, '3-451', 'FICTICIO REAL UNO'), P(2, '3-452', 'FICTICIO DOBLE DOS'), P(3, '3-453', 'FICTICIO DOBLE DOS', { exp: '26-90092' })], [], { [id(1)]: { pendientes: 'PEND DEL REAL' } });
     const pg = await abrir(N);
     N.sinRed = true;
@@ -188,10 +197,11 @@ const deBaja = (n, p, nota) => ({ id: n, archived_at: '2026-12-20T10:00:00Z', pa
     N.sinRed = false; await pg.evaluate(() => { window.dispatchEvent(new Event('online')); return flushOutbox(); }); await pg.waitForTimeout(3500);
     check('C20 eliminar una tarjeta sin subir con el expediente y la cama del paciente real no borra al real ni su nota', paso.ok === 1 && paso.n === 1 && N.pts.some(p => p.id === id(1) && p.cama === '3-451') && (N.notas[id(1)] || {}).pendientes === 'PEND DEL REAL' && !N.calls.some(c => c.m === 'DELETE' && c.tabla === 'patients'), { paso, q20, del: N.calls.filter(c => c.m === 'DELETE'), p: N.pts });
     check('C20b y lo que traía la tarjeta eliminada queda en la Papelera', await pg.evaluate(() => archivados.some(a => (a._note || {}).pendientes === 'PEND DEL REPETIDO')) && await esperar(() => N.arch.some(a => a.note_data.pendientes === 'PEND DEL REPETIDO')), N.arch);
+    check('C20c la tarjeta eliminada no vuelve como otro paciente con su cama de antes', !N.pts.some(p => p.exp === '26-90091' || p.cama === '3-459') && !(await censo(pg)).some(x => /3-459|26-90091/.test(x)), { q20, p: N.pts.map(p => p.cama + '|' + p.exp), c: await censo(pg) });
     // Duplicado que sí está en la nube, quitado sin red: se va al volver la red.
     N.sinRed = true; await pg.evaluate(() => removeDupByIndex(patients.findIndex(p => p.exp === '26-90092'))); await esperar(async () => (await cola(pg)).some(x => /^delete_patient/.test(x)), 20000);
     const q21 = await cola(pg), antes = N.fila('3-453').length; N.sinRed = false;
-    await pg.evaluate(() => { window.dispatchEvent(new Event('online')); return flushOutbox(); }); await esperar(() => !N.fila('3-453').length);
+    await pg.evaluate(() => { window.dispatchEvent(new Event('online')); }); await esperar(() => !N.fila('3-453').length);   // solo el aviso de red, como en el piso
     await pg.reload({ waitUntil: 'load' }); await listo(pg, 2); await pg.waitForTimeout(1500);
     check('C21 quitar un duplicado sin red: espera en la cola, al volver se borra solo ese y no reaparece al recargar; copia en la Papelera', antes === 1 && q21.some(x => /^delete_patient/.test(x)) && !N.fila('3-453').length && N.fila('3-452').length === 1 && N.arch.some(a => a.patient_data.exp === '26-90092') && !(await censo(pg)).some(x => /26-90092/.test(x)), { antes, q21, p: N.pts.map(p => p.cama + p.exp), c: await censo(pg) });
     // Dos tarjetas de la MISMA fila: solo se quita la tarjeta.
@@ -200,8 +210,41 @@ const deBaja = (n, p, nota) => ({ id: n, archived_at: '2026-12-20T10:00:00Z', pa
     await pg.context().close();
   });
 
+  // ── C23 · formulario del aviso de duplicados
+  const botonDup = (pg, exp, campos) => pg.evaluate(([e, c]) => { const i = patients.findIndex(p => p.exp === e), g = Array.from(document.querySelectorAll('button')).find(b => new RegExp("saveDupInlineEdit\\('[^']+'," + i + "\\)").test(b.getAttribute('onclick') || '')); if (!g) return 'sin botón'; const uid = /'([^']+)'/.exec(g.getAttribute('onclick'))[1]; Object.keys(c).forEach(k => { document.getElementById('dup-fld-' + uid + '-' + k).value = c[k]; }); g.click(); return ''; }, [exp, campos]);
+  bloques.C23 = () => correr('C23', async () => {
+    const N = nube([P(1, '3-456', 'FICTICIO REAL UNO')]); const pg = await abrir(N); N.sinRed = true;
+    await pg.evaluate(() => { openAddModal(); const s = (k, v) => { document.getElementById('mf-' + k).value = v; }; s('cama', '3-457'); s('exp', '26-90093'); s('nombre', 'FICTICIO REAL UNO'); s('esp', 'CG'); document.getElementById('modal-save-btn').click(); }); await pg.waitForTimeout(1000);
+    await pg.evaluate(() => { const k = pid(patients.find(p => p.exp === '26-90093')), nd = getNote(k); nd.pendientes = 'PEND SIN RED'; nd.checklist.dieta = 'BLANDA'; if (!_dirtyFields[k]) _dirtyFields[k] = new Set(); ['pendientes', 'checklist'].forEach(f => _dirtyFields[k].add(f)); _saveNoteNow(k, nd); }); await pg.waitForTimeout(2500);
+    const b = await botonDup(pg, '26-90093', { exp: '26-90094', cama: '3-458' }); await pg.waitForTimeout(2000); const q = await cola(pg);
+    N.sinRed = false; await pg.evaluate(() => { window.dispatchEvent(new Event('online')); return flushOutbox(); }); const n = () => (N.fila('3-458')[0] && N.notas[N.fila('3-458')[0].id]) || {}; await esperar(() => n().pendientes); await pg.waitForTimeout(3000);
+    check('C23 corregir expediente y cama de una tarjeta sin subir: sube UNA fila, con lo corregido y su nota completa', !b && N.pts.length === 2 && N.fila('3-458').length === 1 && N.fila('3-458')[0].exp === '26-90094' && n().pendientes === 'PEND SIN RED' && (n().checklist || {}).dieta === 'BLANDA' && (await censo(pg)).length === 2, { b, q, p: N.pts.map(p => p.cama + '|' + p.exp), n: n(), c: await censo(pg) });
+    await pg.context().close();
+  });
+  bloques.C24 = () => correr('C24', async () => {
+    const N = nube([P(1, '3-402', 'FICTICIO DOBLE DOS'), P(2, '3-403', 'FICTICIO DOBLE DOS'), P(3, '3-404', 'FICTICIO CUATRO SOLO')]); const pg = await abrir(N); await limpia(pg);
+    const b = await botonDup(pg, '26-90002', { cama: '3-404' }); await pg.waitForTimeout(1500); const v = await avisos(pg);
+    check('C24 aviso de duplicados: cambiar a la cama de otra persona avisa y no cambia nada', !b && v.a.some(a => /3-404/.test(a) && /CUATRO SOLO/.test(a)) && (await censo(pg)).some(x => /^3-403\|26-90002/.test(x)) && !(await cola(pg)).length && N.fila('3-404').length === 1, { b, v, c: await censo(pg), q: await cola(pg) });
+    await limpia(pg); const b2 = await botonDup(pg, '26-90002', { cama: '3-405', dx: 'DX CORREGIDO' }); await esperar(() => N.fila('3-405').length === 1);
+    check('C24b y a una cama libre sí, con los demás datos', !b2 && !(await avisos(pg)).a.length && N.fila('3-405').length === 1 && N.fila('3-405')[0].dx === 'DX CORREGIDO' && !N.fila('3-403').length, { b2, p: N.pts });
+    await pg.context().close();
+  });
+  // ── C25 · quitado y restaurado sin red, con la baja lenta al volver (la recarga trae la fila que se está borrando)
+  bloques.C25 = () => correr('C25', async () => {
+    const N = nube([P(1, '3-406', 'FICTICIO BASE UNO'), P(2, '3-407', 'FICTICIO VUELVE DOS')], [], { [id(2)]: { pendientes: 'PEND DOS' } }), at = N.atender;
+    N.atender = async (r) => { if (!N.sinRed && r.request().method() === 'DELETE' && /\/patients/.test(r.request().url())) await new Promise(x => setTimeout(x, 1200)); return at(r); };
+    const pg = await abrir(N); N.sinRed = true;
+    await pg.evaluate(() => removeDupByIndex(patients.findIndex(p => p.exp === '26-90002'))); const baja = await esperar(async () => (await cola(pg)).some(x => /^delete_patient/.test(x)), 20000);
+    await pg.evaluate(() => restorePatient(archivados.findIndex(a => a.exp === '26-90002'))); await esperar(async () => { const q = await cola(pg); return q.some(x => /^patient/.test(x)) && q.some(x => /^note/.test(x)); }, 20000); const q = await cola(pg);
+    N.sinRed = false; await pg.evaluate(() => { window.dispatchEvent(new Event('online')); return flushOutbox(); });
+    const nota = () => (N.fila('3-407')[0] && N.notas[N.fila('3-407')[0].id]) || {}; await esperar(() => N.fila('3-407').some(p => p.id !== id(2)) && nota().pendientes, 20000); await pg.waitForTimeout(2000);
+    await pg.reload({ waitUntil: 'load' }); await listo(pg, 2); await pg.waitForTimeout(1000);
+    check('C25 quitado y restaurado sin red: al volver, la baja lenta no borra al restaurado ni su nota', baja && N.fila('3-407').length === 1 && nota().pendientes === 'PEND DOS' && (await censo(pg)).some(x => /26-90002/.test(x)), { q, p: N.pts.map(p => p.id.slice(-2) + p.cama), n: nota().pendientes, calls: N.calls.map(c => c.m + ' ' + c.tabla) });
+    await pg.context().close();
+  });
+
   // ── C30 · paciente creado sin red al que se le cambia la cama antes de subir
-  await correr('C30', async () => {
+  bloques.C30 = () => correr('C30', async () => {
     const N = nube([P(1, '3-461', 'FICTICIO BASE UNO')]); const pg = await abrir(N); N.sinRed = true;
     await pg.evaluate(() => { openAddModal(); const s = (k, v) => { document.getElementById('mf-' + k).value = v; }; s('cama', '3-462'); s('exp', '26-90041'); s('nombre', 'FICTICIO SINRED DIEZ'); s('esp', 'CG'); document.getElementById('modal-save-btn').click(); });
     await pg.waitForTimeout(1200);
@@ -218,7 +261,7 @@ const deBaja = (n, p, nota) => ({ id: n, archived_at: '2026-12-20T10:00:00Z', pa
   });
 
   // ── C40 · búsqueda, filtros, tablero y teléfono
-  await correr('C40', async () => {
+  bloques.C40 = () => correr('C40', async () => {
     const N = nube([P(1, '3-471', 'PÉREZ FICTICIO ANA MARIA', { esp: 'CG' }), P(2, '3-472', 'LOPEZ FICTICIO ANA', { esp: 'URO' }), P(3, '3-473', 'PEREZ FICTICIO BRUNO', { esp: 'CG' }), P(4, '3-474', 'FICTICIO RUIZ CARLA', { esp: 'URO' })]);
     const pg = await abrir(N);
     await pg.evaluate(() => setView('census')); await pg.waitForTimeout(500);
@@ -250,6 +293,7 @@ const deBaja = (n, p, nota) => ({ id: n, archived_at: '2026-12-20T10:00:00Z', pa
     await tel.context().close();
   });
 
+  await Promise.all([['C1', 'C2'], ['C10', 'C24', 'C30', 'C23'], ['C20', 'C25', 'C40']].map(async (f) => { for (const b of f) await bloques[b](); }));
   check('C50 sin errores de página', errors.length === 0, errors);
   console.log(`\nRESULT APP-CENSO-ALTAS: ${pass} passed, ${fail} failed`);
   await browser.close(); process.exit(fail ? 1 : 0);

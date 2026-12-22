@@ -187,7 +187,17 @@ function _bloquesObjetivo(reportes) {
   }
   return out.filter((x) => x.reps.length);
 }
-export function reportesFueraDeLista(nuevos, previos, paginas) {
+// Páginas de cada registro cuando se juntan dos búsquedas (encabezado → páginas): el tamaño de una lista no dice nada de la otra.
+export function juntarPaginas(a, b) {
+  const out = {};
+  for (const x of [a, b]) {
+    if (!x) continue;
+    const suyas = x.paginasPorEnc || {};
+    for (const r of x.rows || []) if (_esEncabezadoPac(r)) { const k = _identEncabezado(r).todo; out[k] = Math.max(out[k] || 1, suyas[k] || x.paginas || 1); }
+  }
+  return out;
+}
+export function reportesFueraDeLista(nuevos, previos, paginas, paginasPorEnc) {
   if (!(previos || []).length) return [];
   const ahora = _bloquesObjetivo(nuevos); if (!ahora.length) return [];
   const ids = ahora.map((b) => _identEncabezado(b.hdr));
@@ -200,7 +210,8 @@ export function reportesFueraDeLista(nuevos, previos, paginas) {
   for (const b of _bloquesObjetivo(previos)) {
     const id = _identEncabezado(b.hdr);
     if (!ids.some((x) => x.todo === id.todo || (id.nac && x.nac === id.nac))) continue;
-    if (!(paginas > 1) && ids.some((x) => x.todo === id.todo)) continue;
+    const pag = (paginasPorEnc && paginasPorEnc[id.todo]) || paginas;
+    if (!(pag > 1) && ids.some((x) => x.todo === id.todo)) continue;
     const faltan = b.reps.filter((r) => {
       if (ya.has(reportKey(r))) return false;
       if (!((r.valores || []).length || r.cultivo || r.cultivo_texto || r.reporte_texto || (r.antigenos || []).length)) return false;
