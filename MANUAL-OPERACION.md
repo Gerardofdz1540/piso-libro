@@ -2267,7 +2267,17 @@ Para saber si está activo: `select tgname from pg_trigger where tgname in ('pl_
 - Límite: si alguien escribe a mano en una caja con el texto atrasado en pantalla, su guardado cuenta como un cambio suyo.
 - Pruebas: `scripts/supabase_copia_vieja_pruebas.sql` (se corren en un Postgres local, nunca en producción) y `app_cxdet` (CB1–CB9).
 
-## 🫀 Ronda de signos (22 de diciembre de 2026, 2026.12.22-3)
+## 🧪 Orina y líquidos que salían como sangre (22 de diciembre de 2026, 2026.12.22-4)
+
+- **Electrolitos en orina:** el laboratorio imprime SODIO, POTASIO y CLORO de orina con el mismo nombre que los de sangre. Ahora se separan por su valor de referencia y salen en «🧪 Otros estudios» como «EN ORINA».
+- **Líquidos con Gram en la misma orden:** los leucocitos del líquido ya no llenan la BH; salen en «Líquidos».
+- Los controles ya guardados con ese error se corrigen solos cuando un equipo actualizado vuelve a leer WinLab, mientras la orden siga en su lista.
+- La auditoría (`scripts/auditoria_labs.mjs`) usa la misma separación.
+
+## 🫀 Ronda de signos (22 de diciembre de 2026) — APAGADA
+
+> Está en el código pero sin botones: se enciende con `RSIG_ACTIVA = true` en `index.html`.
+
 
 Para capturar los signos de la mañana de corrido, una cama tras otra. Se abre arriba, en **🫀 Ronda de signos** (en el teléfono,
 en **⋯ Más**; en el iPad vertical, en **⋯ Más** del encabezado).
