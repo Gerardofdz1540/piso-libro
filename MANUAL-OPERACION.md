@@ -1356,6 +1356,9 @@ se captura ahí mismo (es el mismo de la fila Clínico: cambiar uno actualiza el
   Campaign 2021).
 - **Vasopresina**: propone 20 U en 100 mL. Muestra U/min (y U/h): `(U ÷ mL) × mL/h ÷ 60`; la meta
   funciona igual. Más de 0.04 U/min se marca en rojo.
+- **Junto a los gastos** (23 dic 2026): la dosis también sale en el recuadro **🩺 Drenajes y sondas** de la tarjeta y al
+  inicio de **💧 Gastos** en 📤 Entrega y en el Proyector, sin los mL/h. La velocidad se sigue capturando en mL/h en
+  💉 Vasopresor. Si falta el peso, la dilución o la velocidad, dice cuál falta en vez de calcular.
 
 Con **🫁 VM** encendido, además de modo, FiO₂, PEEP, VT, FR y PIP puedes anotar **Pplat**,
 **Pmedia** e **I:E**. Con la talla (y el sexo en ✏️ Editar) calcula el peso predicho (Devine) y
