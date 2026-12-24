@@ -72,6 +72,28 @@ const AI_NOTE = '```\n# NOTA DE EVOLUCIÓN CIRUGÍA GENERAL\n**RUIZ SOTO MATEO |
     && v1.f1 === '0.038' && v1.f2 === '4' && v1.f3 === '0.5' && v1.f4 === '12.3' && v1.f5 === ''
     && v1.nul === null && v1.nul2 === null && v1.nul3 === null && near(v1.comma, 0.0286, 3), JSON.stringify(v1));
 
+  // ── V1b: dosis junto a los gastos (23 dic 2026): sin mL/h, y dice qué falta en vez de suponer ──
+  const v1b = await page.evaluate(() => {
+    const n = (mlh, extra) => vpDosisTextos(Object.assign({ vp_nore_on: true, vp_nore_mg: '8', vp_nore_ml: '100', vp_nore_mlh: mlh, pm_peso: '85' }, extra));
+    const k = pid(patients[0]); focusGoTo(k); const ek = k.replace(/[^a-zA-Z0-9]/g, '_');
+    const box = () => { const e = document.getElementById('vp-gastos-' + ek); return { t: e.textContent, vis: e.style.display !== 'none', enDren: !!e.closest('.ck-r-drenajes') }; };
+    const antes = JSON.stringify(getNote(k).checklist), off = box();
+    toggleChecklist(k, 'vp_nore_on');
+    const set = (f, v) => { const el = document.querySelector('#ck-row-' + ek + ' .ck-r-vaso input[data-field="' + f + '"]'); el.value = v; el.dispatchEvent(new Event('input', { bubbles: true })); };
+    set('vp_nore_mg', '8'); set('vp_nore_mlh', '14'); const sinPeso = box();
+    set('pm_peso', '85'); const on = box();
+    toggleChecklist(k, 'vp_nore_on'); const fin = box();
+    const nd = getNote(k); nd.checklist = JSON.parse(antes); saveNote(k, nd); focusGoTo(k);
+    return { a: n('14'), b: n('17'), peso: n('14', { pm_peso: '' }), dil: n('14', { vp_nore_mg: '' }), todo: n('', { pm_peso: '', vp_nore_ml: '' }),
+      vaso: vpDosisTextos({ vp_vaso_on: true, vp_vaso_u: '40', vp_vaso_ml: '100', vp_vaso_mlh: '7' }), vasoDil: vpDosisTextos({ vp_vaso_on: true, vp_vaso_u: '', vp_vaso_ml: '', vp_vaso_mlh: '4' }),
+      nada: vpDosisTextos({ vp_nore_mlh: '14' }), off, sinPeso, on, fin };
+  });
+  check('V1b dosis junto a los gastos: 8 mg/100 mL, 85 kg, 14 mL/h = 13.2 mcg/kg/h (0.22) y 17 mL/h = 16 (0.27); vasopresina en U/min; sin peso o dilución dice qué falta; en la tarjeta sale en 🩺 Drenajes y se actualiza al escribir',
+    v1b.a[0] === 'Norepinefrina 13.2 mcg/kg/h (0.22 mcg/kg/min)' && v1b.b[0] === 'Norepinefrina 16 mcg/kg/h (0.27 mcg/kg/min)'
+    && v1b.peso[0] === 'Norepinefrina: falta el peso' && v1b.dil[0] === 'Norepinefrina: falta la dilución' && v1b.todo[0] === 'Norepinefrina: falta el peso, la dilución y la velocidad'
+    && v1b.vaso[0] === 'Vasopresina 0.047 U/min' && v1b.vasoDil[0] === 'Vasopresina: falta la dilución' && v1b.nada.length === 0
+    && !v1b.off.vis && v1b.sinPeso.vis && /falta el peso/.test(v1b.sinPeso.t) && v1b.on.enDren && v1b.on.t === '💉 Norepinefrina13.2 mcg/kg/h (0.22 mcg/kg/min)' && !v1b.fin.vis, JSON.stringify(v1b));
+
   // ── V2: fila 💉 Vasopresor en la tarjeta ──
   const v2 = await page.evaluate(async () => {
     const k = pid(patients[0]); focusGoTo(k);

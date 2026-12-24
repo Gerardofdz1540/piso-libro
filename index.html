@@ -3119,6 +3119,7 @@
     body.dark .iu-res.iu-lo { background: #3a2a06; border-color: #92400e; color: #fcd34d; }
     body.dark .iu-res.iu-crit { background: #450a0a; border-color: #b91c1c; color: #fca5a5; }
     body.dark .iu-res.vp-na { background: #152e4d; border-color: #2f4f79; color: #9fb4d0; }
+    .vp-gastos { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; }
     .vp-hint { font-size: 9.5px; font-weight: 700; color: #9d174d; white-space: nowrap; }
     .vp-hint.vp-ssc { white-space: normal; flex-basis: 100%; }
     .vm-chips { display: inline-flex; gap: 4px; align-items: center; flex-wrap: wrap; }
@@ -12604,6 +12605,17 @@ function plExportBackup() {
     function vpVasoConc(u, ml){ u=vpNum(u); ml=vpNum(ml); return (u>0&&ml>0)?(u/ml):NaN; }                            // U/mL
     function vpVasoDosis(u, ml, mlh){ var c=vpVasoConc(u, ml); mlh=vpNum(mlh); if(!(c>0)||!(mlh>=0)) return null; return c*mlh/60; }          // U/min
     function vpVasoRate(u, ml, dosis){ var c=vpVasoConc(u, ml); dosis=vpNum(dosis); if(!(c>0)||!(dosis>=0)) return null; return dosis*60/c; }   // mL/h
+    // Qué dato falta para calcular la dosis ("" = nada). Nunca se supone un peso ni una dilución.
+    function vpNoreFalta(ck){ var f=[]; if(!(vpNum(ck.pm_peso)>0)) f.push("el peso"); if(!(vpNoreConc(ck.vp_nore_mg, ck.vp_nore_ml)>0)) f.push("la dilución"); if(!(vpNum(ck.vp_nore_mlh)>=0)) f.push("la velocidad"); return f.length?("falta "+f.join(", ").replace(/, (?=[^,]*$)/," y ")):""; }
+    function vpVasoFalta(ck){ var f=[]; if(!(vpVasoConc(ck.vp_vaso_u, ck.vp_vaso_ml)>0)) f.push("la dilución"); if(!(vpNum(ck.vp_vaso_mlh)>=0)) f.push("la velocidad"); return f.length?("falta "+f.join(", ").replace(/, (?=[^,]*$)/," y ")):""; }
+    // Dosis para los renglones de gastos (23 dic 2026, pedido de Gera: en mcg/kg/h con base en la velocidad, no en mL/h).
+    // La vasopresina no se dosifica por kilo: U/min.
+    function vpDosisTextos(ck){
+      ck=ck||{}; var out=[];
+      if(ck.vp_nore_on){ var d=vpNoreDosis(ck.vp_nore_mg, ck.vp_nore_ml, ck.vp_nore_mlh, ck.pm_peso); out.push("Norepinefrina"+(d!==null?(" "+vpFmt(d*60,1)+" mcg/kg/h ("+vpFmt(d)+" mcg/kg/min)"):(": "+vpNoreFalta(ck)))); }
+      if(ck.vp_vaso_on){ var v=vpVasoDosis(ck.vp_vaso_u, ck.vp_vaso_ml, ck.vp_vaso_mlh); out.push("Vasopresina"+(v!==null?(" "+vpFmt(v)+" U/min"):(": "+vpVasoFalta(ck)))); }
+      return out;
+    }
     function vpPam(ta){ var m=/(\d{2,3})\s*[\/\\-]\s*(\d{2,3})/.exec(String(ta||"")); if(!m) return null; var s=+m[1], d=+m[2]; if(!(s>0&&d>0&&s>=d)) return null; return Math.round((s+2*d)/3); }
     // Sin sexo NO se calcula (oct 2026): antes usaba la fórmula de hombre y en una mujer de 160 cm daba 56.9 kg en vez de
     // 52.4 (el VT por kg parecía protector sin serlo).
@@ -21088,7 +21100,7 @@ function plExportBackup() {
       const ck = nd.checklist || {};
       const hoy = _egIsoOffset(0), ayer = _egIsoOffset(-1);
       const esNuevo = function (f) { return f === hoy || f === ayer; };
-      const R = { qx: [], alertas: [], gastos: [], labs: null, nuevo: [], pend: [] };
+      const R = { qx: [], alertas: [], vaso: [], gastos: [], labs: null, nuevo: [], pend: [] };
       // 🔪 Quirófano: cirugía de hoy/ayer con hallazgos y sangrado; si no, el día POP de la última.
       const cxs = (typeof cirugiasOrdenadas === "function") ? cirugiasOrdenadas(ck) : [];
       const u = cxs[0] || null;
@@ -21105,8 +21117,9 @@ function plExportBackup() {
       if (cxs.length > 1) R.qx.push("+" + (cxs.length - 1) + (cxs.length > 2 ? " cirugías previas" : " cirugía previa"));
       if (ck.cruce_activo) { const ct = (typeof getCruceEntregaText === "function") ? toSafeString(getCruceEntregaText(ck)).trim() : ""; R.qx.push(ct || "Cruce quirúrgico activo"); }
       // ⚠️ Atención: soporte y avisos que la siguiente guardia debe saber de entrada.
-      if (ck.vp_nore_on) { const d = vpNoreDosis(ck.vp_nore_mg, ck.vp_nore_ml, ck.vp_nore_mlh, ck.pm_peso); R.alertas.push("Norepinefrina" + (d !== null ? " " + vpFmt(d * 60, 1) + " mcg/kg/h" : "") + (vpNum(ck.vp_nore_mlh) >= 0 ? " a " + vpFmt(vpNum(ck.vp_nore_mlh)) + " mL/h" : "")); }
-      if (ck.vp_vaso_on) { const v = vpVasoDosis(ck.vp_vaso_u, ck.vp_vaso_ml, ck.vp_vaso_mlh); R.alertas.push("Vasopresina" + (v !== null ? " " + vpFmt(v) + " U/min" : "")); }
+      // Las vistas Entrega y Proyector no pintan ⚠️: ahí la dosis va al inicio de 💧 Gastos (R.vaso).
+      R.vaso = vpDosisTextos(ck);
+      R.vaso.forEach(function (t) { R.alertas.push(t); });
       if (ck.pm_vent) R.alertas.push("Ventilación mecánica" + (toSafeString(ck.pm_vent_modo).trim() ? " " + toSafeString(ck.pm_vent_modo).trim() : "") + (toSafeString(ck.pm_vent_fio2).trim() ? " FiO2 " + toSafeString(ck.pm_vent_fio2).trim() + " %" : ""));
       if (ck.npt) R.alertas.push("NPT" + (toSafeString(ck.npt_pct).trim() ? " " + toSafeString(ck.npt_pct).trim() : ""));
       if (ck.npo) R.alertas.push("Ayuno" + (_ckDia(ck, "npo") ? " d" + _ckDia(ck, "npo") : ""));
@@ -28135,7 +28148,7 @@ Esquema exacto a devolver (deja "" si el campo no está en el documento, false p
         <div class="pj-flow">
           ${blk("🔪", "Eventos quirúrgicos", list(CX))}
           ${blk("❤️", "Signos vitales" + (V.fecha ? " · " + esc(fmtDateChip(V.fecha)) : ""), V.items.length ? `<div class="pj-txt">${esc(V.items.join(" · "))}</div>` : "", true)}
-          ${blk("💧", "Gastos", list(R.gastos))}
+          ${blk("💧", "Gastos", list(R.vaso.concat(R.gastos)))}
           ${blk("🦠", "Cultivos", list(CU))}
           ${blk("🩻", "Estudios de imagen · conclusiones", list(IM))}
           ${blk("🧪", "Laboratorios" + (L.fecha ? " · " + esc(fmtDateChip(L.fecha)) : ""), L.html)}
@@ -28228,7 +28241,7 @@ Esquema exacto a devolver (deja "" si el campo no está en el documento, false p
         </div>
         ${egRow("🩺", "Diagnóstico", dxTxt ? `<div class="eg-bigval">${esc(dxTxt)}</div>` : "")}
         ${egRow("❤️", "Signos vitales" + (V.fecha ? " · " + esc(fmtDateChip(V.fecha)) : ""), vitInner)}
-        ${egRow("💧", "Gastos", egList(R.gastos))}
+        ${egRow("💧", "Gastos", egList(R.vaso.concat(R.gastos)))}
         ${egRow("🧪", "Laboratorios" + (R.labs ? " · " + esc(fmtDateChip(R.labs.fecha)) : ""), labsInner)}
         ${egRow("🦠", "Cultivos", egList(CU))}
         ${egRow("🩻", "Estudios de imagen", egList(IM))}
@@ -34512,7 +34525,7 @@ Esquema exacto a devolver (deja "" si el campo no está en el documento, false p
     // que volvió— se actualiza sola (_plVersionAutoActualizar); si algo no se alcanza a subir, no recarga y queda la barra.
     // Sin red o si version.json falla, nada. En pruebas automatizadas (navigator.webdriver) y en copias
     // locales (localhost, file://) no se revisa nada, salvo con window.__PL_BUILD_TEST__ (tests/headless/app_hotfix_carga.js).
-    const PL_BUILD = "2026.12.22-4";
+    const PL_BUILD = "2026.12.23-2";
     const PL_VER_PRIMERA_MS = 15000, PL_VER_CADA_MS = 3 * 60000, PL_VER_MIN_MS = 60000, PL_VER_SUBIR_MS = 8000;
     // «Actualizar»: espera máxima a que el SW nuevo tome el control y, si la recarga no ocurre, cuándo la barra se rescata.
     const PL_VER_SW_MS = 8000, PL_VER_RESCATE_MS = 15000;
@@ -35932,19 +35945,26 @@ Esquema exacto a devolver (deja "" si el campo no está en el documento, false p
     function _vpNoreRes(cl) {
       if (!(vpNum(cl.pm_peso) > 0)) return { txt: "⚖️ falta el peso", cls: "vp-na" };
       const d = vpNoreDosis(cl.vp_nore_mg, cl.vp_nore_ml, cl.vp_nore_mlh, cl.pm_peso);
-      if (d === null) return { txt: "— mcg/kg/h", cls: "vp-na" };
+      if (d === null) return { txt: vpNoreFalta(cl), cls: "vp-na" };
       return { txt: vpFmt(d * 60, 1) + " mcg/kg/h (" + vpFmt(d) + " mcg/kg/min)", cls: d > 0.5 ? "vp-hi" : "" };
     }
     // La meta se escribe en mcg/kg/h y se traduce a mL/h.
     function _vpNoreMeta(cl) { const r = vpNoreRateH(cl.vp_nore_mg, cl.vp_nore_ml, cl.vp_nore_meta, cl.pm_peso); return r === null ? "" : "= " + vpFmt(r, 1) + " mL/h"; }
     function _vpVasoRes(cl) {
       const d = vpVasoDosis(cl.vp_vaso_u, cl.vp_vaso_ml, cl.vp_vaso_mlh);
-      if (d === null) return { txt: "— U/min", cls: "vp-na" };
+      if (d === null) return { txt: vpVasoFalta(cl), cls: "vp-na" };
       return { txt: vpFmt(d) + " U/min (" + vpFmt(d * 60, 1) + " U/h)", cls: d > 0.04 ? "vp-hi" : "" };
     }
     function _vpVasoMeta(cl) { const r = vpVasoRate(cl.vp_vaso_u, cl.vp_vaso_ml, cl.vp_vaso_meta); return r === null ? "" : "= " + vpFmt(r, 1) + " mL/h"; }
     // Surviving Sepsis Campaign 2021: con norepinefrina ≥ 0.25 mcg/kg/min (= 15 mcg/kg/h) se sugiere agregar vasopresina (0.03 U/min).
     function _vpSsc(cl) { const d = vpNoreDosis(cl.vp_nore_mg, cl.vp_nore_ml, cl.vp_nore_mlh, cl.pm_peso); return (d !== null && d >= 0.25 && !cl.vp_vaso_on) ? "SSC 2021: con norepinefrina ≥ 15 mcg/kg/h (0.25 mcg/kg/min) considera agregar vasopresina 0.03 U/min" : ""; }
+    // Renglón de solo lectura junto a los drenajes (donde se capturan los gastos): misma dosis que la fila 💉 Vasopresor.
+    function _vpGastosHtml(cl) {
+      const it = [];
+      if (cl.vp_nore_on) it.push(["Norepinefrina", _vpNoreRes(cl)]);
+      if (cl.vp_vaso_on) it.push(["Vasopresina", _vpVasoRes(cl)]);
+      return it.map(function (x) { return `<span class="vp-grp"><span class="pm-label">💉 ${x[0]}</span><span class="vp-res${x[1].cls ? " " + x[1].cls : ""}">${esc(x[1].txt)}</span></span>`; }).join("");
+    }
     function _vpResSpan(id, r) { return `<span class="vp-res${r.cls ? " " + r.cls : ""}" id="${id}">${esc(r.txt)}</span>`; }
     function _vpSexo(k, nd) { const p = patients.find(function (x) { return pid(x) === k; }); return (typeof PLCDS !== "undefined" && PLCDS.getSex) ? PLCDS.getSex(p, nd) : ""; }
     function _vmChipsHtml(cl, k) {
@@ -35966,6 +35986,7 @@ Esquema exacto a devolver (deja "" si el campo no está en el documento, false p
         const ek = k.replace(/[^a-zA-Z0-9]/g, "_"); const cl = getNote(k).checklist || {};
         const set = (id, r) => { const el = document.getElementById(id); if (!el) return; el.textContent = r.txt; el.className = "vp-res" + (r.cls ? " " + r.cls : ""); };
         set("vp-nore-res-" + ek, _vpNoreRes(cl)); set("vp-vaso-res-" + ek, _vpVasoRes(cl));
+        const vg = document.getElementById("vp-gastos-" + ek); if (vg) { const h = _vpGastosHtml(cl); vg.innerHTML = h; vg.style.display = h ? "" : "none"; }
         const m1 = document.getElementById("vp-nore-meta-" + ek); if (m1) m1.textContent = _vpNoreMeta(cl);
         const m2 = document.getElementById("vp-vaso-meta-" + ek); if (m2) m2.textContent = _vpVasoMeta(cl);
         const ssc = document.getElementById("vp-ssc-" + ek); if (ssc) { const s = _vpSsc(cl); ssc.textContent = s; ssc.style.display = s ? "" : "none"; }
@@ -36147,6 +36168,7 @@ Esquema exacto a devolver (deja "" si el campo no está en el documento, false p
       </div>
       ${dvRows ? `<div class="dv-list">${dvRows}</div>` : `<div class="dv-empty">Sin drenajes ni sondas registrados · toca un botón para agregar</div>`}
       ${dvNoteHtml}
+      <div id="vp-gastos-${ek}" class="vp-gastos" title="Dosis calculada con la velocidad, la dilución y el peso (se capturan en 💉 Vasopresor)"${cl.vp_nore_on || cl.vp_vaso_on ? "" : ' style="display:none"'}>${_vpGastosHtml(cl)}</div>
     </div>
     <div class="checklist-row ck-r-clinico">
       <span class="ck-title ck-t-clin">⚕️ Clínico:</span>
