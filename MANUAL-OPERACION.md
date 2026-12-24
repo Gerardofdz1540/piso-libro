@@ -2269,3 +2269,34 @@ Para saber si está activo: `select tgname from pg_trigger where tgname in ('pl_
   `select ts, usuario, dispositivo, cajas, llego, quedo from copias_frenadas order by id desc limit 20;`
 - Límite: si alguien escribe a mano en una caja con el texto atrasado en pantalla, su guardado cuenta como un cambio suyo.
 - Pruebas: `scripts/supabase_copia_vieja_pruebas.sql` (se corren en un Postgres local, nunca en producción) y `app_cxdet` (CB1–CB9).
+
+## 🧪 Orina y líquidos que salían como sangre (23 de diciembre de 2026, 2026.12.23-2)
+
+- **Electrolitos en orina:** el laboratorio imprime SODIO, POTASIO y CLORO de orina con el mismo nombre que los de sangre. Ahora se separan por su valor de referencia y salen en «🧪 Otros estudios» como «EN ORINA».
+- **Líquidos con Gram en la misma orden:** los leucocitos del líquido ya no llenan la BH; salen en «Líquidos».
+- Los controles ya guardados con ese error se corrigen solos cuando un equipo actualizado vuelve a leer WinLab, mientras la orden siga en su lista.
+- La auditoría (`scripts/auditoria_labs.mjs`) usa la misma separación.
+
+## 🫀 Ronda de signos (22 de diciembre de 2026) — APAGADA
+
+> Está en el código pero sin botones: se enciende con `RSIG_ACTIVA = true` en `index.html`.
+
+
+Para capturar los signos de la mañana de corrido, una cama tras otra. Se abre arriba, en **🫀 Ronda de signos** (en el teléfono,
+en **⋯ Más**; en el iPad vertical, en **⋯ Más** del encabezado).
+
+- Abre en la primera cama que falta, en el orden del pase, y dice cuántas faltan. Una cama cuenta como hecha (✓) con TA, FC o
+  temperatura de hoy.
+- Lo anterior sale en gris, con su fecha, debajo de cada casilla. Nunca se copia como si fuera de hoy.
+- En la TA, al escribir 120 pasa solo a la diastólica. Con teclado, Enter pasa a la siguiente casilla y, en la última, a la
+  siguiente cama.
+- «¿Está bien?» avisa de un número raro (336.5 °C). No lo corrige ni impide guardar.
+- El peso y el gasto de drenajes muestran el último guardado, sea o no de hoy: escribir uno nuevo lo reemplaza, igual que en la ficha.
+- Si dan de alta a la persona que tienes abierta, la ronda lo dice y espera a que sigas; no pone a otra en su lugar.
+- Guarda al escribir, en las mismas casillas de la ficha. Lo que capture otro compañero aparece solo.
+- No salen los servicios que en el tablero van en tarjeta simple.
+- Pruebas: `app_ronda_signos`.
+
+**Papelera:** las «copias de rescate» (lo que un iPad tenía sin subir cuando otro equipo dio el alta) ya no se mezclan con los
+egresos: se ven con el botón «Ver copias de rescate». La tarjeta del egreso avisa «Hay cambios de un iPad sin subir» si tiene una.
+**👁 Ver contenido** enseña el texto de cualquier copia; en una de rescate, solo lo distinto de la del egreso. Si es la única copia del paciente en la lista, sigue a la vista.

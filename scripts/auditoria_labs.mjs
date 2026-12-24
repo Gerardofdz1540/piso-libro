@@ -156,6 +156,10 @@ export function analitosDeReporte(rep) {
     if (RX_SANGRE.test(n) || (key && unidadSangre(key, u))) modo = 'sangre';
     if (!key || modo !== 'sangre') continue;
     if (RX_SECCION_NO_SANGRE.test(norm(v && v.seccion))) continue;
+    const ref = norm(v && v.referencia), lim = /^(\d+(?:\.\d+)?)\s*-\s*(\d+(?:\.\d+)?)/.exec(ref);
+    if ((key === 'leucos') && /^AUSENTES?$/.test(ref)) continue;                                   // recuento de un líquido corporal
+    if (lim && ((key === 'na' && +lim[1] < 100) || (key === 'cl' && +lim[1] < 70) || (key === 'k' && +lim[2] > 15))) continue;   // electrolitos en orina
+    if (key === 'k' && !lim && +val > 15) continue;
     if (!RX_NUM.test(val)) continue;                 // GLUCOSA «NEGATIVO» del EGO, texto: no es un número de sangre
     if (!(key in labs)) labs[key] = val;
   }

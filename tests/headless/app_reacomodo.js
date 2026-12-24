@@ -400,10 +400,11 @@ const NOTES = [
     const ids = ['header', 'quote-bar', 'quote-text', 'course-countdown', 'header-top', 'tabs', 'gi-fecha', 'gi-entrega', 'gi-recibe', 'sync-status', 'sync-label', 'winlab-refresh-pill', 'winlab-pill-icon', 'winlab-pill-lbl', 'winlab-autosync-btn', 'scraper-status-dot', 'scraper-status-text', 'hc-more-btn', 'hc-more-menu', 'pl-fs-btn', 'pizarra-toggle-btn', 'cuaderno-toggle-btn', 'proyectar-btn', 'proxy-pill', 'account-btn', 'admin-btn', 'logout-btn', 'espacio-banner'];
     const tabs = Array.from(document.querySelectorAll('#tabs .tab')).map(t => t.getAttribute('onclick'));
     return { img: !!img && img.complete && img.naturalWidth === 96, alt: img && img.getAttribute('alt') === '', bw: Math.round(bb.width), bh: Math.round(bb.height), faltan: ids.filter(i => !document.getElementById(i)),
+      rsig: (() => { rsigAbrir(); return ['tab-rsig', 'mas-rsig'].every(t => { const e = document.querySelector('[data-testid=' + t + ']'); return e && getComputedStyle(e).display === 'none'; }) && !document.getElementById('rsig').classList.contains('open'); })(),
       tabs, primera: /setView\('piso'/.test(tabs[0] || ''), viejoSvg: !!document.querySelector('svg.pl-brand-logo'), noPrint: badge.classList.contains('no-print') };
   });
-  check('R11 encabezado: logo del servicio (96 px, decorativo) en un círculo de 52 px, sin el ícono anterior; siguen todos los ids y las 7 pestañas en el mismo orden',
-    r11.img && r11.alt && r11.bw === 52 && r11.bh === 52 && r11.faltan.length === 0 && r11.tabs.length === 7 && r11.primera && !r11.viejoSvg && r11.noPrint
+  check('R11 encabezado: logo del servicio (96 px, decorativo) en un círculo de 52 px, sin el ícono anterior; siguen todos los ids y las 7 pestañas en el mismo orden; la Ronda de signos está apagada (sin pestaña ni botón, y no abre)',
+    r11.img && r11.alt && r11.bw === 52 && r11.bh === 52 && r11.faltan.length === 0 && r11.tabs.length === 8 && /rsigAbrir/.test(r11.tabs[7]) && r11.rsig && r11.primera && !r11.viejoSvg && r11.noPrint
     && ['piso', 'census', 'print', 'noOlvidar', 'pendientes', 'tablero'].every((v2, i) => (r11.tabs[i] || '').includes("'" + v2 + "'")) && /startRondas/.test(r11.tabs[6] || ''), JSON.stringify(r11));
   // Movimiento: con «reducir movimiento» no hay animaciones; al imprimir no salen el logo ni los fondos.
   // 19 nov 2026: el ECG («se ve más de internista») se cambió por incisión con bisturí + surgete (.header-title::before /

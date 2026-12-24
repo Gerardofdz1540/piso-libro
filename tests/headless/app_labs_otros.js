@@ -629,6 +629,24 @@ const PTS = [
   });
   check('O15 misma orden con varias validaciones: «Otros» toma la MÁS RECIENTE (anti-VIH validado a las 11:25 sí sale); 124 S/CO con corte «NO REACTIVO < 1.0» va en rojo (reactivo) y 0.29 no; sin duplicados aunque dos filas traigan los mismos renglones (aun en otro orden)',
     o15.it.length === 2 && o15.it.some(x => x.v === '124.00' && x.pos && x.g === 'viro') && o15.it.some(x => x.v === '0.29' && !x.pos) && o15.fuera && !o15.dentro, JSON.stringify(o15));
+  // ── O16 (22 dic 2026): líquido con Gram en la misma orden (UCIP 3) y electrolitos en orina (3-155) no llenan la sangre ──
+  const o16 = await page.evaluate(() => {
+    const R = (valores, code) => ({ '': '', __cells: ['', '', code || 'O16', '17/12/2026 21:52', '18/12/2026 10:00', 'CIRUGIA GENERAL'], __hasLink: true, __target: true, valores });
+    const v = (estudio, valor, unidad, referencia, seccion) => Object.assign({ estudio, valor, unidad, referencia }, seccion ? { seccion } : {});
+    const L = (x) => mapSingleReportToLabs(R(x));
+    const gram = v('Gram', 'NO SE OBSERVAN BACTERIAS', '', '', 'TINCION');
+    const liq = [gram, v('CULTIVO', 'POSITIVO', '', 'Sin desarrollo'), v('DESHIDROGENASA LACTICA EN LIQUIDO', '> 4500', 'U/L', '0 - 200'), v('LEUCOCITOS', '29.221', '10³/μL', 'Ausentes'), v('ERITROCITOS', '0.025', '10^6/μL', 'Ausentes'), v('POLIMORFONUCLEARES %', '80.90', '%', 'Ausentes')];
+    const orina = [v('MICROALBUMINURIA EN MICCIÓN UNICA', '17.66', 'mg/dL', '< 1.7'), v('SODIO', '10.40', 'mmol/L', '30.00 - 90.00'), v('CLORO', '<20.0', 'mmol/L', '18.00 - 209.00'), v('POTASIO', '30.80', 'mmol/L', ''), v('DENSIDAD', '1.027', '', '1.010 - 1.030')];
+    const sangre = [v('SODIO', '126.0', 'mmol/L', '136.0 - 145.0'), v('POTASIO', '5.59', 'mmol/L', '3.50 - 5.10'), v('CLORO', '91.8', 'mmol/L', '98.0 - 107.0'), v('LEUCOCITOS', '10.81', '10³/μL', '4.00 - 10.00')];
+    const otros = buildWinlabOtros([{ exp: '26-99916', paciente: 'FICTICIA PRUEBA ANA', fecha: '2026-12-18', scraped_at: new Date().toISOString(), data: { headers: [], reportes: [R(orina, 'O16A'), R(liq, 'O16B')] } }], null, null);
+    return { liq: L(liq), orina: L(orina), o40: L([v('SODIO', '104.00', 'mmol/L', '40.00 - 220.00'), v('POTASIO', '11.38', 'mmol/L', '25.00 - 125.00')]), sangre: L(sangre), junta: L(orina.concat(sangre)), junta2: L(sangre.concat(orina)),
+      sinRef: L([v('POTASIO', '9.8', 'mmol/L', ''), v('SODIO', '139', 'mmol/L', '')]), otros: otros.map(x => x.grupo + ':' + x.nombre + '=' + x.valor) };
+  });
+  const sang = (l) => l.na === '126.0' && l.k === '5.59' && l.cl === '91.8' && l.leucos === '10.81';
+  check('O16 líquido con Gram en la misma orden: sus leucocitos («Ausentes») no van a la BH; salen en Líquidos', o16.liq.leucos === undefined && o16.otros.includes('liq:LEUCOCITOS=29.221'), JSON.stringify(o16));
+  check('O17 sodio, cloro y potasio de ORINA no van a la sangre (con o sin referencia en el potasio); salen en «Otros» como «EN ORINA»',
+    ['na', 'k', 'cl'].every(k => o16.orina[k] === undefined && o16.o40[k] === undefined) && ['SODIO EN ORINA=10.40', 'POTASIO EN ORINA=30.80'].every(t => o16.otros.includes('otros:' + t)), JSON.stringify(o16));
+  check('O18 los de sangre se quedan igual: solos, antes o después de los de orina en la misma orden, y sin referencia (K 9.8 no se esconde)', sang(o16.sangre) && sang(o16.junta) && sang(o16.junta2) && o16.sinRef.k === '9.8' && o16.sinRef.na === '139', JSON.stringify(o16));
   check('O12 sin errores de página', errors.length === 0, errors.join(' | '));
   console.log(`\n${pass} passed, ${fail} failed`);
   await browser.close();
