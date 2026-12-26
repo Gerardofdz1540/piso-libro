@@ -1,5 +1,5 @@
 // Del texto de la nota al resumen: qué se manda a la IA (sin datos que identifiquen), qué se le pide y cómo se revisa lo que devuelve.
-import { plano, secciones, armarApp } from "./parser.mjs";
+import { alergia, plano } from "./parser.mjs";
 
 const VACIAS = new Set(["DE", "DEL", "LA", "LAS", "LOS", "SAN", "SANTA", "XX"]);
 const PERSONAL = /ORIGINARI|RESIDENTE DE|RESIDE |NACID[OA] (EN|Y)|DOMICILIO|TELEFONO|CATOLIC|CRISTIAN|RELIGION|ESCOLARIDAD|OCUPACION|EMPLEAD|COMERCIANTE|GUANAJUATO|SERVICIOS BASICOS/;
@@ -46,8 +46,7 @@ export function revisar(r, fuente) {
 }
 // Junta la respuesta con lo que sale por regla fija: la alergia (siempre primero) y la fecha de la nota.
 export function cajas(r, nota) {
-  const alergia = armarApp(secciones(nota.cuerpo), nota.cuerpo).split("\n")[0];
   const lin = r.app.map((x) => x.trim().toUpperCase().replace(/^CRÓNICOS: (?=NIEGA)/, "")).filter((x) => x && !/^(NIEGA )?ALERGI/.test(x));
   const f = nota.fecha, pa = r.pa.trim().toUpperCase();
-  return { app: [alergia, ...lin].join("\n"), pa: (f ? `${f.slice(8, 10)}.${f.slice(5, 7)}.${f.slice(2, 4)}: ` : "") + pa };
+  return { app: [alergia(nota.cuerpo), ...lin].join("\n"), pa: (f ? `${f.slice(8, 10)}.${f.slice(5, 7)}.${f.slice(2, 4)}: ` : "") + pa };
 }

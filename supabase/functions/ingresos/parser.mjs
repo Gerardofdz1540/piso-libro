@@ -1,5 +1,5 @@
-// Nota de ingreso (Google Doc de los R1) → cajas APP y PA de la ficha.
-// Reglas fijas, sin IA: solo copia lo que la nota dice; quita relleno, nunca agrega datos.
+// Nota de ingreso (Google Doc de los R1): partir el documento en notas, encontrar la de cada paciente y sacar la alergia.
+// Reglas fijas, sin IA.
 export const plano = (s) => String(s || "").toUpperCase().replace(/Ñ/g, "N").normalize("NFD").replace(/[\u0300-\u036f]/g, "");
 const limpio = (s) => String(s || "").replace(/\r/g, "").replace(/[*_#\\]+/g, "").replace(/[\u00a0\t\u200b\ufeff]/g, " ");
 const palabras = (s) => plano(s).replace(/[^A-Z0-9 ]/g, " ").split(/\s+/).filter(Boolean);
@@ -96,51 +96,20 @@ export function secciones(cuerpo) {
 }
 const una = (a) => (a || []).join(" ").replace(/^\s*[-•●]\s*/gm, "").replace(/\s+/g, " ").replace(/ ([.,;])/g, "$1").replace(/[\s.,;:-]+$/, "").trim().toUpperCase();
 const frases = (s) => s.split(/(?<=[^\d\s]{2}[.;])\s+|(?<=\d[.;])\s+(?=[A-ZÁÉÍÓÚÑ])/).map((x) => x.trim()).filter(Boolean);
-// ¿El texto solo dice «interrogados y negados»? Si queda cualquier otra palabra, se conserva entero.
-export const negado = (s) => !palabras(s).filter((w) => !/^(INTERROGAD[OA]S?|PREGUNTAD[OA]S?|NEGAD[OA]S?|NIEGA|REFIERE|REFERID[OA]S?|SIN|NO|NINGUN[OA]?|ANTECEDENTES?|PATOLOGICOS?|IMPORTANCIA|AL|MOMENTO|DEL|DE|LA|EL|SU|INTERROGATORIO|PACIENTE|POR|PARTE|PREVI[OA]S?|EN|NOTA|Y|O|A|DOCUMENTAD[OA]S?|CONOCID[OA]S?|ALERGIAS?|ALERGICOS?|TOXICOMANIAS?|TRANSFUSION(?:ES|AL|ALES)?|TRAUMATI(?:SMOS|COS)|QUIRURGICOS?|HOSPITALIZACION(?:ES)?|ENFERMEDADES|CRONICO|DEGENERATIV[OA]S?|CRONICAS?|TABAQUISMO|ALCOHOLISMO|ETILISMO|DROGAS|OTRAS|SUSTANCIAS|CONSUMO|RESTO)$/.test(w)).length;
-const REPITE = /^(POR|SECUNDARIAS? A|RELACIONADAS? (CON|A)|DEBIDO A)?\s*(LOS |LAS )?(EVENTOS?|ANTECEDENTES?|PROCEDIMIENTOS?|MOTIVOS?|CIRUGIAS?)( QUIRURGICOS?)?( PREVIAMENTE| ANTES| YA)? (MENCIONAD|DESCRIT|COMENTAD|REFERID)[OA]S?( ANTERIORMENTE| PREVIAMENTE)?$/;
-
-export function armarApp(S, cuerpo) {
-  const r = [];
-  let al = una(S.alerg);
+// ¿El texto solo dice «interrogados y negados»? Tiene que negar con todas sus letras y no traer ninguna otra palabra.
+export const negado = (s) => /NEGAD|NIEGA|NINGUN/.test(plano(s)) && !/\bNO (NIEGA|NEGAD)/.test(plano(s)) && !palabras(s).filter((w) => !/^(INTERROGAD[OA]S?|PREGUNTAD[OA]S?|NEGAD[OA]S?|NIEGA|REFIERE|REFERID[OA]S?|SIN|NO|NINGUN[OA]?|ANTECEDENTES?|PATOLOGICOS?|IMPORTANCIA|AL|MOMENTO|DEL|DE|LA|EL|SU|INTERROGATORIO|PACIENTE|POR|PARTE|PREVI[OA]S?|EN|NOTA|Y|O|A|DOCUMENTAD[OA]S?|CONOCID[OA]S?|ALERGIAS?|ALERGICOS?|TOXICOMANIAS?|TRANSFUSION(?:ES|AL|ALES)?|TRAUMATI(?:SMOS|COS)|QUIRURGICOS?|HOSPITALIZACION(?:ES)?|ENFERMEDADES|CRONICO|DEGENERATIV[OA]S?|CRONICAS?|TABAQUISMO|ALCOHOLISMO|ETILISMO|DROGAS|OTRAS|SUSTANCIAS|CONSUMO|RESTO|MEDICAMENTOSAS?|PREVIAMENTE)$/.test(w)).length;
+// Renglón de alergias, por regla fija. Ante la duda copia lo que dice la nota; nunca supone que las niega.
+export function alergia(cuerpo) {
+  let al = una(secciones(cuerpo).alerg);
   if (!al) al = frases(una([cuerpo])).flatMap((f) => f.split(/\s(?=[A-Z]{1,2}: )/)).filter((f) => /AL[EÉ]RGI/.test(f)).map((f) => f.replace(/^[A-Z]{1,2}: /, "").replace(/[.\s]+$/, ""))[0] || "";
-  if (!al) r.push("ALERGIAS: LA NOTA NO LAS MENCIONA");
-  else if (/DESCONOCID/.test(plano(al)) && palabras(al).length < 5) r.push("ALERGIAS: DESCONOCIDAS");
-  else r.push(negado(al) ? "NIEGA ALERGIAS" : "ALERGIAS: " + al.replace(/^ALERGIAS?:?\s*/, ""));
-  const pon = (k, et) => { const x = una(S[k]); if (x && !negado(x) && !REPITE.test(plano(x))) r.push(et + x); };
-  const cr = una(S.cron);
-  if (cr) r.push(negado(cr) ? "NIEGA CRÓNICOS" : "CRÓNICOS: " + cr);
-  const suelto = una(S.app); if (suelto && !negado(suelto) && suelto.length > 12) r.push(suelto);
-  pon("farm", "FÁRMACOS: "); pon("onco", "ONCOLÓGICOS: "); pon("qx", "QX: "); pon("hosp", "HOSPITALIZACIONES: "); pon("trauma", "TRAUMA: "); pon("transf", "TRANSFUSIONES: "); pon("go", "GO: ");
-  const tx = una(S.tox);
-  if (tx && !negado(tx)) r.push("TOXICOMANÍAS: " + tx);
-  else {
-    const f = frases(una(S.no)).filter((x) => /TABAQ|TABACO|ALCOHOL|ETILI|TOXICOM|CRISTAL|MARIHUANA|CIGARR/.test(plano(x)) && !negado(x));
-    if (f.length) r.push("TOXICOMANÍAS: " + f.join(" ").replace(/[.\s]+$/, ""));
-  }
-  return r.join("\n");
-}
-const RELLENO = [
-  /^(SE TRATA DE )?(UN |UNA )?PACIENTE (MASCULINO|FEMENIN[OA])( DE( LA)? [A-ZÁÉÍÓÚ0-9]+( [A-ZÁÉÍÓÚ]+)? D[ÉE]CADA DE LA VIDA| DE \d+ AÑOS( DE EDAD)?)?,?\s*/,
-  /^(EL |LA )?(CUAL |QUIEN |QUE )?(REFIERE )?(INICIA|COMIENZA)( CON)? (SU )?(PADECIMIENTO|CUADRO)( ACTUAL)?( CL[ÍI]NICO)?,?\s*/, /^QUIEN\s+/,
-];
-const NORMAL = /^(PACIENTE )?(SE ENCUENTRA )?(CONSCIENTE|CONCIENTE|ALERTA|ORIENTAD|TRANQUIL|NEUROLOGICAMENTE INTEGR|NORMOCEFAL|CABEZA NORMO|CRANEO (NORMO|Y CUELLO SIN|SIN)|PUPILAS ISO|MUCOSAS (CON ADEC|HIDRAT|ORALES HID)|ADECUADA (COLORACION|HIDRAT)|CUELLO (CILIND|SIN|MOVIL|CENTRAL|CORTO SIN)|TORAX (ANTERIOR |POSTERIOR )?(CON (ADECUAD|MOVIMIENTOS|RUIDOS CARDIACOS RITM)|NORMOLINEO|SIN)|CAMPOS PULMONARES (BIEN|LIMPIOS|CON ADEC|SIN)|(PRECORDIO|RUIDOS CARDIACOS|AREA CARDIACA) (RITMIC|CON|SIN|DE ADEC)|EXTREMIDADES (INTEGRAS|SUPERIORES E INFERIORES (SIN|INTEG)|SIMETRICAS|SIN|TORACICAS Y PELVICAS (INTEG|SIN))|GENITALES (DIFERIDOS|DE ACUERDO|SIN)|TACTO RECTAL DIFERIDO)/;
-const RARO = /(DISMINUID|AUMENTAD|AUSEN|DOLOR|HERIDA|LESION|EDEMA|ICTER|TAQUI|HIPO[A-Z]|CREPIT|ESTERTOR|SIBIL|SANGR|FRACTUR|PALID|SOMNOL|DESORIENT|DISNEA|NECRO|SECRE|SONDA|DRENAJE|CATETER|MASA|TUMOR|ENFISEMA|AMPUTA|ULCER|EQUIMO|ESCORIA|DEFORM|RETARD|GLASGOW 1[0-4]|\+\/)/;
-export function exploracion(s) {
-  return frases(s).filter((f) => { const p = plano(f); return !(NORMAL.test(p) && !RARO.test(p.replace(/(SIN|NO|NIEGA|NI)( [A-Z]+){0,3} (DOLOR|EDEMA|LESION|HERIDA|MASA|SANGR|DISNEA|ESTERTOR|SIBIL|CREPIT|FRACTUR|TUMOR|SECRE)[A-Z]*/g, ""))); }).join(" ");
-}
-const sinRelleno = (s) => { let x = s; for (const r of RELLENO) x = x.replace(r, ""); return x.length > 40 ? x : s; };
-export function armarPa(S, fecha) {
-  const f = fecha ? fecha.slice(8, 10) + "." + fecha.slice(5, 7) + "." + fecha.slice(2, 4) + ": " : "";
-  const pa = una(S.pa) || una(S.motivo) || una([S.antes]);
-  if (pa.length < 40) return "";
-  const r = [f + sinRelleno(pa)];
-  if (S.antqx) r.push("CIRUGÍA PREVIA AL INGRESO: " + una(S.antqx));
-  const sv = una(S.sv), ef = exploracion(una(S.ef)), im = una(S.img);
-  if (sv && /\d/.test(sv)) r.push("SV AL INGRESO: " + sv);
-  if (ef) r.push("EF: " + ef);
-  if (im && !negado(im) && !/^(PENDIENTES?|SIN (ESTUDIOS|REPORTE))/.test(im)) r.push("IMAGEN: " + im);
-  return r.join("\n").trim();
+  if (!al) return "ALERGIAS: LA NOTA NO LAS MENCIONA";
+  // Lo que sigue en el renglón (tabaquismo, padecimiento…) ya es otro tema; la reacción sí se conserva.
+  const fr = frases(al), otro = fr.findIndex((x, i) => i && /^(PACIENTE|PADECIMIENTO|TABAQ|ALCOHOL|TOXICO|CONSUMO|TRAUMA|TRANSF|QUIRUR|GRUPO|CARDIO|RESTO|HOSPITAL)/.test(plano(x)));
+  if (otro > 0) al = fr.slice(0, otro).join(" ").replace(/[.\s]+$/, "");
+  if (/^NIEGA [^.;:]*\bALERGIAS( MEDICAMENTOSAS)?( CONOCIDAS)?$/.test(plano(al)) && !/EXCEPTO|SALVO|PERO|REFIERE|POSITIV/.test(plano(al))) return "NIEGA ALERGIAS";
+  if (/(NO DOCUMENTAD[OA]S|SIN ESPECIFICACION[A-Z ]*)$/.test(plano(al))) return "ALERGIAS: NO DOCUMENTADAS";
+  if (/DESCONOCID/.test(plano(al)) && palabras(al).length < 5) return "ALERGIAS: DESCONOCIDAS";
+  return negado(al) ? "NIEGA ALERGIAS" : "ALERGIAS: " + al.replace(/^ALERGIAS?:?\s*/, "");
 }
 const NO_VAN = /^(NCX|URO)/;
 // Decide qué nota es de cada paciente. estado: ok | sin_nota | previa | revisar
@@ -158,6 +127,5 @@ export function cruzar(pacientes, notas) {
   // Una misma nota no puede ser de dos pacientes.
   r.forEach((x) => { if (x.estado === "ok" && r.some((y) => y !== x && y.nota === x.nota)) { x.dup = true; } });
   r.forEach((x) => { if (x.dup) { x.estado = "revisar"; x.porque = "la nota encaja con dos pacientes"; delete x.dup; } });
-  r.forEach((x) => { if (x.estado === "ok") { const S = secciones(x.nota.cuerpo); x.app = armarApp(S, x.nota.cuerpo); x.pa = armarPa(S, x.nota.fecha); } });
   return r;
 }
