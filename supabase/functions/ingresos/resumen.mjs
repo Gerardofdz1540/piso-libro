@@ -33,15 +33,18 @@ export const ESQUEMA = {
 
 // HCO3, PCO2, O2… llevan un número en el nombre: no son cifras.
 const numeros = (s) => (String(s).replace(/(HCO3|[SPF]?[AVI]?C?O2)(?!\d)/gi, " ").replace(/(\d),(?=\d{3}\b)/g, "$1").match(/\d+(?:\.\d+)?/g) || []).map((x) => String(+x));
+// «TRES DÍAS» o «GRADO III» en la nota también respaldan un 3 en el resumen.
+const LETRA = { UN: 1, UNO: 1, UNA: 1, PRIMER: 1, PRIMERA: 1, DOS: 2, SEGUNDO: 2, SEGUNDA: 2, TRES: 3, TERCER: 3, TERCERA: 3, CUATRO: 4, CUARTO: 4, CUARTA: 4, CINCO: 5, QUINTO: 5, QUINTA: 5, SEIS: 6, SEXTO: 6, SEXTA: 6, SIETE: 7, SEPTIMO: 7, SEPTIMA: 7, OCHO: 8, OCTAVO: 8, OCTAVA: 8, NUEVE: 9, NOVENO: 9, DIEZ: 10, DECIMO: 10, ONCE: 11, DOCE: 12, QUINCE: 15, VEINTE: 20, TREINTA: 30, CUARENTA: 40, CINCUENTA: 50, II: 2, III: 3, IV: 4, V: 5, VI: 6, VII: 7, VIII: 8, IX: 9, X: 10, XI: 11, XII: 12 };
+const enLetra = (s) => plano(s).split(/[^A-Z]+/).filter((w) => Object.hasOwn(LETRA, w)).map((w) => String(LETRA[w]));
 // Revisa la respuesta: ninguna cifra que no esté en la nota, y tamaño razonable. Devuelve la lista de problemas.
 export function revisar(r, fuente) {
-  const p = [], hay = new Set(numeros(fuente));
+  const p = [], hay = new Set([...numeros(fuente), ...enLetra(fuente)]);
   if (!r || !Array.isArray(r.app) || typeof r.pa !== "string") return ["respuesta incompleta"];
   const pa = r.pa.trim(), app = r.app.join("\n");
   if (pa.length < 60) p.push("PA vacío o muy corto");
   if (pa.length > 1600 || app.length > 1500) p.push("demasiado largo");
   const raros = [...new Set(numeros(app + "\n" + pa).filter((n) => !hay.has(n)))];
-  if (raros.length) p.push("cifras que no están en la nota: " + raros.join(", "));
+  if (raros.length) p.push("cifras que no están en la nota: " + raros.map((n) => { const t = (app + " " + pa).replace(/\s+/g, " "), i = t.search(new RegExp("(?<![\\d.])" + n.replace(".", "\\.") + "(?!\\d)")); return i < 0 ? n : `${n} («${t.slice(Math.max(0, i - 25), i + 20)}»)`; }).join(", "));
   return p;
 }
 // Junta la respuesta con lo que sale por regla fija: la alergia (siempre primero) y la fecha de la nota.

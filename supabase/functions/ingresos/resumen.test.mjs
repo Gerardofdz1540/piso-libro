@@ -19,3 +19,8 @@ test("la alergia sale de la nota, no de la IA, y va primero", () => {
   const c = cajas({ app: ["NIEGA ALERGIAS", "Niega crónicos"], pa }, { cuerpo: N, fecha: "2026-12-25" });
   assert.equal(c.app, "ALERGIAS: PENICILINA\nNIEGA CRÓNICOS"); assert.match(c.pa, /^25\.12\.26: INICIA/);
 });
+test("un número escrito con letra o en romanos en la nota cuenta", () => {
+  const n = "INICIA HACE TRES DÍAS CON DOLOR. COLANGITIS GRADO II.", x = "INICIA HACE 3 DÍAS CON DOLOR EN HIPOCONDRIO DERECHO. COLANGITIS GRADO 2.";
+  assert.deepEqual(revisar({ app: [], pa: x }, n), []);
+  assert.match(revisar({ app: [], pa: x + " FC 120" }, n)[0], /120 \(«.*FC 120/);
+});
