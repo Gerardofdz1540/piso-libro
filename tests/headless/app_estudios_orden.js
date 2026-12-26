@@ -42,7 +42,8 @@ const FOTO = { name: 'uno.png', mimeType: 'image/png', buffer: Buffer.from('x') 
     await pg.evaluate((D) => { const k = pid(patients[0]); focusGoTo(k); activeImagenDate[k] = D; _refreshImgSec(k); [...document.querySelectorAll('.estudio-card')].find(c => c.offsetParent !== null).scrollIntoView({ block: 'center' });
       _fotoPrepare = async () => { await new Promise(r => setTimeout(r, window.__tarda || 2500)); return { b64: 'QUJD' }; }; }, HOY); await pg.waitForTimeout(2200);
     const q = async (i, s) => (await pg.evaluateHandle(([i, s]) => [...document.querySelectorAll('.estudio-card')].filter(c => c.offsetParent !== null)[i].querySelector(s), [i, s])).asElement();
-    const clic = async (i, s) => { const b = await (await q(i, s)).boundingBox(); await pg.mouse.click(b.x + 10, b.y + 10, { delay: 40 }); };
+    // Si la tarjeta se redibuja entre buscarla y medirla, no hay medida: se vuelve a medir. El clic se da una sola vez.
+    const clic = async (i, s) => { let b = null; for (let n = 0; !b && n < 20; n++) { if (n) await pg.waitForTimeout(50); b = await (await q(i, s)).boundingBox(); } if (!b) throw new Error('sin medida: ' + s); await pg.mouse.click(b.x + 10, b.y + 10, { delay: 40 }); };
     const h = { pg, row, clic, espera: (ms) => pg.waitForTimeout(ms), fuera: () => pg.evaluate(() => document.activeElement.blur()),
       escribe: async (i, t, delay) => { await clic(i, '.estudio-desc'); await pg.keyboard.press('End'); await pg.keyboard.type(t, { delay: delay || 15 }); },
       adjunta: async (i) => (await q(i, 'input[type=file]')).setInputFiles(FOTO),
