@@ -24,3 +24,8 @@ test("un número escrito con letra o en romanos en la nota cuenta", () => {
   assert.deepEqual(revisar({ app: [], pa: x }, n), []);
   assert.match(revisar({ app: [], pa: x + " FC 120" }, n)[0], /120 \(«.*FC 120/);
 });
+test("«.4» en la nota respalda 0.4; una suma no", () => {
+  const n = "ÍNDICE DE CHOQUE DE.4. QUEMADURA 12% DERECHA Y 11% IZQUIERDA.", x = "QUEMADURA DE SEGUNDO GRADO 12% DERECHA Y 11% IZQUIERDA, ÍNDICE DE CHOQUE 0.4.";
+  assert.deepEqual(revisar({ app: [], pa: x }, n), []);
+  assert.match(revisar({ app: [], pa: x + " TOTAL 23%" }, n)[0], /23/);
+});

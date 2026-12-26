@@ -42,7 +42,7 @@ Deno.serve(async (req: Request) => {
   const ia = new Anthropic();
   const cuenta: Record<string, number> = {};
   const suma = (k: string) => { cuenta[k] = (cuenta[k] ?? 0) + 1; };
-  let hechos = 0;
+  const tareas: Promise<void>[] = [];
   for (const x of cruzar(pac ?? [], textos.flatMap((t) => partir(t)))) {
     const f = ficha.get(x.p.id), v = previa.get(x.p.id);
     const falta = !String(f?.app ?? "").trim() || !String(f?.pa ?? "").trim();
@@ -61,30 +61,33 @@ Deno.serve(async (req: Request) => {
     }
     const intentos = misma ? (v?.intentos ?? 0) + 1 : 1;
     if (intentos > 3) { suma("agotada"); continue; }
-    if (hechos >= POR_VUELTA) { suma("siguiente_vuelta"); continue; }
-    hechos++;
-    const fila: Record<string, unknown> = { patient_id: x.p.id, cama: x.p.cama, huella, intentos, fecha_nota: x.nota.fecha, actualizada_en: new Date().toISOString(), porque: null };
-    try {
-      const m = await ia.messages.create({
-        model: cfg.modelo, max_tokens: 8000, system: SISTEMA,
-        output_config: { effort: "medium", format: { type: "json_schema", schema: ESQUEMA } },
-        messages: [{ role: "user", content: `<nota>\n${fuente}\n</nota>` }],
-      });
-      if (m.stop_reason !== "end_turn") throw new Error("sin respuesta útil: " + m.stop_reason);
-      const r = JSON.parse(m.content.map((b) => (b.type === "text" ? b.text : "")).join(""));
-      const mal = revisar(r, fuente);
-      if (mal.length) Object.assign(fila, { estado: "rechazada", porque: mal.join("; ") });
-      else Object.assign(fila, { estado: "propuesta", ...cajas(r, x.nota) });
-    } catch (e) {
-      // Sin saldo, clave mala o servicio saturado no es culpa de la nota: no gasta intentos.
-      const api = e instanceof Anthropic.APIError;
-      Object.assign(fila, { estado: "error", porque: api ? `servicio de IA ${e.status ?? "sin conexión"}` : String((e as Error).message).slice(0, 200), intentos: api ? intentos - 1 : intentos });
-    }
-    const { error } = await db.from("ingresos_notas").upsert(fila);
-    if (!error && fila.estado === "propuesta" && cfg.activo && falta && !prueba) {
-      const { error: e } = await db.rpc("ingresos_aplicar", { p_id: x.p.id });
-      suma(e ? "error" : "aplicada");
-    } else suma(error ? "error" : String(fila.estado));
+    if (tareas.length >= POR_VUELTA) { suma("siguiente_vuelta"); continue; }
+    // Cada nota va por su cuenta y al mismo tiempo: una lenta no detiene a las demás.
+    tareas.push((async () => {
+      const fila: Record<string, unknown> = { patient_id: x.p.id, cama: x.p.cama, huella, intentos, fecha_nota: x.nota.fecha, actualizada_en: new Date().toISOString(), porque: null };
+      try {
+        const m = await ia.messages.create({
+          model: cfg.modelo, max_tokens: 16000, system: SISTEMA,
+          output_config: { effort: "medium", format: { type: "json_schema", schema: ESQUEMA } },
+          messages: [{ role: "user", content: `<nota>\n${fuente}\n</nota>` }],
+        });
+        if (m.stop_reason !== "end_turn") throw new Error("sin respuesta útil: " + m.stop_reason);
+        const r = JSON.parse(m.content.map((b) => (b.type === "text" ? b.text : "")).join(""));
+        const mal = revisar(r, fuente);
+        if (mal.length) Object.assign(fila, { estado: "rechazada", porque: mal.join("; ") });
+        else Object.assign(fila, { estado: "propuesta", ...cajas(r, x.nota) });
+      } catch (e) {
+        // Sin saldo, clave mala o servicio saturado no es culpa de la nota: no gasta intentos.
+        const api = e instanceof Anthropic.APIError;
+        Object.assign(fila, { estado: "error", porque: api ? `servicio de IA ${e.status ?? "sin conexión"}` : String((e as Error).message).slice(0, 200), intentos: api ? intentos - 1 : intentos });
+      }
+      const { error } = await db.from("ingresos_notas").upsert(fila);
+      if (!error && fila.estado === "propuesta" && cfg.activo && falta && !prueba) {
+        const { error: e } = await db.rpc("ingresos_aplicar", { p_id: x.p.id });
+        suma(e ? "error" : "aplicada");
+      } else suma(error ? "error" : String(fila.estado));
+    })());
   }
+  await Promise.all(tareas);
   return json(200, { activo: cfg.activo, prueba, ...cuenta });
 });
