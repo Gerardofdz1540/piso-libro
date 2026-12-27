@@ -56,7 +56,7 @@ declare rid bigint;
 begin
   if not p_prueba and not exists (
     select 1 from public.patients p left join public.notes n on n.patient_id = p.id left join public.ingresos_notas i on i.patient_id = p.id
-    where p.ingreso >= current_date - 10 and upper(coalesce(p.esp, '')) !~ '(^|[/+, ])(NCX|URO)' and i.aplicada_en is null
+    where coalesce(p.ingreso, (p.created_at at time zone 'America/Mexico_City')::date) >= current_date - 10 and upper(coalesce(p.esp, '')) !~ '(^|[/+, ])(NCX|URO)' and i.aplicada_en is null
       and (btrim(coalesce(n.app, ''), E' \n\t\r') = '' or btrim(coalesce(n.pa, ''), E' \n\t\r') = '')) then return null; end if;
   select net.http_post(url := 'https://vkxplmrzyqlamxpbtmes.supabase.co/functions/v1/ingresos', body := jsonb_build_object('prueba', p_prueba),
     headers := jsonb_build_object('Content-Type', 'application/json', 'x-ingresos-token', (select token from public.ingresos_config where id = 1)), timeout_milliseconds := 140000) into rid;

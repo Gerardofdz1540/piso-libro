@@ -113,12 +113,14 @@ export function alergia(cuerpo) {
 }
 const NO_VAN = /^(NCX|URO)/;
 // Decide qué nota es de cada paciente. estado: ok | sin_nota | previa | revisar
+// Sin fecha de ingreso en el censo cuenta el día (hora de México) en que el paciente apareció en la app.
+const entrada = (p) => p.ingreso || (p.created_at ? new Date(Date.parse(p.created_at) - 6 * 36e5).toISOString().slice(0, 10) : null);
 export function cruzar(pacientes, notas) {
   const P = pacientes.filter((p) => p.nombre && !String(p.esp || "").split(/[/+, ]+/).some((e) => NO_VAN.test(plano(e))));
   const r = P.map((p) => {
     const c = notas.filter((n) => nombreEn(p.nombre, n.cab));
     if (!c.length) return { p, estado: "sin_nota" };
-    const de = c.filter((n) => n.fecha && dias(n.fecha, p.ingreso) >= -4 && dias(n.fecha, p.ingreso) <= 2).sort((a, b) => a.fecha < b.fecha ? 1 : a.fecha > b.fecha ? -1 : notas.indexOf(b) - notas.indexOf(a));
+    const de = c.filter((n) => n.fecha && dias(n.fecha, entrada(p)) >= -4 && dias(n.fecha, entrada(p)) <= 2).sort((a, b) => a.fecha < b.fecha ? 1 : a.fecha > b.fecha ? -1 : notas.indexOf(b) - notas.indexOf(a));
     if (!de.length) return { p, estado: "previa", nota: c[c.length - 1] };
     const n = de[0], ex = expDe(p.exp), ed = n.edad == null || !+p.edad || Math.abs(n.edad - +p.edad) <= 1;
     if (n.exp ? n.exp !== ex : !ed || n.edad == null) return { p, estado: "revisar", nota: n, porque: n.exp ? `expediente ${n.expTxt} en la nota y ${p.exp} en el censo` : "la nota no trae expediente y la edad no coincide" };

@@ -22,7 +22,7 @@ Deno.serve(async (req: Request) => {
   if (!Deno.env.get("ANTHROPIC_API_KEY")) return json(503, { error: "Falta ANTHROPIC_API_KEY" });
 
   const [{ data: pac, error: e1 }, { data: fichas, error: e2 }, { data: previas, error: e3 }] = await Promise.all([
-    db.from("patients").select("id,cama,nombre,exp,edad,esp,ingreso"),
+    db.from("patients").select("id,cama,nombre,exp,edad,esp,ingreso,created_at"),
     db.from("notes").select("patient_id,app,pa"),
     db.from("ingresos_notas").select("patient_id,estado,huella,aplicada_en,intentos"),
   ]);
