@@ -109,6 +109,9 @@ jobs:
       - name: Pruebas del Apps Script (registro de pacientes, datos ficticios)
         run: node apps-script/registro-pacientes.test.js
 
+      - name: Pruebas de la nota de ingreso (sin red, datos ficticios)
+        run: node --test supabase/functions/ingresos/*.test.mjs
+
       - name: Pruebas del worker (rutas que disparan a los robots, sin red)
         run: node cloudflare-worker/worker.test.mjs
 
