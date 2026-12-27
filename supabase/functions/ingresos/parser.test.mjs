@@ -31,3 +31,10 @@ test("la alergia no arrastra el tema siguiente y conserva la reacción", () => {
   assert.equal(alergia(nota("X", "NIEGA ACCIDENTES Y ALERGIAS")), "NIEGA ALERGIAS");
   assert.match(alergia(nota("X", "NIEGA FRACTURAS, PERO REFIERE ALERGIAS")), /REFIERE/);
 });
+test("sin fecha de ingreso en el censo cuenta el día en que apareció, en hora de México", () => {
+  const s = (created_at, f) => uno(p({ ingreso: null, created_at }), nota(cab({ f }))).estado;
+  assert.equal(s("2026-12-26T07:10:00Z", "25/12/2026"), "ok");
+  assert.equal(s("2026-12-28T05:00:00Z", "29/12/2026"), "ok"); // aquí todavía es 27
+  assert.equal(s("2026-12-27T05:00:00Z", "29/12/2026"), "previa"); // aquí todavía es 26
+  assert.equal(s("2027-01-20T18:00:00Z", "25/12/2026"), "previa");
+});
