@@ -38,3 +38,9 @@ test("sin fecha de ingreso en el censo cuenta el día en que apareció, en hora 
   assert.equal(s("2026-12-27T05:00:00Z", "29/12/2026"), "previa"); // aquí todavía es 26
   assert.equal(s("2027-01-20T18:00:00Z", "25/12/2026"), "previa");
 });
+test("una fecha con guiones no es un expediente", () => {
+  const c = "PRUEBA FICTICIA ANA | 50 AÑOS | FN 01/02/1976 | 25-12-2026  01:30 HRS";
+  const r = uno(p(), nota(c)); assert.equal(r.estado, "ok"); assert.equal(r.nota.exp, ""); assert.equal(r.nota.fecha, "2026-12-25");
+  assert.equal(uno(p({ edad: "30" }), nota(c)).estado, "revisar");
+  assert.equal(uno(p(), nota("PRUEBA FICTICIA ANA | 50 AÑOS | 25-12-2026 | EXP: 26-90001")).nota.exp, "26-90001");
+});
