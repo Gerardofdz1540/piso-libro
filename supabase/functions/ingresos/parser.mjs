@@ -21,7 +21,9 @@ export const nombreEn = (nombre, linea) => {
   const t = palabras(nombre).filter((x) => !VACIAS.has(x)), w = palabras(linea);
   return t.length >= 2 && t.every((x) => w.some((y) => casi(x, y)));
 };
-export const expDe = (s) => { const m = plano(s).match(/\b(\d{2})\s?-\s?(\d{4,6})\b(?!\s*[-/])/); return m ? m[1] + "-" + m[2].replace(/^0+/, "") : ""; };
+// «27-12-2026» es una fecha, no el expediente 12-2026.
+const EXP = /(?<!\d\s?[-/.]\s?)\b(\d{2})\s?-\s?(\d{4,6})\b(?!\s*[-/])/;
+export const expDe = (s) => { const m = plano(s).match(EXP); return m ? m[1] + "-" + m[2].replace(/^0+/, "") : ""; };
 const FECHA = /\b(\d{1,2})\s?[./-]\s?(\d{1,2})\s?[./-]\s?(20\d{2}|\d{2})\b/g;
 const MES = { ENE: 1, FEB: 2, MAR: 3, ABR: 4, MAY: 5, JUN: 6, JUL: 7, AGO: 8, SEP: 9, OCT: 10, NOV: 11, DIC: 12 };
 const iso = (d, m, a) => { a = +a < 100 ? 2000 + +a : +a; const x = new Date(Date.UTC(a, m - 1, d)); return x.getUTCDate() === +d && x.getUTCMonth() === m - 1 ? x.toISOString().slice(0, 10) : ""; };
@@ -58,7 +60,7 @@ export function partir(texto) {
     if (cuerpo.length > 300) {
       const sinFn = cab.replace(/(F\.?\s?N\.?|NACIMIENTO)\s*:?\s*\d{1,2}\s?[./-]\s?\d{1,2}\s?[./-]\s?\d{2,4}/gi, " ");
       const edad = plano(cab).match(/\b(\d{1,3})\s*(?:ANOS|A)\b/) || plano(cab).match(/EDAD\s*:?\s*(\d{1,3})/);
-      r.push({ cab, cuerpo, exp: expDe(sinFn), expTxt: (sinFn.match(/\b\d{2}\s?-\s?\d{4,6}\b/) || [""])[0], edad: edad ? +edad[1] : null, fecha: fechas(sinFn).filter((f) => f > "2024")[0] || titulo });
+      r.push({ cab, cuerpo, exp: expDe(sinFn), expTxt: (sinFn.match(EXP) || [""])[0], edad: edad ? +edad[1] : null, fecha: fechas(sinFn).filter((f) => f > "2024")[0] || titulo });
     }
     i = j - 1;
   }
