@@ -26,7 +26,7 @@ const pad = (n) => String(n).padStart(2, '0');
 const dmy = (t) => { const d = new Date(t); return `${pad(d.getDate())}/${pad(d.getMonth()+1)}/${d.getFullYear()}`; };
 const iso = (t) => { const d = new Date(t); return `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`; };
 const NOW = Date.now();
-const TODAY = iso(NOW), OLD = iso(NOW - 10 * DAY), PREV_ADM = iso(Math.min(NOW - 90 * DAY, Date.parse('2026-09-15T18:00:00Z')));   // antes de las fechas fijas de la nota (1-3 oct): el 30 dic 2026 «hace 90 días» era el 1 oct
+const TODAY = iso(NOW), OLD = iso(NOW - 10 * DAY), PREV_MS = Math.min(NOW - 90 * DAY, Date.parse('2026-09-15T18:00:00Z')), PREV_ADM = iso(PREV_MS);   // antes de las fechas fijas de la nota (1-3 oct): el 30 dic 2026 «hace 90 días» era el 1 oct
 const NAME = 'RUIZ SOTO MATEO ANDRES', EXP = '24-99901';
 const mkReport = (t, hb, extra) => Object.assign({ __cells: ['', '', '', `${dmy(t)} 06:10`, `${dmy(t)} 08:00`, '', ''], __hasLink: true,
   valores: FIX.valores.map(v => v.estudio === 'HEMOGLOBINA' ? { ...v, valor: hb } : v) }, extra || {});
@@ -48,7 +48,7 @@ const wlRow = (t, hb, scrapedAt) => ({ exp: EXP, paciente: NAME, fecha: iso(t), 
   const wlRows = [
     wlRow(NOW, '8.20', new Date(NOW - 3600e3).toISOString()),            // reciente (ventana de 4 días)
     wlRow(NOW - 10 * DAY, '9.10', new Date(NOW - 10 * DAY).toISOString()), // este internamiento, fuera de la ventana
-    wlRow(NOW - 90 * DAY, '6.60', new Date(NOW - 90 * DAY).toISOString()), // internamiento anterior (mismo expediente)
+    wlRow(PREV_MS, '6.60', new Date(PREV_MS).toISOString()), // internamiento anterior (mismo expediente)
   ];
   await page.route('**/vendor/supabase*', r=>r.abort());
   await page.route('**/rest/v1/**', async (route) => {
