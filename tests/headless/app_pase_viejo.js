@@ -18,8 +18,8 @@ const MOCK = `(() => {
 const id = (n) => '7e000000-0000-4000-8000-0000000000' + String(n).padStart(2, '0');
 const dia = (d) => { const x = new Date(Date.now() - d * 864e5); return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Mexico_City' }).format(x); };
 const HOY = dia(0), AYER = dia(1), ANTIER = dia(2);
-const N = 9;
-const PTS = Array.from({ length: N }, (_, i) => ({ id: id(i + 1), cama: '3-40' + (i + 1), exp: '26-7300' + (i + 1), nombre: 'FICTICIO ' + 'ABCDEFGHI'[i] + ' PRUEBA', esp: 'CG', estado: 'ESTABLE', dx: 'DX', edad: '40', ingreso: '2026-12-01', seccion: 'PISO' }));
+const N = 11;
+const PTS = Array.from({ length: N }, (_, i) => ({ id: id(i + 1), cama: '3-4' + String(i + 1).padStart(2, '0'), exp: '26-73' + String(i + 1).padStart(3, '0'), nombre: 'FICTICIO ' + 'ABCDEFGHIJK'[i] + ' PRUEBA', esp: 'CG', estado: 'ESTABLE', dx: 'DX', edad: '40', ingreso: '2026-12-01', seccion: 'PISO' }));
 const clon = (x) => JSON.parse(JSON.stringify(x));
 const viejo = () => ({ pm_fecha: AYER, pm_fc: '111', pm_ta: '90/50', pm_temp: '38.5', pm_uresis: '400', pm_hist: [{ fecha: ANTIER, fc: '70', ta: '110/70' }],
   dispositivos: [{ id: 'd1', tipo: 'Saratoga', gasto: '200' }], cultivos: 'CULTIVO VIEJO', cirugias: [] });
@@ -124,6 +124,17 @@ const rutas = async (pg) => {
   sinRed = true; await page.evaluate((s) => { const k = pid(patients.find(p => p._supa_id === s)); const nd = getNote(k); nd.checklist.pm_dxtx = '155'; _saveNoteNow(k, nd); }, id(9)); await page.waitForTimeout(3500);
   poner(9, nuevo()); sinRed = false; await page.evaluate(() => window.dispatchEvent(new Event('online'))); await page.waitForTimeout(5000);
   { const c = ck(9), h = c.pm_hist.find(x => x.fecha === AYER) || {}; check('V8 lo capturado ayer sin red va al historial de ayer', esNuevo(c) && !c.pm_dxtx && h.dxtx === '155' && h.fc === '111', c); }
+
+  // V10 · estancia larga (30 dic 2026): el historial guardaba solo 14 días y cada día nuevo borraba el más viejo.
+  const largo = Array.from({ length: 42 }, (_, i) => ({ fecha: dia(43 - i), fc: String(60 + i), ta: '110/70' }));
+  poner(10, Object.assign(viejo(), { pm_hist: largo })); poner(11, Object.assign(viejo(), { pm_hist: largo }));
+  await page.close(); page = await abrir();
+  await page.evaluate((s) => { updatePmField(pid(patients.find(p => p._supa_id === s)), 'pm_fc', '77'); }, id(10)); await page.waitForTimeout(2500);
+  { const c = ck(10); check('V10 al empezar un día nuevo no se borra ningún día viejo', c.pm_fecha === HOY && c.pm_fc === '77' && c.pm_hist.length === 43 && c.pm_hist[0].fecha === dia(43) && c.pm_hist[0].fc === '60' && c.pm_hist[42].fecha === AYER, { n: c.pm_hist.length, primero: c.pm_hist[0] }); }
+  // Lo mismo cuando el día nuevo se une con lo que un compañero ya subió.
+  poner(11, Object.assign(nuevo(), { pm_hist: largo.concat([{ fecha: AYER, fc: '111' }]) }));
+  await page.evaluate((s) => { updatePmField(pid(patients.find(p => p._supa_id === s)), 'pm_dxtx', '140'); }, id(11)); await page.waitForTimeout(3000);
+  { const c = ck(11); check('V11 al unir con el pase de un compañero tampoco', c.pm_fc === '80' && c.pm_dxtx === '140' && c.pm_hist.length === 43 && c.pm_hist[0].fc === '60', { n: c.pm_hist.length, c }); }
 
   check('V9 sin errores de página', errors.length === 0, errors);
   console.log(`\nRESULT APP-PASE-VIEJO: ${pass} passed, ${fail} failed`);

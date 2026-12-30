@@ -37,7 +37,13 @@ begin
   update notes set checklist = base where patient_id = 1 returning checklist into c;
   assert c->>'pm_fecha' = hoy, 'P9 fecha guardada en el futuro no atora ' || c::text;
   update notes set checklist = base || jsonb_build_object('pm_hist', (select jsonb_agg(jsonb_build_object('fecha', '2026-11-' || lpad(g::text, 2, '0'))) from generate_series(1, 14) g)) where patient_id = 1 returning checklist into c;
-  assert jsonb_array_length(c->'pm_hist') = 14 and c->'pm_hist'->13->>'fecha' = ayer, 'P10 tope de 14, los más recientes ' || c::text;
+  assert jsonb_array_length(c->'pm_hist') = 16 and c->'pm_hist'->15->>'fecha' = ayer, 'P10 se unen los 14 días que llegan con los 2 guardados, sin perder ninguno ' || c::text;
+  -- P10b estancia larga: un equipo con la versión anterior sube el historial recortado a 14 días y no se pierde ninguno
+  set local pl.entrega_libre = 'on';
+  update notes set checklist = base || jsonb_build_object('pm_hist', (select jsonb_agg(jsonb_build_object('fecha', to_char(ayer::date - (43 - g), 'YYYY-MM-DD'), 'fc', g::text) order by g) from generate_series(1, 43) g)) where patient_id = 1;
+  set local pl.entrega_libre = '';
+  update notes set checklist = checklist || jsonb_build_object('pm_ta', '110/70', 'pm_hist', (select jsonb_agg(x order by x->>'fecha') from (select x from jsonb_array_elements(checklist->'pm_hist') x order by x->>'fecha' desc limit 14) z)) where patient_id = 1 returning checklist into c;
+  assert jsonb_array_length(c->'pm_hist') = 43 and c->'pm_hist'->0->>'fc' = '1' and c->>'pm_ta' = '110/70', 'P10b el recorte a 14 de una versión anterior no borra días ' || c::text;
   perform set_config('pl.modificado', '', true);
   update notes set checklist = checklist || '{"dieta":"X"}' where patient_id = 1;
   assert coalesce(current_setting('pl.modificado', true), '') = '', 'P11 un guardado normal no se marca';
