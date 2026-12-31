@@ -2300,3 +2300,9 @@ en **⋯ Más**; en el iPad vertical, en **⋯ Más** del encabezado).
 **Papelera:** las «copias de rescate» (lo que un iPad tenía sin subir cuando otro equipo dio el alta) ya no se mezclan con los
 egresos: se ven con el botón «Ver copias de rescate». La tarjeta del egreso avisa «Hay cambios de un iPad sin subir» si tiene una.
 **👁 Ver contenido** enseña el texto de cualquier copia; en una de rescate, solo lo distinto de la del egreso. Si es la única copia del paciente en la lista, sigue a la vista.
+
+## 🫀 El historial de signos guardaba solo 14 días (30 de diciembre de 2026, 2026.12.30-1)
+
+En una estancia larga, cada día nuevo del pase borraba el día más viejo del historial de signos. El tope pasó de 14 a
+180 días en la app (`PM_HIST_MAX` en `index.html`) y en la base (`scripts/supabase_pase_monotono.sql`). Con el tope
+nuevo de la base, un equipo que siga con la versión anterior ya no borra días. En la tarjeta se siguen viendo los 3 más recientes.

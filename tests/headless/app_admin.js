@@ -271,6 +271,34 @@ const AUDIT = [
     && perfilGet && /debe_cambiar_pwd/.test(decodeURIComponent(perfilGet.url)), JSON.stringify({ e1, apagar: !!apagar }));
   await ctxE.close();
 
+  // ── Escenario F: la red falla justo al leer el perfil (30 dic 2026) ──
+  // Antes se leía una sola vez: el administrador se quedaba sin 👥 Usuarios / 🕵️ Actividad hasta recargar.
+  const abrirF = async (perfil, uid, email) => {
+    const ctx = await browser.newContext({ viewport: { width: 1194, height: 834 } }); const p = await ctx.newPage();
+    await wire(p, { profile: perfil }); await p.addInitScript(mockScript(uid, email));
+    const st = { falla: true, n: 0 };
+    await p.route('**/rest/v1/app_users**', async r => { if (r.request().method() === 'GET') { st.n++; if (st.falla) return r.abort(); } return r.fallback(); });
+    await p.goto(BASE_URL + '/index.html', { waitUntil: 'load', timeout: 90000 }); await p.waitForTimeout(2500);
+    return { ctx, p, st };
+  };
+  const verF = () => ({ admin: isAdmin(), btn: getComputedStyle(document.getElementById('admin-btn')).display, overlay: document.getElementById('login-overlay').style.display });
+  await Promise.all([
+    (async () => { const { ctx, p, st } = await abrirF(USERS[0], ADMIN_UID, ADMIN_EMAIL);
+      const antes = await p.evaluate(verF); st.falla = false;
+      await p.waitForFunction(() => isAdmin(), null, { timeout: 15000 }).catch(() => {}); const luego = await p.evaluate(verF); const n = st.n;
+      await p.evaluate(() => { window.dispatchEvent(new Event('online')); }); await p.waitForTimeout(800);
+      const act = await p.evaluate(async () => { if (!isAdmin()) return 0; openAdminPanel(); adminTab('actividad'); await new Promise(r => setTimeout(r, 700)); return document.querySelectorAll('[data-testid=adm-act]').length; });
+      check('F1 sin red al abrir: el botón 👥 aparece solo cuando vuelve la red, sin recargar, y 🕵️ Actividad carga', antes.btn === 'none' && luego.admin && luego.btn !== 'none' && act === 3, JSON.stringify({ antes, luego, act }));
+      check('F2 con el perfil ya leído no se vuelve a pedir', luego.admin && st.n === n, n + ' → ' + st.n); await ctx.close(); })(),
+    (async () => { const { ctx, p, st } = await abrirF({ ...USERS[1], debe_cambiar_pwd: false }, 'u-2', 'residente2@t.t'); st.falla = false; const n0 = st.n;
+      await p.waitForTimeout(9000); const v = await p.evaluate(verF);
+      check('F3 una cuenta de usuario se reintenta igual y sigue SIN ver el botón', st.n > n0 && !v.admin && v.btn === 'none' && v.overlay === 'none', JSON.stringify({ v, n0, n: st.n })); await ctx.close(); })(),
+    (async () => { const { ctx, p, st } = await abrirF(USERS[2], 'u-3', 'bloqueado@t.t'); st.falla = false;
+      await p.waitForFunction(() => document.getElementById('login-overlay').style.display !== 'none', null, { timeout: 15000 }).catch(() => {});
+      const v = await p.evaluate(() => ({ overlay: document.getElementById('login-overlay').style.display, tok: _userAccessToken }));
+      check('F4 una cuenta bloqueada queda fuera en cuanto se logra leer su perfil', v.overlay !== 'none' && !v.tok, JSON.stringify(v)); await ctx.close(); })()
+  ]);
+
   check('final: sin errores no capturados', errorsAll.length === 0, errorsAll.join(' | '));
   console.log('RESULT APP-ADMIN: ' + pass + ' passed, ' + fail + ' failed');
   await browser.close();

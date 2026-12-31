@@ -4,7 +4,7 @@
 -- de los equipos que sigan con una versión anterior.
 --   · Si el UPDATE trae pm_fecha vacía o anterior a la guardada: se quedan los signos guardados; lo que traía el equipo entra
 --     al historial si ese día no estaba; los drenajes guardados no cambian y los que solo traía el equipo se agregan.
---   · pm_hist nunca pierde días (se une por fecha; quedan los 14 más recientes).
+--   · pm_hist nunca pierde días (se une por fecha; hasta 180, igual que PM_HIST_MAX en index.html).
 --   · ↩ Regresar en la app es a propósito: manda __pm_regreso (hora) nuevo y pasa tal cual.
 --   · Una pm_fecha guardada en el futuro (reloj mal puesto) no se protege.
 -- Mantenimiento por SQL: set local pl.entrega_libre = 'on'. Va después de pl_checklist_sin_perdidas y antes de pl_zz_sin_cambios.
@@ -50,7 +50,7 @@ begin
           select e, case when atras then 0 else 1 end p, i from jsonb_array_elements(ho) with ordinality a(e, i)
           union all select e, case when atras then 1 else 0 end, i from jsonb_array_elements(hn) with ordinality b(e, i)) t
         where e->>'fecha' ~ re order by e->>'fecha', p, i) u
-      order by e->>'fecha' desc limit 14) v;
+      order by e->>'fecha' desc limit 180) v;   -- 30 dic 2026: eran 14 y borraba los días viejos de las estancias largas
     r := r || jsonb_build_object('pm_hist', h);
   end if;
   if r is distinct from n then

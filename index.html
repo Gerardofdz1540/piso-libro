@@ -8046,15 +8046,36 @@ function plExportBackup() {
     function myEmail() { const p = _jwtPayload(_userAccessToken); return (p && p.email) || ""; }
     function isAdmin() { return !!(_myProfile && _myProfile.role === "admin" && _myProfile.status === "active"); }
     function _renderAdminButton() { const b = document.getElementById("admin-btn"); if (b) b.style.display = isAdmin() ? "" : "none"; }
+    // El perfil se reintenta (30 dic 2026): se leía una sola vez al abrir, y si la red fallaba en ese instante el botón
+    // 👥 Usuarios (con 🕵️ Actividad) se quedaba oculto hasta recargar, aunque la cuenta fuera la del administrador.
+    let _perfilTimer = null, _perfilIntentos = 0, _perfilLeyendo = false, _perfilEscucha = false;
+    function _perfilReintentar() {
+      if (_perfilTimer || _myProfile || _sessionInvalidated || !_userAccessToken) return;
+      const espera = [3, 10, 30, 60][Math.min(_perfilIntentos++, 3)] * 1000;
+      _perfilTimer = setTimeout(_perfilAhora, espera);
+      if (_perfilEscucha) return;
+      _perfilEscucha = true;
+      window.addEventListener("online", _perfilAhora);
+      document.addEventListener("visibilitychange", function () { if (document.visibilityState === "visible") _perfilAhora(); });
+    }
+    function _perfilAhora() {
+      if (_perfilTimer) { clearTimeout(_perfilTimer); _perfilTimer = null; }
+      if (_perfilLeyendo || _myProfile || _sessionInvalidated || !_userAccessToken) return;
+      _loadMyProfile().catch(function (e) { safeLog("app_users (reintento):", e); });
+    }
     async function _loadMyProfile() {
       const uid = myUserId(); if (!uid) return true;
       let rows = null;
+      _perfilLeyendo = true;
       try { rows = await _sGet("app_users", "select=id,email,nombre,role,status,debe_cambiar_pwd,acceso_hasta&id=eq." + encodeURIComponent(uid)); }
       catch (e) {
         // Sin red (o 401 ya manejado): seguir con la copia local; el servidor rechaza igual a los bloqueados.
         safeLog("app_users:", e);
+        _perfilLeyendo = false;
+        _perfilReintentar();
         return !_sessionInvalidated;
       }
+      _perfilLeyendo = false;
       const me = Array.isArray(rows) ? rows[0] : null;
       if (!me || me.status !== "active") { await _accessDenied(me ? "bloqueada" : "sin_registro"); return false; }
       _myProfile = me;
@@ -14976,6 +14997,8 @@ function plExportBackup() {
     //   _ckTocadas[k] cambiadas aquí y sin confirmar · _ckVuelo[k] las que lleva la subida en curso
     const _ckVisto = {}, _ckTocadas = {}, _ckVuelo = {};
     const PM_DIA = ["pm_fc", "pm_fr", "pm_temp", "pm_sao2", "pm_o2l", "pm_ta", "pm_uresis", "pm_uresis_h", "pm_dxtx", "pm_resc", "pm_resc_h", "pm_iu", "pm_balance"];
+    // 30 dic 2026: eran 14 y en una estancia larga cada día nuevo borraba el más viejo. Igual que en pl_pase_monotono (base).
+    const PM_HIST_MAX = 180;
     const PM_GRUPO = new Set(PM_DIA.concat(["pm_fecha", "pm_hist", "__pm_regreso"]));
     function _ckFoto(ck) {
       const o = {};
@@ -15087,7 +15110,7 @@ function plExportBackup() {
         if (lh && db !== fl) PM_DIA.forEach(function (c) { if (!toca[c]) return; let b = ""; try { b = toSafeString(JSON.parse(toca[c])).trim(); } catch (_) {} const x = c.slice(3); if (val(lh, x) && val(lh, x) !== b) o[x] = lh[x]; });
         if (Object.keys(o).length) meter(db, o, true);
       }
-      const hist = Array.from(dias.values()).sort(function (a, b) { return a.fecha < b.fecha ? -1 : (a.fecha > b.fecha ? 1 : 0); }).slice(-14);
+      const hist = Array.from(dias.values()).sort(function (a, b) { return a.fecha < b.fecha ? -1 : (a.fecha > b.fecha ? 1 : 0); }).slice(-PM_HIST_MAX);
       if (hist.length || Array.isArray(out.pm_hist)) out.pm_hist = hist;
     }
     // Pone sobre el checklist de la nube solo las llaves de `toca`. toca = null: ítem de la cola de una versión anterior, sin
@@ -34525,7 +34548,7 @@ Esquema exacto a devolver (deja "" si el campo no está en el documento, false p
     // que volvió— se actualiza sola (_plVersionAutoActualizar); si algo no se alcanza a subir, no recarga y queda la barra.
     // Sin red o si version.json falla, nada. En pruebas automatizadas (navigator.webdriver) y en copias
     // locales (localhost, file://) no se revisa nada, salvo con window.__PL_BUILD_TEST__ (tests/headless/app_hotfix_carga.js).
-    const PL_BUILD = "2026.12.23-2";
+    const PL_BUILD = "2026.12.30-1";
     const PL_VER_PRIMERA_MS = 15000, PL_VER_CADA_MS = 3 * 60000, PL_VER_MIN_MS = 60000, PL_VER_SUBIR_MS = 8000;
     // «Actualizar»: espera máxima a que el SW nuevo tome el control y, si la recarga no ocurre, cuándo la barra se rescata.
     const PL_VER_SW_MS = 8000, PL_VER_RESCATE_MS = 15000;
@@ -34844,7 +34867,7 @@ Esquema exacto a devolver (deja "" si el campo no está en el documento, false p
     }
 
     // Pase matutino con FECHA (oct 2026): los vitales llevan el día en que se tomaron (pm_fecha). Al primer
-    // dato de un día nuevo, los del día anterior pasan al historial (pm_hist, 14 días) y la fila queda
+    // dato de un día nuevo, los del día anterior pasan al historial (pm_hist) y la fila queda
     // limpia para el pase de hoy, como en la hoja de GoodNotes donde cada día tiene su renglón.
     const PM_DAILY = ["pm_fc", "pm_fr", "pm_temp", "pm_sao2", "pm_o2l", "pm_ta", "pm_uresis", "pm_uresis_h", "pm_dxtx", "pm_resc", "pm_resc_h", "pm_iu", "pm_balance"];
     function _pmRollover(k, cl) {
@@ -34859,7 +34882,7 @@ Esquema exacto a devolver (deja "" si el campo no está en el documento, false p
         const hist = Array.isArray(cl.pm_hist) ? cl.pm_hist.filter(function (h) { return h && h.fecha !== prev; }) : [];
         hist.push(snap);
         hist.sort(function (a, b) { return String(a.fecha).localeCompare(String(b.fecha)); });
-        cl.pm_hist = hist.slice(-14);
+        cl.pm_hist = hist.slice(-PM_HIST_MAX);
         PM_DAILY.forEach(function (f) { cl[f] = ""; });
       }
       cl.pm_fecha = today;
@@ -34910,7 +34933,7 @@ Esquema exacto a devolver (deja "" si el campo no está en el documento, false p
       const hist = (cl && Array.isArray(cl.pm_hist)) ? cl.pm_hist.filter(function (h) { return !!h; }) : [];
       if (!hist.length) return `<div class="pm-hist" style="display:none"></div>`;
       const last = hist.slice(-3).reverse();
-      return `<div class="pm-hist" title="Pases de días anteriores (se guardan 14 días)">` + last.map(function (h) { return `<span class="pm-hist-d">${h.fecha ? esc(fmtDateChip(h.fecha)) : "antes"}:</span> ${esc(_pmHistLine(h, cl.pm_peso))}`; }).join("<br>") + `</div>`;
+      return `<div class="pm-hist" title="Pases de días anteriores">` + last.map(function (h) { return `<span class="pm-hist-d">${h.fecha ? esc(fmtDateChip(h.fecha)) : "antes"}:</span> ${esc(_pmHistLine(h, cl.pm_peso))}`; }).join("<br>") + `</div>`;
     }
     // ─── ÍNDICE URINARIO (28 oct 2026, pedido de Gera) ──────────────────────────────
     // Como se calcula en el servicio: uresis total (mL) ÷ peso (kg) ÷ horas = mL/kg/h. Horas vacías = 24 h (o las que
