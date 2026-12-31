@@ -8046,15 +8046,36 @@ function plExportBackup() {
     function myEmail() { const p = _jwtPayload(_userAccessToken); return (p && p.email) || ""; }
     function isAdmin() { return !!(_myProfile && _myProfile.role === "admin" && _myProfile.status === "active"); }
     function _renderAdminButton() { const b = document.getElementById("admin-btn"); if (b) b.style.display = isAdmin() ? "" : "none"; }
+    // El perfil se reintenta (30 dic 2026): se leía una sola vez al abrir, y si la red fallaba en ese instante el botón
+    // 👥 Usuarios (con 🕵️ Actividad) se quedaba oculto hasta recargar, aunque la cuenta fuera la del administrador.
+    let _perfilTimer = null, _perfilIntentos = 0, _perfilLeyendo = false, _perfilEscucha = false;
+    function _perfilReintentar() {
+      if (_perfilTimer || _myProfile || _sessionInvalidated || !_userAccessToken) return;
+      const espera = [3, 10, 30, 60][Math.min(_perfilIntentos++, 3)] * 1000;
+      _perfilTimer = setTimeout(_perfilAhora, espera);
+      if (_perfilEscucha) return;
+      _perfilEscucha = true;
+      window.addEventListener("online", _perfilAhora);
+      document.addEventListener("visibilitychange", function () { if (document.visibilityState === "visible") _perfilAhora(); });
+    }
+    function _perfilAhora() {
+      if (_perfilTimer) { clearTimeout(_perfilTimer); _perfilTimer = null; }
+      if (_perfilLeyendo || _myProfile || _sessionInvalidated || !_userAccessToken) return;
+      _loadMyProfile().catch(function (e) { safeLog("app_users (reintento):", e); });
+    }
     async function _loadMyProfile() {
       const uid = myUserId(); if (!uid) return true;
       let rows = null;
+      _perfilLeyendo = true;
       try { rows = await _sGet("app_users", "select=id,email,nombre,role,status,debe_cambiar_pwd,acceso_hasta&id=eq." + encodeURIComponent(uid)); }
       catch (e) {
         // Sin red (o 401 ya manejado): seguir con la copia local; el servidor rechaza igual a los bloqueados.
         safeLog("app_users:", e);
+        _perfilLeyendo = false;
+        _perfilReintentar();
         return !_sessionInvalidated;
       }
+      _perfilLeyendo = false;
       const me = Array.isArray(rows) ? rows[0] : null;
       if (!me || me.status !== "active") { await _accessDenied(me ? "bloqueada" : "sin_registro"); return false; }
       _myProfile = me;
