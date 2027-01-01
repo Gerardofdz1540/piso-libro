@@ -17,6 +17,6 @@
     "@supabase/supabase-js": "^2.119.2",
     "pdf-parse": "^2.4.5",
     "playwright": "^1.65.1",
-    "ws": "^8.23.1"
+    "ws": "^8.23.4"
   }
 }
